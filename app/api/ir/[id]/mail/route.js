@@ -3,6 +3,7 @@ import { supabaseAdmin } from '../../../../../lib/supabase';
 import { requireUser } from '../../../../../lib/session';
 import { loadScope, isVisible } from '../../../../../lib/visibility';
 import { gmailConfigured, mailsForSubject } from '../../../../../lib/gmailClient';
+import { mailErrorMessage } from '../../../../../lib/gmailErrors.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +27,8 @@ export async function GET(req, ctx) {
     // Attachments are listed by name and size. The download links use the message and attachment IDs.
     return NextResponse.json({ subject, messages, note: messages.length ? null : 'No mail with this subject was found in the mailbox yet.' });
   } catch (err) {
-    return NextResponse.json({ error: `Could not read the mailbox: ${String(err.message || err).slice(0, 200)}` }, { status: 502 });
+    // Known causes (missing gmail.readonly, expired or revoked token) get a clear instruction. Anything else keeps the raw text.
+    const m = mailErrorMessage(err);
+    return NextResponse.json({ error: m.error, code: m.code }, { status: 502 });
   }
 }

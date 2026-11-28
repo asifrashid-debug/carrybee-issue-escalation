@@ -4,6 +4,7 @@ import { formatDhaka } from '../lib/time';
 import { IR_KAM_STATUSES } from '../lib/irKamStatus.mjs';
 import IrAnalytics from './IrAnalytics';
 import TrackerCard from './TrackerCard';
+import TeamTabs from './TeamTabs';
 
 // IR Issues tab: every escalation the KAM ticked for IR (route_ir), with the IR pick and resolve SLA.
 // Each issue is a tracker card (components/TrackerCard.js), the same card as the main tracker.
@@ -17,6 +18,7 @@ export default function IrIssues() {
   const [err, setErr] = useState(null);
   const [loading, setLoading] = useState(true);
   const [sel, setSel] = useState(null); // issue_id of the open drawer
+  const [view, setView] = useState('issues'); // 'issues' (cards) or 'analytics' (charts)
 
   const load = useCallback(() => {
     setLoading(true);
@@ -51,25 +53,31 @@ export default function IrIssues() {
         <button type="button" className="ibtn" onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
       </div>
       {err && <div className="err on" role="alert" style={{ margin: '12px 24px' }}>{err}</div>}
-      <IrAnalytics />
-      <div style={{ padding: '12px 24px', overflowX: 'auto' }}>
-        <div className="hint" style={{ marginBottom: 8 }}>{count} IR issue{count === 1 ? '' : 's'}</div>
-        {!loading && rows.length === 0 && !err && <div className="card muted">No IR issues yet.</div>}
-        {rows.map((r) => (
-          <TrackerCard
-            key={r.issue_id}
-            e={r}
-            onOpen={setSel}
-            extraLines={[
-              { cls: 'muted small', text: `Mail subject: ${r.mail_subject || '—'}` },
-              { cls: 'muted small', text: `KAM status: ${r.ir_kam_status || '—'} · IR status: ${r.ir_status || 'Open'} · Assigned IR member: ${r.ir_assigned_member || '—'}` },
-              { cls: SLA_CLS[r.ir_pick_sla] || 'muted small', text: `IR pick SLA: ${r.ir_pick_sla || '—'}` },
-              { cls: SLA_CLS[r.ir_resolve_sla] || 'muted small', text: `IR resolve SLA: ${r.ir_resolve_sla || '—'}` },
-            ]}
-            footer={r.drive_link ? <a href={r.drive_link} target="_blank" rel="noreferrer">Open zip</a> : null}
-          />
-        ))}
+      <div style={{ padding: '12px 24px 0' }}>
+        <TeamTabs value={view} onChange={setView} label="IR" />
       </div>
+      {view === 'analytics' ? (
+        <IrAnalytics />
+      ) : (
+        <div style={{ padding: '12px 24px', overflowX: 'auto' }}>
+          <div className="hint" style={{ marginBottom: 8 }}>{count} IR issue{count === 1 ? '' : 's'}</div>
+          {!loading && rows.length === 0 && !err && <div className="card muted">No IR issues yet.</div>}
+          {rows.map((r) => (
+            <TrackerCard
+              key={r.issue_id}
+              e={r}
+              onOpen={setSel}
+              extraLines={[
+                { cls: 'muted small', text: `Mail subject: ${r.mail_subject || '—'}` },
+                { cls: 'muted small', text: `KAM status: ${r.ir_kam_status || '—'} · IR status: ${r.ir_status || 'Open'} · Assigned IR member: ${r.ir_assigned_member || '—'}` },
+                { cls: SLA_CLS[r.ir_pick_sla] || 'muted small', text: `IR pick SLA: ${r.ir_pick_sla || '—'}` },
+                { cls: SLA_CLS[r.ir_resolve_sla] || 'muted small', text: `IR resolve SLA: ${r.ir_resolve_sla || '—'}` },
+              ]}
+              footer={r.drive_link ? <a href={r.drive_link} target="_blank" rel="noreferrer">Open zip</a> : null}
+            />
+          ))}
+        </div>
+      )}
       {current && <IrDrawer key={current.issue_id} issue={current} onClose={() => setSel(null)} onSaved={onSaved} />}
     </div>
   );
