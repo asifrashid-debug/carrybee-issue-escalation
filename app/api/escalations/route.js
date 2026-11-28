@@ -12,7 +12,8 @@ import { pickDeadline, pickJustifyDueFrom, pickPhase } from '../../../lib/pickSl
 import { indexCategories, resolutionCheck } from '../../../lib/categorySla';
 import { notifyNewCmIssue } from '../../../lib/notify';
 import { nextCmOwner } from '../../../lib/cmAssign';
-import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteListFilter, isIrOnlyRoute } from '../../../lib/irEscalation.mjs';
+import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteListFilter } from '../../../lib/irEscalation.mjs';
+import { routesForCategory, zoneSlaDays } from '../../../lib/categoryRouting.mjs';
 import { queueIrSync, queueRouteSync } from '../../../lib/escalationSync';
 import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
 
@@ -154,10 +155,8 @@ export async function POST(req) {
   if (!body.issue_details || body.issue_details.trim().length < 20) {
     return NextResponse.json({ error: 'Issue Details must be at least 20 characters.' }, { status: 400 });
   }
-  // Routing: HUB / IR / Central Sort / TNL boxes (KAM and MX forms). At least one box.
-  const routes = routesFromBody(body);
-  const routeErr = routeError(routes);
-  if (routeErr) return NextResponse.json({ error: routeErr }, { status: 400 });
+  // Routing boxes as sent by the form. The sub category decides the final routes below.
+  const requested = routesFromBody(body);
   // Consignment regex (configurable)
   const { data: cfg } = await sb.from('app_config').select('value').eq('key','validation').single();
   const re = cfg?.value?.consignment_id_regex;
@@ -167,20 +166,18 @@ export async function POST(req) {
   // Hub must exist (no free text)
   const { data: hub } = await sb.from('hub_master').select('*').eq('hub_name', body.concern_hub).single();
   if (!hub) return NextResponse.json({ error: 'Concern Hub must be selected from Hub Master (no free text).' }, { status: 400 });
-  // Category and sub category must be an exact active pair from the requester list
-  // IR only (IR ticked, HUB not): the IR category list (ir_category_master). Otherwise the requester list.
-  const irOnly = isIrOnlyRoute(routes);
-  let pair = null, ir_resolve_sla_days = null;
-  if (irOnly) {
-    const { data: irPair } = await sb.from('ir_category_master').select('issue_type, sla_days').eq('is_active', true)
-      .eq('category', body.issue_category || '').eq('sub_category', body.issue_sub_category || '').maybeSingle();
-    pair = irPair; ir_resolve_sla_days = irPair?.sla_days ?? null;
-  } else {
-    const { data: reqPair } = await sb.from('category_master').select('issue_type').eq('side', 'requester').eq('is_active', true)
-      .eq('category', body.issue_category || '').eq('sub_category', body.issue_sub_category || '').maybeSingle();
-    pair = reqPair;
-  }
+  // Category and sub category must be an exact active pair from the requester list (category_master).
+  const { data: pair } = await sb.from('category_master').select('issue_type, routing_sheet, sla_isd, sla_osd, sla_ctg').eq('side', 'requester').eq('is_active', true)
+    .eq('category', body.issue_category || '').eq('sub_category', body.issue_sub_category || '').maybeSingle();
   if (!pair) return NextResponse.json({ error: 'Choose a category and sub category from the list.' }, { status: 400 });
+  // Routing: HUB, IR, Central Sort or TNL sub categories are locked to that box. Tech, Accounts and KAM: the responder ticks (at least one).
+  const { routes, locked } = routesForCategory(pair.routing_sheet, requested);
+  if (!locked) {
+    const routeErr = routeError(routes);
+    if (routeErr) return NextResponse.json({ error: routeErr }, { status: 400 });
+  }
+  // IR resolve target: this sub category's SLA days for the hub's zone (blank = the default, set by the IR sheet).
+  const ir_resolve_sla_days = zoneSlaDays(pair, hub.zone);
   // Priority is set by the sub category's issue type (Critical P1, Urgent P2, Regular P3). Client value is ignored.
   const priority_scale = priorityForIssueType(pair.issue_type);
   if (!priority_scale) return NextResponse.json({ error: 'This sub category has no priority set. Contact admin.' }, { status: 400 });
@@ -220,7 +217,7 @@ export async function POST(req) {
     route_hub: routes.hub, route_ir: routes.ir, route_central_sort: routes.central_sort, route_tnl: routes.tnl,
     mail_subject: routes.ir ? cleanMailSubject(body.mail_subject) : null,
     drive_link: null, attachment_name: null, // attachments removed; older rows keep their zip link
-    ir_resolve_sla_days: irOnly ? ir_resolve_sla_days : null,
+    ir_resolve_sla_days,
   };
   // Business Pick timing: a normal issue is picked automatically at raise. A CM-assigned issue waits for "CM picked".
   row.business_pick_time = row.cm_assigned ? null : now;

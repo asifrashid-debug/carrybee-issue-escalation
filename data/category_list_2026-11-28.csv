@@ -1,0 +1,143 @@
+﻿CATEGORY,SUB CATEGORY,Priority,Routing to Sheet,SLA (ISD),SLA (OSD),SLA (CTG)
+Breach of CLOSEBOX,Forcefully Checked By Customer,Critical,HUB,2,3,3
+,POD Not Followed By Agent,Critical,HUB,2,3,3
+Charge Extra/Wrong COD,Extra Charge Demanded,Critical,HUB,2,2,2
+,Extra Charge Offered by Merchant,Critical,HUB,2,2,2
+,Miscalculation - COD Charge,Critical,Tech,2,2,2
+,Miscalculation - Delivery/Return Charge,Critical,Tech,2,2,2
+,Miscalculation - Weight Charge,Critical,Tech,2,2,2
+,Miscalculation - Discount Not Applyed Properly,Critical,KAM,2,2,2
+,Wrong COD Collection,Critical,HUB,2,2,2
+,Wrong Weight Input,Critical,HUB,2,2,2
+,Collect Extra Amount From Customer,Critical,HUB,2,2,2
+Complain Why Return,False Return Note,Regular,HUB,2,3,3
+,Improper Delivery Attempt,Regular,HUB,2,3,3
+,Merchant Not Informed Before Returning,Regular,HUB,2,3,3
+,Reprocess Request by Merchant,Regular,HUB,2,3,3
+Damage,Act Of God,Critical,IR,4,5,5
+,Defective Product Sent By Merchant,Urgent,HUB,1,1,1
+,Liquid Leakage,Critical,IR,2,2,2
+,Mishandling (Product),Critical,IR,2,2,2
+,Mishandling (Packaging),Critical,IR,2,2,2
+,Fragile Product Mishandling,Critical,IR,2,2,2
+,Poor Packaging,Critical,HUB,5,5,5
+,Rat Bites,Critical,IR,2,3,3
+,Stapler Pin,Critical,IR,5,7,7
+Delivery Delay,Delivery Delay - SLA Breached,Critical,HUB,2,3,3
+,Improper Delivery Attempt,Regular,HUB,2,3,3
+,Delivery Not Attempted By HUB,Regular,HUB,2,3,3
+,Fake Assign,Regular,HUB,2,3,3
+,False Hold Note,Regular,HUB,2,3,3
+,False Return Note,Regular,HUB,2,3,3
+,Processing Delay (Pick up hub),Regular,HUB,2,3,3
+,Processing Delay (Sub Sort),Regular,Central Sort,2,3,3
+,Processing Delay (TNL),Regular,TNL,2,3,3
+,Processing Delay (Central Sort),Regular,Central Sort,2,3,3
+,Processing Delay (delivery hub),Regular,HUB,2,3,3
+,Remote Area,Regular,HUB,2,3,3
+Execution Request,Customer Address Update,Urgent,HUB,1,1,1
+,Customer Contact Update,Urgent,HUB,1,1,1
+,Hold Request,Urgent,HUB,1,1,1
+,Return Requested By Merchant,Urgent,HUB,1,1,1
+,Partial Delivery Request,Urgent,HUB,1,1,1
+,Payment Info Update,Urgent,KAM,1,1,1
+,Price Updatation Request,Urgent,HUB,1,1,1
+,Profile Info Update,Urgent,KAM,1,1,1
+,Store Approval,Urgent,HUB,1,1,1
+,Store Info Update,Urgent,HUB,1,1,1
+,Urgent Delivery,Urgent,HUB,,,
+Forcefully Taken,Fraudulent Activity by Merchant,Urgent,HUB,1,1,1
+,Fraudulent Activity by Customer,Urgent,IR,1,1,1
+,Fake Product Send By merchant,Urgent,HUB,1,1,1
+,DA Unprofessional Behavior with Customer,Urgent,HUB,1,1,1
+,Forcefully Taken By Mob,Urgent,HUB,1,1,1
+Lost & Damage,Torn Package,Urgent,IR,7,10,10
+,Empty Box,Urgent,IR,7,10,10
+,Hijacking/Robbery,Critical,IR,7,10,10
+,Parcel Lost By PA,Critical,IR,7,10,10
+,Parcel Lost By DA,Critical,IR,7,10,10
+,Partial Missing,Critical,IR,5,7,7
+,Poor Packaging (Missing Item),Critical,IR,5,7,7
+,Trackless,Critical,IR,5,7,7
+,Cash Lost,Critical,IR,5,7,7
+,Lost & Found (3rd Party),Critical,HUB,5,7,7
+No Entry/Cancelled,Double Entry,Critical,Central Sort,5,5,5
+,Info Mismatch,Critical,Central Sort,5,5,5
+,No Entry,Critical,Central Sort,5,5,5
+,Product Not Given By Merchant,Critical,Central Sort,5,5,5
+,Unprocessed (FMH),Critical,HUB,,,
+Tech & Product issue,Panel or app bug / downtime,Critical,Tech,1,1,1
+,Status sync or tracking error (API),Critical,Tech,1,1,1
+,OTP or login failure,Critical,Tech,1,1,1
+,OTP Didn't Receive,Critical,Tech,1,1,1
+,Integration or API failure,Critical,Tech,1,1,1
+,Duplicate or data error,Critical,Tech,1,1,1
+,Bulk Parcel Entry Error (CSV),Critical,Tech,1,1,1
+,AI Bulk Parcel Entry Error,Critical,Tech,1,1,1
+,AI Order Creation Error,Critical,Tech,1,1,1
+,Parcel Entry Error,Critical,Tech,1,1,1
+,Send to Another Customer Price Calculation Error,Critical,Tech,1,1,1
+,Merchant Number Update,Critical,Tech,1,1,1
+,Invoice Generation Issue (Payment Not Generated),Critical,Tech,1,1,1
+Tech & Product Request,Panel Feature Request,Critical,Tech,1,1,1
+,API Feature Request,Critical,Tech,1,1,1
+,App Feature Request,Critical,Tech,1,1,1
+Panel Status Issue,Agent/Hub Didn't Update Status Timely,Regular,HUB,2,2,2
+,Parcel Delivered But Not Updated,Regular,HUB,2,2,2
+,Parcel Returned But Not Updated,Regular,HUB,2,2,2
+,Exchange Parcel Wrong Status,Regular,HUB,2,2,2
+,Partial Delivery Wrong Status,Regular,HUB,2,2,2
+,Paid Return Wrong Status,Regular,HUB,2,2,2
+Payment Issue,Adjustment ID not Paid,Regular,Accounts,,,
+,Hub Payment Not Submitted,Regular,Accounts,2,3,3
+,Invoice Generated But Payment Not Disbursed,Regular,Accounts,3,3,3
+,Invoice Not Generated,Regular,Accounts,3,3,3
+,Payment Reprocess Request,Regular,Accounts,2,3,3
+,Payment Reprocess Not Done,Regular,Accounts,2,3,3
+Pickup Request,Regular Pickup Request,Regular,HUB,,,
+,1st Trip Pickup Request,Regular,HUB,,,
+Pickup Issue,Pickup Not Attempted By Agent,Regular,HUB,1,2,2
+,Pickup Attempted By Agent - but didnt picked,Regular,HUB,1,2,2
+,No Pickup Agent Assign,Regular,HUB,1,2,2
+,1st Trip Pickup Miss,Regular,HUB,1,2,2
+,Pickup Timing Issue,Regular,HUB,2,3,3
+,PA Shortage,Regular,HUB,1,2,2
+Return Delay,Merchant Unreachable/Store Closed,Regular,Central Sort,2,3,3
+,Processing Delay- LMH,Regular,HUB,2,3,3
+,Processing Delay -FMH,Regular,HUB,2,3,3
+,Return ID Not Created,Regular,HUB,2,3,3
+,Return Not Assign,Regular,HUB,2,3,3
+Return Issue,Return Not Received By merchant -Missing Item,Regular,IR,2,3,3
+,Return Not Received By merchant -Damage,Regular,IR,2,3,3
+,Return Not Received By merchant - Wrong Product,Regular,IR,2,3,3
+Return Exchange,Exchange Not Provided By Customer,Regular,HUB,2,3,3
+,POD Not Followed By Agent,Critical,HUB,2,3,3
+,Return ID Not Created,Regular,HUB,2,3,3
+Reverse Pickup,Pickup Agent Not Assigned,Regular,HUB,2,3,3
+,Pickup Timing Issue,Regular,HUB,2,3,3
+,Rescheduled By Customer/Customer Unreachable,Regular,HUB,2,3,3
+Unprofessionalism,Misbehavior By DA,Critical,HUB,2,3,3
+,Agent Denies Home Delivery,Regular,HUB,2,3,3
+,Misbehavior By PA,Critical,HUB,2,3,3
+,Misbehavior By KAM/Mx,Critical,KAM,2,3,3
+,DA ask for Extra Amount,Critical,HUB,2,3,3
+,DA Misguide Merchant,Critical,HUB,2,3,3
+,DA Misguide Customer,Critical,HUB,2,3,3
+,DA Request For Wrong Do - Merchant,Critical,HUB,2,3,3
+,DA didn't return the Loose Change,Critical,HUB,2,3,3
+Wrong Routing,Incomplete/ Wrong Info Input On Panel,Critical,Central Sort,2,5,5
+,Address Perser (wrong City/Zone/Area),Critical,Tech,2,5,5
+,Wrong POD Attached by FMH,Critical,HUB,2,5,5
+,Wrong Routing By Processing Team,Critical,Central Sort,2,5,5
+,Wrong Zone Change by LMH,Critical,HUB,2,5,5
+,Broder Area Parcel,Critical,HUB,2,5,5
+Parcel - Wrong tag/swapped,Wrong Invoice Attached By Merchant,Critical,HUB,3,5,5
+,Wrong Tag By FMH,Critical,HUB,3,5,5
+,Wrong Tag By LMH,Critical,HUB,3,5,5
+,Wrong Tag By Processing Team,Critical,Central Sort,3,5,5
+Delivery Issue - DA,Agent details missing/wrong number,Urgent,HUB,1,1,1
+,Agent Number Unreachable,Urgent,HUB,1,1,1
+,Assign DA is not working with CB,Urgent,HUB,1,1,1
+,Assing to DA but Parcel taken by Other DA,Urgent,HUB,1,1,1
+,DA Delay Arrival Issue,Urgent,HUB,1,1,1
+,Assing DA number is not with him,Urgent,HUB,1,1,1
