@@ -7,6 +7,7 @@ import { wave, bars, hbars, donut, gauge, legend, kpiStrip } from '../../compone
 import Fit from '../../components/cw/Fit';
 import { fmtN, fmtH, fmtPct } from '../../components/cw/format';
 import { formatDhaka } from '../../lib/time';
+import DivisionHeatMap from '../../components/DivisionHeatMap';
 
 const Html = ({ html }) => <div dangerouslySetInnerHTML={{ __html: html }} />;
 const ZONE_COLOR = { ISD: '#FFCC00', OSD: '#37A9FF', CTG: '#A78BFA' };
@@ -125,6 +126,12 @@ export default function Analytics() {
           )}
         </div>
       </div>
+
+      {data.heatmap && (
+        <div className="mt">
+          <DivisionHeatMap heatmap={data.heatmap} />
+        </div>
+      )}
 
       <div className="card mt">
         <div className="card-h"><div><h2>Zone SLA performance</h2><small>Compliance, first comment and resolution</small></div></div>
