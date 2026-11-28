@@ -5,6 +5,7 @@ import ErrorBoundary from './ErrorBoundary';
 import RouteAnalytics from './RouteAnalytics';
 import { getMe } from './cw/meClient';
 import TrackerCard from './TrackerCard';
+import TeamTabs from './TeamTabs';
 
 // Same drawer as the tracker: Activity log, KAM feedback and its outcome.
 const IssueDrawer = dynamic(() => import('./IssueDrawer'), { ssr: false });
@@ -21,6 +22,7 @@ export default function RouteIssues({ route, label, sheetName }) {
   const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState(null); // issue_id of the open drawer
   const [me, setMe] = useState(null);
+  const [view, setView] = useState('issues'); // 'issues' (cards) or 'analytics' (charts)
 
   useEffect(() => { getMe().then(setMe).catch(() => {}); }, []);
   const user = me || { email: '', role: '—' };
@@ -54,21 +56,27 @@ export default function RouteIssues({ route, label, sheetName }) {
         <button type="button" className="ibtn" onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
       </div>
       {err && <div className="err on" role="alert" style={{ margin: '12px 24px' }}>{err}</div>}
-      <RouteAnalytics route={route} label={label} />
-      <div style={{ padding: '12px 24px', overflowX: 'auto' }}>
-        <div className="hint" style={{ marginBottom: 8 }}>
-          {count} {label} issue{count === 1 ? '' : 's'}{count > rows.length ? ` (showing the latest ${rows.length})` : ''}
-        </div>
-        {!loading && rows.length === 0 && !err && <div className="card muted">No {label} issues yet.</div>}
-        {rows.map((r) => (
-          <TrackerCard
-            key={r.issue_id}
-            e={r}
-            onOpen={setOpenId}
-            extraLines={[{ cls: 'muted small', text: `Ops Status: ${r.ops_status || '—'} · Validation: ${r.validation || '—'} · Sheet row: ${r[rowKey] ?? '—'}` }]}
-          />
-        ))}
+      <div style={{ padding: '12px 24px 0' }}>
+        <TeamTabs value={view} onChange={setView} label={label} />
       </div>
+      {view === 'analytics' ? (
+        <RouteAnalytics route={route} label={label} />
+      ) : (
+        <div style={{ padding: '12px 24px', overflowX: 'auto' }}>
+          <div className="hint" style={{ marginBottom: 8 }}>
+            {count} {label} issue{count === 1 ? '' : 's'}{count > rows.length ? ` (showing the latest ${rows.length})` : ''}
+          </div>
+          {!loading && rows.length === 0 && !err && <div className="card muted">No {label} issues yet.</div>}
+          {rows.map((r) => (
+            <TrackerCard
+              key={r.issue_id}
+              e={r}
+              onOpen={setOpenId}
+              extraLines={[{ cls: 'muted small', text: `Ops Status: ${r.ops_status || '—'} · Validation: ${r.validation || '—'} · Sheet row: ${r[rowKey] ?? '—'}` }]}
+            />
+          ))}
+        </div>
+      )}
       {openId && <ErrorBoundary><IssueDrawer issueId={openId} user={user} onClose={() => setOpenId(null)} onChanged={load} onOpen={setOpenId} /></ErrorBoundary>}
     </div>
   );
