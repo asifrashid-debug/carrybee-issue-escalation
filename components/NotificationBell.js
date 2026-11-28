@@ -3,32 +3,42 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatDhaka } from '../lib/time';
 import { freshUnread, soundEnabled, setSoundEnabled, unlockAudio, playChime, osAlertState, requestOsAlerts, showOsAlert } from '../lib/notifySound';
 import { useVisibleInterval } from './cw/useVisibleInterval';
+import { pushUrl } from '../lib/push.mjs';
+import { pushSupported, ensurePushSubscription, removePushSubscription } from '../lib/pushClient';
 
-// Bell in the header: unread notifications for the signed-in user (hub responses and new CM issues).
-// Polls every 30 seconds, including in background tabs, so OS alerts can fire while the tracker is not in front.
+// Bell in the header: unread notifications for the signed-in user (hub responses, new CM issues, Ops issues raised).
+// Alerts come from Web Push (sent the moment a notification is written, to phone and desktop, app open or closed).
+// The bell also refreshes when a push arrives while the tracker is open, and polls every 30 seconds as a backup.
 export default function NotificationBell() {
   const [items, setItems] = useState([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
   const [sound, setSound] = useState(true);
   const [osState, setOsState] = useState('unsupported');
+  const [pushState, setPushState] = useState(null);
+  useEffect(() => { pushOn.current = pushState === 'subscribed'; }, [pushState]);
   const wrap = useRef(null);
   // null until the first load: existing notifications are recorded silently, so opening the page does not chime.
   const seen = useRef(null);
   const soundOn = useRef(true);
+  // True when this device is subscribed to Web Push. Then the service worker shows the OS alert, so the poll must not show a second one.
+  const pushOn = useRef(false);
 
   useEffect(() => {
     const on = soundEnabled();
     setSound(on);
     soundOn.current = on;
-    setOsState(osAlertState());
+    const state = osAlertState();
+    setOsState(state);
+    // Permission already granted: make sure this device is subscribed (quietly, after a reload or a new session).
+    if (state === 'granted') ensurePushSubscription().then(setPushState);
   }, []);
 
   const alertFor = useCallback((fresh) => {
     if (!soundOn.current || !fresh.length) return;
     if (typeof document !== 'undefined' && document.hidden) {
-      // Background tab: OS notification (plays the system sound). Only the newest one, to avoid a burst.
-      showOsAlert(fresh[0]);
+      // Background tab: OS notification from the poll only when push is not set up here (push already alerted).
+      if (!pushOn.current) showOsAlert(fresh[0]);
     } else {
       playChime();
     }
@@ -54,6 +64,14 @@ export default function NotificationBell() {
 
   useEffect(() => { load(); }, [load]);
   useVisibleInterval(load, 30000);
+
+  // A push arrived while the tracker is open: refresh now (the chime plays from load()).
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return undefined;
+    const onMessage = (e) => { if (e.data && e.data.type === 'cb-push') load(); };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
+  }, [load]);
 
   // Browsers only let audio start after a user gesture. The first tap or key press unlocks it.
   useEffect(() => {
@@ -91,15 +109,24 @@ export default function NotificationBell() {
   async function enableOs() {
     const res = await requestOsAlerts();
     setOsState(res);
+    if (res === 'granted') setPushState(await ensurePushSubscription());
+  }
+
+  async function disableAlerts() {
+    await removePushSubscription();
+    setPushState('off');
   }
 
   const osLine = osState === 'granted'
-    ? 'Desktop alerts on.'
+    ? (pushState === 'subscribed' ? 'Alerts on for this device, even when the tracker is closed.'
+      : pushState === 'no_key' ? 'Alerts are not set up on the server yet. Ask the admin to add the VAPID keys.'
+      : pushState === 'off' ? 'Alerts are off for this device.'
+      : 'Alerts are on in this tab.')
     : osState === 'denied'
-      ? 'Desktop alerts are blocked in browser settings.'
+      ? 'Alerts are blocked in browser settings.'
       : osState === 'default'
         ? null
-        : 'Desktop alerts need Chrome, Edge or Firefox, or the app installed on your phone home screen.';
+        : pushSupported() ? 'Alerts need Chrome, Edge, Firefox or Safari. On iPhone, add the tracker to your Home Screen first.' : 'Alerts are not supported in this browser.';
 
   return (
     <div className="bell" ref={wrap}>
@@ -130,11 +157,16 @@ export default function NotificationBell() {
             </div>
           )}
           {osLine && <div className="bell-empty">{osLine}</div>}
+          {osState === 'granted' && pushState !== 'off' && (
+            <div className="bell-empty">
+              <button type="button" className="bell-link" onClick={disableAlerts}>Turn off alerts on this device</button>
+            </div>
+          )}
           {items.length === 0 && <div className="bell-empty">No notifications yet.</div>}
           <ul>
             {items.map((n) => (
               <li key={n.id} className={n.read_at ? '' : 'new'}>
-                <a href={n.kind === 'ops_issue_raised' ? '/kam/issues' : `/?open=${encodeURIComponent(n.issue_id)}`} onClick={() => { if (!n.read_at) markRead({ ids: [n.id] }); setOpen(false); }}>
+                <a href={pushUrl(n)} onClick={() => { if (!n.read_at) markRead({ ids: [n.id] }); setOpen(false); }}>
                   <span className="bell-title">{n.title}</span>
                   {n.body && <span className="bell-body">{n.body}</span>}
                   <span className="bell-time">{formatDhaka(n.created_at)}</span>
