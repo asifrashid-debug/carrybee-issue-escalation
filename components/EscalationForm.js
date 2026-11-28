@@ -9,7 +9,7 @@ import {
 } from '../lib/hubLookup.mjs';
 import { priorityForIssueType } from '../lib/priority';
 import { formatDhaka } from '../lib/time';
-import { isIrOnlyRoute } from '../lib/irEscalation.mjs';
+import { lockedBox, routesForCategory, zoneSlaDays, NO_ROUTES } from '../lib/categoryRouting.mjs';
 
 const CM = 'CM';
 
@@ -66,26 +66,40 @@ export default function EscalationForm({ channel }) {
     return () => { cancelled = true; clearTimeout(t); };
   }, [merchantQ, isKam]);
 
-  // IR box ticked alone: the IR category list. Otherwise the requester list (HUB, or HUB + IR).
-  const irOnly = isIrOnlyRoute(routes);
-  const reqCats = masters.categories.filter((c) => c.side === 'requester');
-  const catRows = irOnly ? (masters.ir_categories || []) : reqCats;
-  const categoryOptions = useMemo(() => [...new Set(catRows.map((c) => c.category))].sort().map((c) => ({ value: c, label: c })), [masters.categories, masters.ir_categories, irOnly]); // eslint-disable-line react-hooks/exhaustive-deps
-  const subOptions = useMemo(() => catRows.filter((c) => c.category === form.issue_category).map((c) => ({ value: c.sub_category, label: c.sub_category, hint: c.issue_type || '' })), [masters.categories, masters.ir_categories, irOnly, form.issue_category]); // eslint-disable-line react-hooks/exhaustive-deps
+  // One list for every box: the requester list (category_master, 28 Nov Category List).
+  const catRows = masters.categories.filter((c) => c.side === 'requester');
+  const categoryOptions = useMemo(() => [...new Set(catRows.map((c) => c.category))].sort().map((c) => ({ value: c, label: c })), [masters.categories]); // eslint-disable-line react-hooks/exhaustive-deps
+  const subOptions = useMemo(() => catRows.filter((c) => c.category === form.issue_category).map((c) => ({ value: c.sub_category, label: c.sub_category, hint: c.issue_type || '' })), [masters.categories, form.issue_category]); // eslint-disable-line react-hooks/exhaustive-deps
   const subRow = catRows.find((c) => c.category === form.issue_category && c.sub_category === form.issue_sub_category);
   const priority = subRow ? priorityForIssueType(subRow.issue_type) : null;
+  // HUB, IR, Central Sort or TNL sub category: that box is ticked and locked. Tech, Accounts, KAM: the responder ticks.
+  const lock = subRow ? lockedBox(subRow.routing_sheet) : null;
   const hubOptions = useMemo(() => masters.hubs.map((h) => ({ value: h.hub_name, label: h.hub_name, hint: `${h.zone} · ${h.division || '—'}` })), [masters.hubs]);
   const hub = masters.hubs.find((h) => h.hub_name === form.concern_hub);
   const bizNow = biz && biz.q === merchantQ ? biz : null;
   const kamShown = !isKam && merchantQ ? (bizNow ? (bizNow.found ? bizNow.kam_name : CM) : 'Checking…') : CM;
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
-  // Ticking or unticking a box. Moving between the IR list and the requester list clears the category, so a
-  // category from the wrong list cannot be submitted.
+  // Ticking or unticking a box (only for sub categories that are not locked).
   function toggleRoute(k, checked) {
-    const next = { ...routes, [k]: checked };
-    if (isIrOnlyRoute(routes) !== isIrOnlyRoute(next)) setForm((f) => ({ ...f, issue_category: '', issue_sub_category: '' }));
-    setRoutes(next);
+    setRoutes((r) => ({ ...r, [k]: checked }));
+  }
+
+  // Choosing a sub category sets the boxes: a locked sub category ticks its own box only.
+  // Moving from a locked sub category to a free one clears the boxes so the responder ticks them.
+  function chooseSubCategory(v) {
+    set('issue_sub_category', v);
+    const row = catRows.find((c) => c.category === form.issue_category && c.sub_category === v);
+    const key = row ? lockedBox(row.routing_sheet) : null;
+    // A locked sub category ticks its own box only. Any other sub category (Tech, Accounts, KAM)
+    // leaves the boxes empty so the responder ticks them, even if the previous choice was free.
+    if (key) setRoutes({ ...NO_ROUTES, [key]: true });
+    else setRoutes(NO_ROUTES);
+  }
+
+  function chooseCategory(v) {
+    setForm((f) => ({ ...f, issue_category: v, issue_sub_category: '' }));
+    if (lock) setRoutes(NO_ROUTES);
   }
 
   // Short note shown when a hub was filled automatically.
@@ -259,11 +273,12 @@ export default function EscalationForm({ channel }) {
                 <div role="group" aria-label="Where to send this issue" style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
                   {[['hub', 'HUB'], ['ir', 'IR'], ['central_sort', 'Central Sort'], ['tnl', 'TNL']].map(([k, label]) => (
                     <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
-                      <input type="checkbox" checked={routes[k]} onChange={(e) => toggleRoute(k, e.target.checked)} /> {label}
+                      <input type="checkbox" checked={routes[k]} disabled={!!lock} onChange={(e) => toggleRoute(k, e.target.checked)} /> {label}
                     </label>
                   ))}
                 </div>
-                {irOnly && <div className="hint">IR categories are shown because only the IR box is ticked.</div>}
+                {lock && <div className="hint">Set by the sub category: <b>{subRow.routing_sheet}</b>. This issue goes only to that box.</div>}
+                {subRow && !lock && <div className="hint">Routed to <b>{subRow.routing_sheet}</b> for this sub category. Tick the boxes where this issue goes.</div>}
                 {routes.ir && (
                   <div style={{ display: 'grid', gap: 10 }}>
                     <div>
@@ -286,12 +301,16 @@ export default function EscalationForm({ channel }) {
               {['manual', 'missing', 'error'].includes(hubLookup.state) && <div className="box box-warn" role="alert">{hubLookup.message}</div>}
             </div>
 
-            <SearchSelect label="Issue Category *" value={form.issue_category} onChange={(v) => setForm((f) => ({ ...f, issue_category: v, issue_sub_category: '' }))} options={categoryOptions} placeholder="Select Issue Category…" required emptyText="No category matches." />
-            <SearchSelect label="Issue Sub Category *" value={form.issue_sub_category} onChange={(v) => set('issue_sub_category', v)} options={subOptions} placeholder="Choose sub-category…" required disabled={!form.issue_category} hint="Choose category first" emptyText="No sub category matches." />
+            <SearchSelect label="Issue Category *" value={form.issue_category} onChange={chooseCategory} options={categoryOptions} placeholder="Select Issue Category…" required emptyText="No category matches." />
+            <SearchSelect label="Issue Sub Category *" value={form.issue_sub_category} onChange={chooseSubCategory} options={subOptions} placeholder="Choose sub-category…" required disabled={!form.issue_category} hint="Choose category first" emptyText="No sub category matches." />
 
             <div>
               <label className="flabel">Priority <small>(set by the sub category)</small></label>
               <div className="fctl lk"><input value={priority ? `${priority} · ${subRow.issue_type}` : ''} readOnly aria-readonly="true" placeholder="Choose a sub category first" /></div>
+            </div>
+            <div>
+              <label className="flabel">Resolution SLA <small>(sub category, by zone)</small></label>
+              <div className="fctl lk"><input value={subRow && hub ? (zoneSlaDays(subRow, hub.zone) ? `${zoneSlaDays(subRow, hub.zone)} day${zoneSlaDays(subRow, hub.zone) === 1 ? '' : 's'} · ${hub.zone}` : `Default 3 days · ${hub.zone}`) : ''} readOnly aria-readonly="true" placeholder="Choose a sub category and hub first" /></div>
             </div>
             {isKam ? (
               <div>
