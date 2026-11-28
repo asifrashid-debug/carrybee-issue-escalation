@@ -1,10 +1,12 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatDhaka } from '../lib/time';
 import { IR_KAM_STATUSES } from '../lib/irKamStatus.mjs';
 import IrAnalytics from './IrAnalytics';
 import TrackerCard from './TrackerCard';
 import TeamTabs from './TeamTabs';
+import TeamToolbar, { TeamPager } from './TeamToolbar';
+import { useTeamList } from './cw/useTeamList';
 
 // IR Issues tab: every escalation the KAM ticked for IR (route_ir), with the IR pick and resolve SLA.
 // Each issue is a tracker card (components/TrackerCard.js), the same card as the main tracker.
@@ -13,34 +15,16 @@ import TeamTabs from './TeamTabs';
 const SLA_CLS = { 'Within SLA': 'sla-ok', Breached: 'sla-bad', Pending: 'muted small', 'No SLA set': 'muted small' };
 
 export default function IrIssues() {
-  const [rows, setRows] = useState([]);
-  const [count, setCount] = useState(0);
-  const [err, setErr] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const t = useTeamList('ir');
   const [sel, setSel] = useState(null); // issue_id of the open drawer
   const [view, setView] = useState('issues'); // 'issues' (cards) or 'analytics' (charts)
 
-  const load = useCallback(() => {
-    setLoading(true);
-    fetch('/api/escalations?route=ir&pageSize=100', { cache: 'no-store' })
-      .then((r) => r.json().then((j) => ({ ok: r.ok, j })))
-      .then(({ ok, j }) => {
-        if (!ok) throw new Error(j.error || 'Could not load IR issues');
-        setRows(j.data || []); setCount(j.count ?? (j.data || []).length); setErr(null);
-      })
-      .catch((e) => setErr(e.message))
-      .finally(() => setLoading(false));
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  const current = rows.find((r) => r.issue_id === sel) || null;
+  const current = t.rows.find((r) => r.issue_id === sel) || null;
 
   // Replace one row after a save, so the card and the drawer show the stored value.
   function onSaved(updated) {
-    setRows((list) => list.map((r) => (r.issue_id === updated.issue_id ? { ...r, ...updated } : r)));
+    t.setRows((list) => list.map((r) => (r.issue_id === updated.issue_id ? { ...r, ...updated } : r)));
   }
-
 
   return (
     <div className="trk-page">
@@ -50,9 +34,8 @@ export default function IrIssues() {
           <h1>IR Issues</h1>
           <p className="sub">Issues the KAM sent to IR. Click an issue to open it and set the KAM Status. Pick and resolve times come from the IR sheet and the SLA targets.</p>
         </div>
-        <button type="button" className="ibtn" onClick={load} disabled={loading}>{loading ? 'Loading…' : 'Refresh'}</button>
       </div>
-      {err && <div className="err on" role="alert" style={{ margin: '12px 24px' }}>{err}</div>}
+      {t.err && <div className="err on" role="alert" style={{ margin: '12px 24px' }}>{t.err}</div>}
       <div style={{ padding: '12px 24px 0' }}>
         <TeamTabs value={view} onChange={setView} label="IR" />
       </div>
@@ -60,9 +43,10 @@ export default function IrIssues() {
         <IrAnalytics />
       ) : (
         <div style={{ padding: '12px 24px', overflowX: 'auto' }}>
-          <div className="hint" style={{ marginBottom: 8 }}>{count} IR issue{count === 1 ? '' : 's'}</div>
-          {!loading && rows.length === 0 && !err && <div className="card muted">No IR issues yet.</div>}
-          {rows.map((r) => (
+          <TeamToolbar label="IR" t={t} />
+          <div className="hint" style={{ marginBottom: 8 }}>{t.count} IR issue{t.count === 1 ? '' : 's'}</div>
+          {!t.loading && t.rows.length === 0 && !t.err && <div className="card muted">No IR issues match these filters.</div>}
+          {t.rows.map((r) => (
             <TrackerCard
               key={r.issue_id}
               e={r}
@@ -76,6 +60,7 @@ export default function IrIssues() {
               footer={r.drive_link ? <a href={r.drive_link} target="_blank" rel="noreferrer">Open zip</a> : null}
             />
           ))}
+          <TeamPager t={t} />
         </div>
       )}
       {current && <IrDrawer key={current.issue_id} issue={current} onClose={() => setSel(null)} onSaved={onSaved} />}
