@@ -92,7 +92,9 @@
 /* Phones: the drawer is a full-screen view. Only the body scrolls. The header, tabs and jump bar stay pinned. */
 @media (max-width:640px){
   .scrim{display:none!important}
-  .drawer{top:0;left:0;right:0;bottom:auto;width:100%;height:100vh;height:100dvh;border-left:0;border-radius:0;box-shadow:none;padding-top:env(safe-area-inset-top)}
+  /* iPhone Safari: pin top and bottom instead of a 100vh height. 100vh is taller than the visible
+     area while Safari's address bar is shown, which pushed the top of the drawer under the bar. */
+  .drawer{top:0;bottom:0;left:0;right:0;height:auto;width:100%;border-left:0;border-radius:0;box-shadow:none;padding-top:env(safe-area-inset-top);overscroll-behavior:contain}
   .dh{padding:10px 14px 0}
   .dtop{gap:6px}
   .dpills{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;gap:6px;padding:2px 0 6px}
@@ -522,7 +524,7 @@ html[data-theme=dark] .side-who small{color:#D4D4D8}
   .site-foot{grid-column:1;grid-row:3}
   .hdr-menu{display:inline-flex}
   .hdr .brand{display:block}
-  .side{position:fixed;top:0;bottom:0;left:0;height:100vh;width:260px;max-width:82vw;z-index:70;opacity:1;background:#2C2C2C;transform:translateX(-105%);visibility:hidden;transition:transform .2s ease,visibility .2s ease;box-shadow:0 0 30px rgba(0,0,0,.25)}
+  .side{position:fixed;top:0;bottom:0;left:0;height:auto;width:260px;max-width:82vw;z-index:70;opacity:1;background:#2C2C2C;padding-top:env(safe-area-inset-top);transform:translateX(-105%);visibility:hidden;transition:transform .2s ease,visibility .2s ease;box-shadow:0 0 30px rgba(0,0,0,.25)}
   html[data-menu=open] .side{transform:none;visibility:visible}
   .side-toggle{display:inline-grid}
 }
