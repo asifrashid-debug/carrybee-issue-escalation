@@ -519,7 +519,8 @@ html[data-theme=dark] .side-who small{color:#D4D4D8}
 /* Phones: the drawer is an overlay opened from the header button */
 @media (max-width:760px){
   .shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr auto}
-  .hdr{grid-column:1;grid-row:1}
+  /* iPhone: the header must start below the status bar and notch, or the time and the menu button overlap. */
+  .hdr{grid-column:1;grid-row:1;padding-top:env(safe-area-inset-top)}
   .sheet{grid-column:1;grid-row:2;padding:16px 12px 40px}
   .site-foot{grid-column:1;grid-row:3}
   .hdr-menu{display:inline-flex}
