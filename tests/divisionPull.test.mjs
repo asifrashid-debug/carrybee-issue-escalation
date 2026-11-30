@@ -42,7 +42,7 @@ test('dhaka stamp accepts Date cells and the ISO strings Apps Script sends for t
   assert.equal(dhakaStampMinutes('not-a-date'), null);
 });
 
-test('an ISO baseline does not skip the row and still enforces the DB-newer conflict rule', () => {
+test('an ISO baseline does not skip the row and a blank DB response accepts the sheet value', () => {
   const r = sheetRow({ 16: 'ok', 30: '2026-11-30T06:28:00.000Z' });
   const db = dbRow({ updated_at: '2026-11-30T06:28:37Z' });
   const p = planPullRow(r, db, { division: DIV, hubs: HUBS });
@@ -51,8 +51,45 @@ test('an ISO baseline does not skip the row and still enforces the DB-newer conf
   assert.deepEqual(p.conflicts, []);
 
   const newer = planPullRow(r, dbRow({ updated_at: '2026-11-30T15:11:46Z' }), { division: DIV, hubs: HUBS });
-  assert.deepEqual(newer.changes, []);
-  assert.deepEqual(newer.conflicts, [{ field: 'layer1_response', sheet: 'ok', db: '' }]);
+  assert.deepEqual(newer.changes, [{ field: 'layer1_response', from: '', to: 'ok' }]);
+  assert.deepEqual(newer.conflicts, []);
+});
+
+test('a non-empty DB value still conflicts when the DB row is newer and no field history is available', () => {
+  const r = sheetRow({ 16: 'sheet response', 30: '2026-11-30T06:28:00.000Z' });
+  const db = dbRow({ layer1_response: 'db response', updated_at: '2026-11-30T15:11:46Z' });
+  const p = planPullRow(r, db, { division: DIV, hubs: HUBS });
+  assert.deepEqual(p.changes, []);
+  assert.deepEqual(p.conflicts, [{ field: 'layer1_response', sheet: 'sheet response', db: 'db response' }]);
+});
+
+test('field-level history allows a response when only an unrelated DB field changed', () => {
+  const r = sheetRow({ 16: 'ok', 30: '2026-11-30T06:28:00.000Z' });
+  const db = dbRow({ layer1_response: 'old db response', updated_at: '2026-11-30T15:11:46Z' });
+  const changed = new Map([['ops_status', '2026-11-30T15:11:46Z']]);
+  const p = planPullRow(r, db, { division: DIV, hubs: HUBS, dbChangedFields: changed });
+  assert.deepEqual(p.changes, [{ field: 'layer1_response', from: 'old db response', to: 'ok' }]);
+  assert.deepEqual(p.conflicts, []);
+});
+
+test('field-level history keeps a same-field DB change as a conflict', () => {
+  const r = sheetRow({ 16: 'sheet response', 30: '2026-11-30T06:28:00.000Z' });
+  const db = dbRow({ layer1_response: 'db response', updated_at: '2026-11-30T15:11:46Z' });
+  const changed = new Map([['layer1_response', '2026-11-30T15:11:46Z']]);
+  const p = planPullRow(r, db, { division: DIV, hubs: HUBS, dbChangedFields: changed });
+  assert.deepEqual(p.changes, []);
+  assert.deepEqual(p.conflicts, [{
+    field: 'layer1_response', sheet: 'sheet response', db: 'db response',
+    db_changed_at: '2026-11-30T15:11:46Z',
+  }]);
+});
+
+test('known division dropdown values normalize to the DB vocabulary', () => {
+  const r = sheetRow({ 21: 'Raised', 26: 'In Progress' });
+  const db = dbRow({ ops_issue_status: 'New', ops_status: 'In progress' });
+  const p = planPullRow(r, db, { division: DIV, hubs: HUBS });
+  assert.deepEqual(p.changes, []);
+  assert.deepEqual(p.conflicts, []);
 });
 
 test('a sheet edit to an editable column becomes a change when the DB row is not newer', () => {
@@ -69,11 +106,11 @@ test('identical values produce no change', () => {
   assert.deepEqual(p.changes, []);
 });
 
-test('DB changed after the last sync: sheet edit is a conflict, not applied', () => {
+test('DB changed after the last sync: a non-empty DB value is a conflict, not applied', () => {
   const r = sheetRow({ 22: 'sheet remark' });
-  const p = planPullRow(r, dbRow({ updated_at: '2026-11-30T05:00:00Z' }), { division: DIV, hubs: HUBS });
+  const p = planPullRow(r, dbRow({ remarks: 'db remark', updated_at: '2026-11-30T05:00:00Z' }), { division: DIV, hubs: HUBS });
   assert.deepEqual(p.changes, []);
-  assert.deepEqual(p.conflicts, [{ field: 'remarks', sheet: 'sheet remark', db: '' }]);
+  assert.deepEqual(p.conflicts, [{ field: 'remarks', sheet: 'sheet remark', db: 'db remark' }]);
 });
 
 test('same minute as the last sync is not a conflict (AE has minute precision)', () => {

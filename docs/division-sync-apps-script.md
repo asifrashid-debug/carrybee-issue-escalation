@@ -49,9 +49,11 @@ Everything else is read-only and is ignored by the on-edit trigger. Edits to a r
 
 ## Conflict rule
 
-`AE` (Last Synced At) is the time the DB last wrote the row to the sheet. If the DB row changed after that (`updated_at`, compared to the minute, because AE has minute precision), the sheet edit is **not** applied — the DB keeps its value and the conflict is reported in the response. Otherwise the sheet value wins.
+`AE` (Last Synced At) is the sheet baseline. A blank DB response field always accepts the sheet value. For non-empty DB values, the webhook and polling load `audit_log` changes after AE and conflict only when the same field changed in the DB. This prevents an unrelated DB edit (for example Ops Status) from blocking a new Layer 1 response. If audit history is unavailable, the conservative row-level rule remains.
 
-AE is only stamped on a successful apply. A conflicted row keeps its stale AE on purpose, so it keeps reporting the conflict until someone resolves it.
+Known dropdown equivalents are normalized before comparison: `Raised` → `New` and `In Progress` → `In progress`.
+
+AD advances after every successful apply. AE advances only when no conflicts remain; otherwise the old AE is preserved so unresolved conflicts remain visible on the next edit.
 
 ## Blank-cell refresh for existing rows
 
@@ -88,6 +90,7 @@ The `Ops Issues` tab is separate: `syncDivisionOpsFromDb()` handles it, and the 
 | `app/api/divisions/refresh/route.js` | Read-only blank-cell refresh planner |
 | `app/api/webhook/division-sheet/route.js` | Sheet → DB write-back |
 | `lib/divisionApply.mjs` | The guarded DB write, shared by the on-edit route |
+| `lib/divisionConflicts.mjs` | Field-level audit history loader for webhook and polling conflicts |
 | `lib/divisionRefresh.mjs` | Pure refresh planner plus the thin Supabase loader |
 | `tests/divisionScript.test.mjs` | VM tests for the `.gs`, including refresh write guards |
 | `tests/divisionRefresh.test.mjs` | Planner and fake-DB loader tests |
