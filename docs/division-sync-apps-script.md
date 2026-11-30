@@ -22,7 +22,7 @@ Both directions run on Google's own trigger scheduler:
 
 1. Open the division spreadsheet → **Extensions → Apps Script**.
 2. Paste `apps-script/division-sync.gs`.
-3. **Project Settings → Script Properties → Add property**: `DIVISION_SYNC_SECRET` = the `CRON_SECRET` value from Vercel.
+3. **Project Settings → Script Properties → Add property**: `DIVISION_SYNC_SECRET` = the `DIVISION_SYNC_SECRET` value from Vercel.
 4. Run `checkDivisionSetup()` — it prints the detected division **and where it came from**, warns if the division is not one of the 8, and warns if `Active!A1` is not `Issue ID`.
 5. Run `installDivisionSync()` once and authorise it.
 
@@ -30,10 +30,13 @@ Both directions run on Google's own trigger scheduler:
 
 ## Endpoints
 
-Both require `Authorization: Bearer $CRON_SECRET`, or `{ secret }` in a POST body (the same shape `apps-script/Code.gs` already uses).
+All division endpoints require `Authorization: Bearer $DIVISION_SYNC_SECRET`, or `{ secret }` in a POST body. `CRON_SECRET` is still used by the daily-report cron and is separate.
 
 **`POST /api/divisions/feed`** — read-only. `{ division, tab, have: [...] }`
 Returns `{ ok, division, tab, missing, count, rows }`, where `rows` are pre-built in the sheet layout (39 columns for `active`, 12 for `ops`). Only rows whose Issue ID is not in `have` are returned. Writes nothing.
+
+**`POST /api/divisions/refresh`** — read-only. `{ division, rows: [{ row, values: [32 cells A:AF] }] }`
+Returns `{ ok, division, stamp, updates, differs, skipped }`. `updates` contains blank cells to fill and, only for rows with no differences, the AD/AE stamp to write. `differs` reports non-blank sheet values that disagree with the DB; they are never overwritten. DB values use the same dropdown mapping as the feed (`New` → `Raised`, `In progress` → `In Progress`).
 
 **`POST /api/webhook/division-sheet`** — `{ division, row, values: [39 cells] }`
 Plans the row with the same `planPullRow()` the polling path uses, applies the changes (guarded `row_version` update, `audit_log`, `sync_log`, notifications), then writes AD/AE back as the new conflict baseline. The whole row is sent, not just the edited cell, so a multi-cell paste is planned in one request.
@@ -49,6 +52,17 @@ Everything else is read-only and is ignored by the on-edit trigger. Edits to a r
 `AE` (Last Synced At) is the time the DB last wrote the row to the sheet. If the DB row changed after that (`updated_at`, compared to the minute, because AE has minute precision), the sheet edit is **not** applied — the DB keeps its value and the conflict is reported in the response. Otherwise the sheet value wins.
 
 AE is only stamped on a successful apply. A conflicted row keeps its stale AE on purpose, so it keeps reporting the conflict until someone resolves it.
+
+## Blank-cell refresh for existing rows
+
+The feed only appends missing rows. `refreshDivisionFromDb()` handles the other case: an existing row has a blank response/status cell and the DB now has a value.
+
+- `previewDivisionRefresh()` calls the planner and writes nothing. It logs the rows and columns that would fill, plus every non-blank difference.
+- `refreshDivisionFromDb()` writes only cells that are still blank. It re-checks each cell immediately before writing and also refuses to overwrite formulas.
+- AD/AE are stamped only when every planned cell on that row was filled and the row had no reported difference.
+- `installDivisionRefresh()` adds a separate 15-minute timer. It does not change the existing on-edit, feed, or Ops Issues triggers. `removeDivisionRefresh()` removes only this timer.
+
+For a Preview test, set the **`REFRESH_API`** Script Property on Sylhet to the Preview deployment URL. Only the refresh calls use that override; the existing feed and sheet → DB calls stay on production. If Vercel Deployment Protection is enabled, also set **`VERCEL_BYPASS`** to the project's Protection Bypass token; refresh calls send it as `x-vercel-protection-bypass`, and the token is never logged. Leave the other seven sheets unchanged.
 
 ## Initial load
 
@@ -69,18 +83,22 @@ The `Ops Issues` tab is separate: `syncDivisionOpsFromDb()` handles it, and the 
 
 | File | Role |
 |---|---|
-| `apps-script/division-sync.gs` | The triggers: `onDivisionEdit`, `syncDivisionFromDb`, `syncDivisionOpsFromDb`, install/check |
+| `apps-script/division-sync.gs` | The triggers: `onDivisionEdit`, `syncDivisionFromDb`, `syncDivisionOpsFromDb`, blank-cell refresh, install/check |
 | `app/api/divisions/feed/route.js` | Read-only feed of missing rows |
+| `app/api/divisions/refresh/route.js` | Read-only blank-cell refresh planner |
 | `app/api/webhook/division-sheet/route.js` | Sheet → DB write-back |
 | `lib/divisionApply.mjs` | The guarded DB write, shared by the on-edit route |
-| `tests/divisionScript.test.mjs` | 22 tests — runs the `.gs` in a VM with Apps Script stubbed |
+| `lib/divisionRefresh.mjs` | Pure refresh planner plus the thin Supabase loader |
+| `tests/divisionScript.test.mjs` | VM tests for the `.gs`, including refresh write guards |
+| `tests/divisionRefresh.test.mjs` | Planner and fake-DB loader tests |
+| `tests/divisionRefreshRoute.test.mjs` | Route/auth/middleware wiring checks |
 
 ## The Apps Script is tested, not just written
 
 `tests/divisionScript.test.mjs` executes `apps-script/division-sync.gs` in a `vm` context with `SpreadsheetApp`, `UrlFetchApp`, `ScriptApp` and `PropertiesService` stubbed, and asserts on the real behaviour: which columns reach the webhook, that the whole row is sent, that a 4xx is not retried while a 5xx and a network throw are, that `insertRows` runs before `setValues`, that a ragged payload is refused, and that the division is detected correctly for all 8 names.
 
-This exists because of a bug that shipped in the first version of the script: the file header comment was left unterminated, which makes the whole file one long comment. `node --check` passes on that, because a file containing only a comment is valid — so the script defined **zero functions** and nothing noticed. The first test in the file guards against exactly that, and the second checks that block comments are balanced. Reintroducing the bug now fails 20 of the 22 tests.
+This exists because of a bug that shipped in the first version of the script: the file header comment was left unterminated, which makes the whole file one long comment. `node --check` passes on that, because a file containing only a comment is valid — so the script defined **zero functions** and nothing noticed. The first test in the file guards against exactly that, and the second checks that block comments are balanced. Reintroducing the bug now fails the VM suite.
 
 One trap worth knowing if you extend these tests: the `.gs` runs in its own realm, so its `JSON.parse` builds arrays on the VM's `Array.prototype`. `deepStrictEqual` compares prototypes, so the sandbox is handed the Node realm's `JSON` — otherwise every payload crossing out of the VM fails to compare.
 
-`lib/divisionPull.js` keeps its own inline copy of the apply step for the polling path. It was deliberately left alone so the shipped 655/655 suite stays untouched; the two copies are 20 lines apart and should be merged on a future cleanup.
+`lib/divisionPull.js` keeps its own inline copy of the apply step for the polling path. It was deliberately left alone; the two copies are 20 lines apart and should be merged on a future cleanup.
