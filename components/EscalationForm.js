@@ -3,7 +3,7 @@ import { getMe } from './cw/meClient';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import SearchSelect from './SearchSelect';
 import {
-  isValidParcelId, matchActiveHub, requestHubLookup, serverHubLookupClient, isIOSDevice, isMobileAgent,
+  isValidParcelId, matchActiveHub, requestHubLookup, serverHubLookupClient, isMobileAgent,
   COOLDOWN_MS, TIMEOUT_MESSAGE, NO_UNIQUE_MATCH_MESSAGE, NO_HUB_SUGGESTION_MESSAGE,
   DESKTOP_NO_HUB_SUGGESTION_MESSAGE,
 } from '../lib/hubLookup.mjs';
@@ -118,9 +118,9 @@ export default function EscalationForm({ channel }) {
     hubReq.current = token;
     lastLookup.current = parcel;
     setHubLookup({ state: 'loading', message: 'Finding hub…' });
-    // iPhones and iPads cannot run the Chrome extension, so skip its ping (1.5 s) and go straight
-    // to the server. Everywhere else (laptop, Android Chrome) the extension is asked first.
-    let r = isIOSDevice(navigator.userAgent, navigator.platform, navigator.maxTouchPoints)
+    // Mobile browsers cannot use the desktop Chrome extension (including Android Chrome), so skip
+    // its ping and go straight to the server-side lookup. Desktop keeps the extension-first flow.
+    let r = isMobileAgent(navigator.userAgent, navigator.platform, navigator.maxTouchPoints)
       ? { kind: 'missing' }
       : await requestHubLookup(parcel, { win: window, origin: window.location.origin });
     if (hubReq.current !== token) return; // a newer lookup replaced this one
@@ -298,7 +298,12 @@ export default function EscalationForm({ channel }) {
             <div className="full" aria-live="polite">
               {hubLookup.state === 'loading' && <div className="hint">Finding hub…</div>}
               {hubLookup.state === 'found' && <div className="box box-ok" role="status">{hubLookup.message}</div>}
-              {['manual', 'missing', 'error'].includes(hubLookup.state) && <div className="box box-warn" role="alert">{hubLookup.message}</div>}
+              {['manual', 'missing', 'error'].includes(hubLookup.state) && (
+                <div className="box box-warn" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                  <span>{hubLookup.message}</span>
+                  {parcelOk && <button type="button" className="btn sm" onClick={() => findHub(form.consignment_id.trim())}>Retry hub lookup</button>}
+                </div>
+              )}
             </div>
 
             <SearchSelect label="Issue Category *" value={form.issue_category} onChange={chooseCategory} options={categoryOptions} placeholder="Select Issue Category…" required emptyText="No category matches." />

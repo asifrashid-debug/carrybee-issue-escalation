@@ -191,7 +191,7 @@ test('unique and no-match messages match the spec wording', () => {
   assert.equal(NO_UNIQUE_MATCH_MESSAGE, "Couldn't match this hub uniquely. Select manually.");
 });
 
-test('isIOSDevice: only iPhone/iPad/iPod UAs (Android and laptops keep the extension path)', () => {
+test('isIOSDevice: iOS only; Android is mobile but is not iOS', () => {
   assert.equal(isIOSDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'), true);
   assert.equal(isIOSDevice('Mozilla/5.0 (iPad; CPU OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148'), true);
   assert.equal(isIOSDevice('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15', 'MacIntel', 5), true);
