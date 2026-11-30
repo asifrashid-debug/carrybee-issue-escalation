@@ -4,6 +4,7 @@ import { DIVISIONS, divisionSheetEnv, hubsForDivision } from '../../../../lib/di
 import { planPullRow } from '../../../../lib/divisionPull.mjs';
 import { applyRowChanges } from '../../../../lib/divisionApply.mjs';
 import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
+import { pushFields } from '../../../../lib/sheets';
 
 // Division sheet -> DB, fired by the Apps Script on-edit trigger in apps-script/division-sync.gs.
 // This is the event-driven half of the division sync; /api/sync/divisions is the polling half.
@@ -70,6 +71,16 @@ export async function POST(req) {
     return NextResponse.json({ ...out, applied: 0, raced: true });
   }
 
+  // DB -> OSD Active: the same cells the web app writes when someone edits the row there (pushFields in lib/sheets.js).
+  // The field names match the OSD column layout (checked in tests/divisionOsdPush.test.mjs).
+  // A failure here does not undo the DB write.
+  let osdSyncError = null;
+  try {
+    await pushFields(res.updated, plan.changes.map((c) => c.field));
+  } catch (e) {
+    osdSyncError = String(e?.message || e);
+  }
+
   // Baseline for the conflict check, so this row does not look conflicted on the next edit.
   // Only stamped on a successful apply: a conflicted row keeps its stale AE on purpose.
   try {
@@ -90,5 +101,6 @@ export async function POST(req) {
   out.applied = 1;
   out.changes = plan.changes.length;
   out.change_detail = plan.changes;
+  if (osdSyncError) out.osd_sync_error = osdSyncError;
   return NextResponse.json(out);
 }
