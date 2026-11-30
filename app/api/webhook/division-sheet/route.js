@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../lib/supabase';
 import { DIVISIONS, divisionSheetEnv, hubsForDivision } from '../../../../lib/divisionRows.mjs';
-import { planPullRow } from '../../../../lib/divisionPull.mjs';
+import { planPullRow, dhakaStampMinutes, IDX_LAST_SYNCED } from '../../../../lib/divisionPull.mjs';
+import { loadIssueFieldChanges } from '../../../../lib/divisionConflicts.mjs';
 import { applyRowChanges } from '../../../../lib/divisionApply.mjs';
 import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
 import { pushFields } from '../../../../lib/sheets';
@@ -18,6 +19,7 @@ import { guardFinalResponse, applyWrites, revertWrite, batchByOption } from '../
 // Auth: Authorization: Bearer $DIVISION_SYNC_SECRET, or { secret } in the body (matches apps-script/division-sync.gs).
 // Writes: escalations (guarded), audit_log, sync_log, notifications. Then back to the sheet:
 //   - AD:AI (Row Version, Last Synced, Completed At, Issue Pick, Issue Resolution, Overall Validation),
+//     where AE (the conflict baseline) advances only when the row has no unresolved conflict,
 //   - Y (Issue Response Date & Time) only if that cell is blank.
 // Final Response rule (same as OSD /api/webhook/sheet): Ops Status cannot become Completed without Final Response,
 // and Final Response cannot be cleared while Ops Status is Completed. A blocked cell is reverted on the sheet.
@@ -58,7 +60,19 @@ export async function POST(req) {
   const { data: dbRow, error: dbErr } = await sb.from('escalations').select('*').eq('issue_id', issueId).single();
   if (dbErr || !dbRow) return NextResponse.json({ ok: true, division, row: sheetRow, issue_id: issueId, skipped: 'unknown_issue' });
 
-  const plan = planPullRow(values, dbRow, { division, hubs });
+  // Field-level history prevents an unrelated DB edit from blocking a division response.
+  // If the audit lookup fails, planPullRow safely falls back to the row-level rule.
+  let dbChangedFields = null;
+  const baselineMinutes = dhakaStampMinutes(values[IDX_LAST_SYNCED]);
+  if (baselineMinutes !== null) {
+    try {
+      dbChangedFields = await loadIssueFieldChanges(
+        sb, issueId, new Date(baselineMinutes * 60000).toISOString(),
+      );
+    } catch { /* conservative fallback in planPullRow */ }
+  }
+
+  const plan = planPullRow(values, dbRow, { division, hubs, dbChangedFields });
   if (plan.action === 'skip') {
     return NextResponse.json({ ok: true, division, row: sheetRow, issue_id: issueId, skipped: plan.reason });
   }
@@ -131,9 +145,11 @@ export async function POST(req) {
     out.osd_sync_error = String(e?.message || e).slice(0, 200);
   }
 
-  // Sheet write-back after the DB write: AD:AI always, Y only when blank. Derived values come from the same
-  // logic OSD uses (derivedCells via withDerived), so AG:AI match the OSD sheet for the same row.
-  // Only stamped on a successful apply: a conflicted row keeps its stale AE on purpose.
+  // Sheet write-back after the DB write: AD:AI, and Y only when that cell is blank. Derived values come
+  // from the same logic OSD uses (derivedCells via withDerived), so AG:AI match the OSD sheet for the row.
+  // Baseline for the next edit: AD always advances after a successful apply, AE advances only when no
+  // conflicts remain - otherwise the old AE is kept so unresolved field-level conflicts stay visible on
+  // the next edit instead of being hidden by a fresh timestamp.
   try {
     const esc = await withDerived(res.updated);
     const writes = applyWrites(sheetRow, {
@@ -142,9 +158,10 @@ export async function POST(req) {
       derived: esc._derived,
       version: res.version,
       stamp: res.stamp,
+      advanceAe: plan.conflicts.length === 0,
     });
-    for (const req of batchByOption(sid, writes)) {
-      await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate(req));
+    for (const batch of batchByOption(sid, writes)) {
+      await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate(batch));
     }
     out.stamped = true;
   } catch (e) {

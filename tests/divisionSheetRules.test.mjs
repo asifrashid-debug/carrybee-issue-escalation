@@ -116,6 +116,15 @@ test('applyWrites leaves Y alone when the sheet already has a value', () => {
   assert.deepEqual(w.map((x) => x.range), ["'Active'!AD7:AE7", "'Active'!AF7:AI7"]);
 });
 
+// AE is the conflict baseline: a row with unresolved conflicts keeps its old AE so it stays visibly conflicted.
+test('applyWrites writes AD alone when the AE baseline must stay stale', () => {
+  const w = applyWrites(7, { sheetValues: blankRow(), updated: { issue_response_datetime: null },
+    derived: ['Pending', 'Pending', 'escalation needed'], version: 9, stamp: '30-Nov-2026 06:00 PM', advanceAe: false });
+  assert.deepEqual(w.map((x) => x.range), ["'Active'!AD7", "'Active'!AF7:AI7"]);
+  assert.deepEqual(w[0].values, [['9']]);
+  assert.equal(w[0].option, 'RAW');
+});
+
 // Derived values: the same function OSD uses
 test('derivedCells is one function, shared by the sheet and the division code', () => {
   assert.equal(sheetsDerivedCells, derivedCells);
@@ -169,4 +178,13 @@ test('division webhook pushes the applied changes to OSD Active (pushFields), af
   assert.ok(src.indexOf('pushFields(res.updated') < src.indexOf('batchByOption(sid, writes)'), 'OSD push before the division stamp');
   assert.match(src, /osd_sync_error/);
   assert.match(src, /issue_response_datetime'\)/, 'first response time crosses to OSD Y');
+});
+
+// Merged with main's field-level conflict rule: AE is the baseline, so it must not advance on a conflicted row.
+test('division webhook keeps the AE baseline stale while a row has unresolved conflicts', () => {
+  const src = read('app/api/webhook/division-sheet/route.js');
+  assert.match(src, /advanceAe: plan\.conflicts\.length === 0/);
+  assert.doesNotMatch(src, /stampData/, 'the AD/AE stamp is built by applyWrites, not inline in the route');
+  assert.match(src, /loadIssueFieldChanges\(/);
+  assert.match(src, /planPullRow\(values, dbRow, \{ division, hubs, dbChangedFields \}\)/);
 });
