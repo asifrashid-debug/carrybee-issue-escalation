@@ -18,15 +18,15 @@ Both directions run on Google's own trigger scheduler:
 
 ## Install, once per division sheet
 
+**The same file works on all 8 division sheets unchanged** — the division is read off the spreadsheet's file name. If the name contains no division (e.g. it is just "Escalation Tracker"), set `DIVISION` at the top of the script or add a `DIVISION` script property; both override the name.
+
 1. Open the division spreadsheet → **Extensions → Apps Script**.
 2. Paste `apps-script/division-sync.gs`.
-3. Set `DIVISION` at the top to this sheet's division (`Sylhet`, `Rangpur`, `Rajshahi`, `Mymensingh`, `Khulna`, `Meghna`, `Barishal`, `Dhaka`).
-4. **Project Settings → Script Properties → Add property**: `DIVISION_SYNC_SECRET` = the `CRON_SECRET` value from Vercel.
+3. **Project Settings → Script Properties → Add property**: `DIVISION_SYNC_SECRET` = the `CRON_SECRET` value from Vercel.
+4. Run `checkDivisionSetup()` — it prints the detected division **and where it came from**, warns if the division is not one of the 8, and warns if `Active!A1` is not `Issue ID`.
 5. Run `installDivisionSync()` once and authorise it.
 
-Run `checkDivisionSetup()` at any time to see what is configured and whether `Active!A1` is really `Issue ID`.
-
-To undo: `removeDivisionSync()`.
+`checkDivisionSetup()` is the thing to run first whenever anything looks wrong. To undo: `removeDivisionSync()`.
 
 ## Endpoints
 
@@ -73,5 +73,14 @@ The `Ops Issues` tab is separate: `syncDivisionOpsFromDb()` handles it, and the 
 | `app/api/divisions/feed/route.js` | Read-only feed of missing rows |
 | `app/api/webhook/division-sheet/route.js` | Sheet → DB write-back |
 | `lib/divisionApply.mjs` | The guarded DB write, shared by the on-edit route |
+| `tests/divisionScript.test.mjs` | 22 tests — runs the `.gs` in a VM with Apps Script stubbed |
+
+## The Apps Script is tested, not just written
+
+`tests/divisionScript.test.mjs` executes `apps-script/division-sync.gs` in a `vm` context with `SpreadsheetApp`, `UrlFetchApp`, `ScriptApp` and `PropertiesService` stubbed, and asserts on the real behaviour: which columns reach the webhook, that the whole row is sent, that a 4xx is not retried while a 5xx and a network throw are, that `insertRows` runs before `setValues`, that a ragged payload is refused, and that the division is detected correctly for all 8 names.
+
+This exists because of a bug that shipped in the first version of the script: the file header comment was left unterminated, which makes the whole file one long comment. `node --check` passes on that, because a file containing only a comment is valid — so the script defined **zero functions** and nothing noticed. The first test in the file guards against exactly that, and the second checks that block comments are balanced. Reintroducing the bug now fails 20 of the 22 tests.
+
+One trap worth knowing if you extend these tests: the `.gs` runs in its own realm, so its `JSON.parse` builds arrays on the VM's `Array.prototype`. `deepStrictEqual` compares prototypes, so the sandbox is handed the Node realm's `JSON` — otherwise every payload crossing out of the VM fails to compare.
 
 `lib/divisionPull.js` keeps its own inline copy of the apply step for the polling path. It was deliberately left alone so the shipped 655/655 suite stays untouched; the two copies are 20 lines apart and should be merged on a future cleanup.
