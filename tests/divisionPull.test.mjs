@@ -34,6 +34,27 @@ test('dhaka stamp round trip matches the DB writer format', () => {
   assert.equal(dhakaStampMinutes(''), null);
 });
 
+test('dhaka stamp accepts Date cells and the ISO strings Apps Script sends for them', () => {
+  const iso = '2026-11-30T06:28:00.000Z';
+  assert.equal(dhakaStampMinutes(new Date(iso)), isoMinutes(iso));
+  assert.equal(dhakaStampMinutes(iso), isoMinutes(iso));
+  assert.equal(dhakaStampMinutes('2026-11-30T06:28:00Z'), isoMinutes(iso));
+  assert.equal(dhakaStampMinutes('not-a-date'), null);
+});
+
+test('an ISO baseline does not skip the row and still enforces the DB-newer conflict rule', () => {
+  const r = sheetRow({ 16: 'ok', 30: '2026-11-30T06:28:00.000Z' });
+  const db = dbRow({ updated_at: '2026-11-30T06:28:37Z' });
+  const p = planPullRow(r, db, { division: DIV, hubs: HUBS });
+  assert.equal(p.action, 'apply');
+  assert.deepEqual(p.changes, [{ field: 'layer1_response', from: '', to: 'ok' }]);
+  assert.deepEqual(p.conflicts, []);
+
+  const newer = planPullRow(r, dbRow({ updated_at: '2026-11-30T15:11:46Z' }), { division: DIV, hubs: HUBS });
+  assert.deepEqual(newer.changes, []);
+  assert.deepEqual(newer.conflicts, [{ field: 'layer1_response', sheet: 'ok', db: '' }]);
+});
+
 test('a sheet edit to an editable column becomes a change when the DB row is not newer', () => {
   const r = sheetRow({ 16: 'Checked with hub' });
   const p = planPullRow(r, dbRow(), { division: DIV, hubs: HUBS });
