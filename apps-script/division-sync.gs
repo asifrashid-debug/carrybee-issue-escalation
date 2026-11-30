@@ -351,6 +351,24 @@ function refreshDivisionFromDb() {
     }
   });
 
+  // Derived cells, as on OSD: Y (first response) only where blank; AG:AI (Issue Pick, Issue Resolution,
+  // Overall Validation) are server-owned, so they are overwritten with the server's values.
+  var derivedRows = 0;
+  (json.derived || []).forEach(function (d) {
+    if (!d || !d.row) return;
+    if (d.y) {
+      var yRange = ctx.sheet.getRange(d.row, 25);
+      if (String(yRange.getValue() === null || yRange.getValue() === undefined ? '' : yRange.getValue()).trim() === '' && !yRange.getFormula()) {
+        yRange.setValue(d.y);
+      }
+    }
+    if (d.cells && d.cells.length === 3) {
+      ctx.sheet.getRange(d.row, 33, 1, 3).setValues([d.cells]);
+    }
+    derivedRows++;
+  });
+
+  Logger.log('REFRESH ' + ctx.division + ': derived AG:AI on ' + derivedRows + ' row(s)');
   Logger.log('REFRESH ' + ctx.division + ': filled ' + filledCells + ' cell(s) on ' + filledRows +
              ' row(s); stamped ' + stampedRows + '; blocked ' + blockedCells +
              '; differences ' + differs.length + '; skipped ' + (json.skipped || 0));

@@ -6,6 +6,8 @@ import { loadIssueFieldChanges } from '../../../../lib/divisionConflicts.mjs';
 import { applyRowChanges } from '../../../../lib/divisionApply.mjs';
 import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
 import { pushFields } from '../../../../lib/sheets';
+import { withDerived } from '../../../../lib/sheets';
+import { guardFinalResponse, applyWrites, revertWrite, batchByOption } from '../../../../lib/divisionSheetRules.mjs';
 
 // Division sheet -> DB, fired by the Apps Script on-edit trigger in apps-script/division-sync.gs.
 // This is the event-driven half of the division sync; /api/sync/divisions is the polling half.
@@ -15,7 +17,12 @@ import { pushFields } from '../../../../lib/sheets';
 // by the same planPullRow() the polling path uses.
 //
 // Auth: Authorization: Bearer $DIVISION_SYNC_SECRET, or { secret } in the body (matches apps-script/division-sync.gs).
-// Writes: escalations (guarded), audit_log, sync_log, notifications, then AD/AE back to the sheet.
+// Writes: escalations (guarded), audit_log, sync_log, notifications. Then back to the sheet:
+//   - AD:AI (Row Version, Last Synced, Completed At, Issue Pick, Issue Resolution, Overall Validation),
+//     where AE (the conflict baseline) advances only when the row has no unresolved conflict,
+//   - Y (Issue Response Date & Time) only if that cell is blank.
+// Final Response rule (same as OSD /api/webhook/sheet): Ops Status cannot become Completed without Final Response,
+// and Final Response cannot be cleared while Ops Status is Completed. A blocked cell is reverted on the sheet.
 
 export const dynamic = 'force-dynamic';
 
@@ -75,7 +82,46 @@ export async function POST(req) {
     conflicts: plan.conflicts.length, conflict_detail: plan.conflicts,
   };
 
-  if (!plan.changes.length) {
+  // Final Response rule. Blocked fields are logged, reverted on the sheet, and not applied. Other fields still apply.
+  const guard = guardFinalResponse(dbRow, plan.changes);
+  if (guard.blocked.length) {
+    for (const b of guard.blocked) {
+      const attempted = plan.changes.find((c) => c.field === b.field);
+      await sb.from('audit_log').insert({
+        issue_id: issueId,
+        field_name: b.field,
+        old_value: b.revertTo || null,
+        new_value: `REJECTED: ${String(attempted?.to ?? '')}`,
+        actor_email: `division:${division}`,
+        source: 'sheet',
+      });
+      await sb.from('sync_log').insert({
+        direction: 'sheet_to_db',
+        issue_id: issueId,
+        spreadsheet_id: sid,
+        status: 'failed',
+        error_message: b.error.slice(0, 300),
+      });
+    }
+    const reverts = guard.blocked.filter((b) => b.a1).map((b) => revertWrite(sheetRow, b));
+    if (reverts.length) {
+      try {
+        // Stored text (e.g. "Pending") is written RAW, so it cannot be reinterpreted by the sheet.
+        await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate({
+          spreadsheetId: sid,
+          requestBody: { valueInputOption: 'RAW', data: reverts },
+        }));
+        out.reverted = guard.blocked.map((b) => b.field);
+      } catch (e) {
+        out.revert_error = String(e.message || e).slice(0, 200);
+      }
+    }
+    out.blocked = guard.blocked.map((b) => ({ field: b.field, error: b.error }));
+  }
+
+  const changes = guard.allowed;
+  if (!changes.length) {
+    if (guard.blocked.length) return NextResponse.json({ ...out, ok: false, applied: 0 }, { status: 422 });
     // A resolved conflict can leave the sheet and DB equal while AE is still old.
     // Refresh AE on that clean no-op edit so the next response is not blocked by
     // audit entries from the earlier partial apply. Unresolved conflicts keep AE.
@@ -101,39 +147,44 @@ export async function POST(req) {
     return NextResponse.json(out);
   }
 
-  const res = await applyRowChanges(sb, { division, issueId, dbRow, changes: plan.changes, sid });
+  const res = await applyRowChanges(sb, { division, issueId, dbRow, changes, sid });
   if (res.status === 'error') return bad(`escalations: ${res.error}`, 500);
   if (res.status === 'raced') {
     // The DB row changed while we were planning. Nothing was written; the next edit picks it up.
     return NextResponse.json({ ...out, applied: 0, raced: true });
   }
 
-  // DB -> OSD Active: the same cells the web app writes when someone edits the row there (pushFields in lib/sheets.js).
-  // The field names match the OSD column layout (checked in tests/divisionOsdPush.test.mjs).
-  // A failure here does not undo the DB write.
-  let osdSyncError = null;
+  // DB -> OSD Active: the same cells the OSD web app writes when a row is edited there (pushFields in lib/sheets.js).
+  // Only the changed fields are sent (plus AD, AE and AG:AI, which pushFields always refreshes), so U and the
+  // OSD-owned cells are not touched. The first response time (Y) goes across when this edit set it.
+  // A failure here does not undo the DB write; it is reported as osd_sync_error.
+  const osdFields = changes.map((c) => c.field);
+  if (!dbRow.issue_response_datetime && res.updated.issue_response_datetime) osdFields.push('issue_response_datetime');
   try {
-    await pushFields(res.updated, plan.changes.map((c) => c.field));
+    await pushFields(res.updated, osdFields);
+    out.osd_pushed = osdFields;
   } catch (e) {
-    osdSyncError = String(e?.message || e);
+    out.osd_sync_error = String(e?.message || e).slice(0, 200);
   }
 
-  // Baseline for the next edit. AD always advances after a successful apply. AE advances
-  // only when no conflicts remain; otherwise the old AE is kept so unresolved field-level
-  // conflicts stay visible on the next edit instead of being hidden by a fresh timestamp.
-  const stampData = baselineStampData(sheetRow, {
-    version: res.version,
-    stamp: res.stamp,
-    conflicts: plan.conflicts.length,
-  });
+  // Sheet write-back after the DB write: AD:AI, and Y only when that cell is blank. Derived values come
+  // from the same logic OSD uses (derivedCells via withDerived), so AG:AI match the OSD sheet for the row.
+  // Baseline for the next edit: AD always advances after a successful apply, AE advances only when no
+  // conflicts remain - otherwise the old AE is kept so unresolved field-level conflicts stay visible on
+  // the next edit instead of being hidden by a fresh timestamp.
   try {
-    await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate({
-      spreadsheetId: sid,
-      requestBody: {
-        valueInputOption: 'RAW',
-        data: stampData,
-      },
-    }));
+    const esc = await withDerived(res.updated);
+    const writes = applyWrites(sheetRow, {
+      sheetValues: values,
+      updated: res.updated,
+      derived: esc._derived,
+      version: res.version,
+      stamp: res.stamp,
+      advanceAe: plan.conflicts.length === 0,
+    });
+    for (const batch of batchByOption(sid, writes)) {
+      await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate(batch));
+    }
     out.stamped = true;
   } catch (e) {
     // The DB is already updated. A missing stamp only makes the next edit re-check this row; it is not a data loss.
@@ -142,8 +193,7 @@ export async function POST(req) {
   }
 
   out.applied = 1;
-  out.changes = plan.changes.length;
-  out.change_detail = plan.changes;
-  if (osdSyncError) out.osd_sync_error = osdSyncError;
+  out.changes = changes.length;
+  out.change_detail = changes;
   return NextResponse.json(out);
 }
