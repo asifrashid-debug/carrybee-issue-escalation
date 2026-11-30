@@ -2,9 +2,14 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { canOpenTab, tabForPath, tabsFor } from './lib/access';
 
-// Everything except the sign-in page, auth endpoints, the sheet webhook (secret-checked), the MX CRM API (API-key checked in the route) and static assets needs a session.
-// /api/cron/ routes check their own "Authorization: Bearer CRON_SECRET" (Vercel cron and the Apps Script timer send it, not a session).
-const PUBLIC_PREFIXES = ['/login', '/api/auth/', '/api/webhook/sheet', '/api/mx/', '/api/import/legacy', '/api/cron/', '/_next/', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/favicon.ico', '/manifest.webmanifest', '/sw.js', '/icons/'];
+// Everything except the sign-in page, auth endpoints, the sheet webhooks (secret-checked), the MX CRM API (API-key checked in the route) and static assets needs a session.
+// Routes that check their own "Authorization: Bearer CRON_SECRET" are public, because Vercel cron and the Apps Script triggers send that header, not a session:
+//   /api/cron/*                    the daily report
+//   /api/sync/divisions            division sheet polling (pairs with the Apps Script triggers below)
+//   /api/divisions/feed            the Apps Script DB -> sheet feed
+//   /api/webhook/division-sheet    the Apps Script sheet -> DB write-back
+// /api/sync/* is deliberately NOT public as a prefix: health, ops-issues and reconcile are called with a session.
+const PUBLIC_PREFIXES = ['/login', '/api/auth/', '/api/webhook/sheet', '/api/webhook/division-sheet', '/api/mx/', '/api/import/legacy', '/api/cron/', '/api/sync/divisions', '/api/divisions/feed', '/_next/', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/favicon.ico', '/manifest.webmanifest', '/sw.js', '/icons/'];
 // Signed-in users of any role may call these (the header reads /api/me to build the nav).
 const ANY_ROLE_API = ['/api/me'];
 
