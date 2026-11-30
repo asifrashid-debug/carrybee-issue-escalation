@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { wave, kpiStrip } from '../components/cw/chartlib.js';
+import { wave, spark, kpiStrip } from '../components/cw/chartlib.js';
 
 // Every x,y pair in the stroked line path must sit inside the plot box (top pt=14, bottom pt+ih=204 for the default 230px chart).
 const linePath = (svg) => {
@@ -22,6 +22,18 @@ test('wave keeps the peak at its data value', () => {
   const svg = wave({ labels: ['a', 'b', 'c'], every: 1, series: [{ data: [0, 4, 0], color: '#000' }] });
   // Plot width 640 gives x(1)=332.0; the peak 4 equals the axis max, so y=14.0 (top of the plot box).
   assert.match(linePath(svg), /332\.0,14\.0/);
+});
+
+test('spark omits an SVG for empty, short, or invalid trend data', () => {
+  assert.equal(spark([], '#000'), '');
+  assert.equal(spark([3], '#000'), '');
+  assert.equal(spark([1, Number.NaN], '#000'), '');
+});
+
+test('spark emits a valid moveto path for a populated trend', () => {
+  const svg = spark([1, 2, 3], '#000');
+  assert.match(svg, /<path d="M0\.0,/);
+  assert.doesNotMatch(svg, /<path d=" L/);
 });
 
 test('kpiStrip adds the five-card class only for five cards', () => {
