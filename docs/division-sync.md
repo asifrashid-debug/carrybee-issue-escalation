@@ -38,7 +38,7 @@ Rules (same as `app/api/webhook/sheet/route.js`):
 
 **Conflict rule.** A blank DB field never blocks a sheet response: the sheet value is accepted because there is no DB value to preserve. For a non-empty DB value, the pull loads `audit_log` changes after the sheet's Last Synced At and conflicts only when that same field changed in the DB. An unrelated DB edit no longer blocks every response. If audit history cannot be loaded, the conservative row-level rule remains: a newer DB row blocks non-empty sheet changes. Known dropdown equivalents (`Raised` → `New`, `In Progress` → `In progress`) are normalized before comparison.
 
-AD always advances after a successful apply. AE advances only when no conflicts remain; otherwise the old AE is kept so unresolved field-level conflicts stay visible on the next edit.
+AD always advances after a successful apply. AE advances only when no conflicts remain; otherwise the old AE is kept so unresolved field-level conflicts stay visible on the next edit. When a resolved conflict leaves the sheet and DB equal, a clean no-op sync advances AE alone so the earlier partial apply cannot block the next response.
 
 ## Existing-row blank-cell refresh
 

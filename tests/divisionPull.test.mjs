@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fmtDhaka } from '../lib/divisionRows.mjs';
-import { dhakaStampMinutes, isoMinutes, planPullRow, buildPatch } from '../lib/divisionPull.mjs';
+import { dhakaStampMinutes, isoMinutes, planPullRow, buildPatch, baselineStampData } from '../lib/divisionPull.mjs';
 
 const HUBS = new Set(['Sylhet-Sadar']);
 const DIV = 'Sylhet';
@@ -100,10 +100,29 @@ test('a sheet edit to an editable column becomes a change when the DB row is not
   assert.deepEqual(p.conflicts, []);
 });
 
-test('identical values produce no change', () => {
-  const p = planPullRow(sheetRow(), dbRow(), { division: DIV, hubs: HUBS });
-  assert.equal(p.action, 'apply');
-  assert.deepEqual(p.changes, []);
+test('identical values produce no change and report whether the baseline is stale', () => {
+  const current = planPullRow(sheetRow(), dbRow(), { division: DIV, hubs: HUBS });
+  assert.equal(current.action, 'apply');
+  assert.deepEqual(current.changes, []);
+  assert.equal(current.needsBaseline, false);
+
+  const stale = planPullRow(sheetRow(), dbRow({ updated_at: '2026-11-30T05:00:00Z' }), { division: DIV, hubs: HUBS });
+  assert.deepEqual(stale.changes, []);
+  assert.deepEqual(stale.conflicts, []);
+  assert.equal(stale.needsBaseline, true);
+});
+
+test('baseline stamps advance AD/AE after apply, AD only after partial apply, and AE only after a clean no-op', () => {
+  const stamp = '30-Nov-2026 03:04 PM';
+  assert.deepEqual(baselineStampData(277, { version: 3, stamp }), [
+    { range: "'Active'!AD277:AE277", values: [['3', stamp]] },
+  ]);
+  assert.deepEqual(baselineStampData(277, { version: 3, stamp, conflicts: 1 }), [
+    { range: "'Active'!AD277", values: [['3']] },
+  ]);
+  assert.deepEqual(baselineStampData(277, { version: 3, stamp, applied: false }), [
+    { range: "'Active'!AE277", values: [[stamp]] },
+  ]);
 });
 
 test('DB changed after the last sync: a non-empty DB value is a conflict, not applied', () => {

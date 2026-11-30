@@ -53,7 +53,7 @@ Everything else is read-only and is ignored by the on-edit trigger. Edits to a r
 
 Known dropdown equivalents are normalized before comparison: `Raised` → `New` and `In Progress` → `In progress`.
 
-AD advances after every successful apply. AE advances only when no conflicts remain; otherwise the old AE is preserved so unresolved conflicts remain visible on the next edit.
+AD advances after every successful apply. AE advances only when no conflicts remain; otherwise the old AE is preserved so unresolved conflicts remain visible on the next edit. A clean no-op edit after a resolved partial conflict advances AE alone, preventing the earlier sheet-sourced audit entry from blocking the next response.
 
 ## Blank-cell refresh for existing rows
 

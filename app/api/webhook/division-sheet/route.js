@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../lib/supabase';
-import { DIVISIONS, divisionSheetEnv, hubsForDivision } from '../../../../lib/divisionRows.mjs';
-import { planPullRow, dhakaStampMinutes, IDX_LAST_SYNCED } from '../../../../lib/divisionPull.mjs';
+import { DIVISIONS, divisionSheetEnv, hubsForDivision, fmtDhaka } from '../../../../lib/divisionRows.mjs';
+import { planPullRow, baselineStampData, dhakaStampMinutes, IDX_LAST_SYNCED } from '../../../../lib/divisionPull.mjs';
 import { loadIssueFieldChanges } from '../../../../lib/divisionConflicts.mjs';
 import { applyRowChanges } from '../../../../lib/divisionApply.mjs';
 import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
@@ -75,7 +75,31 @@ export async function POST(req) {
     conflicts: plan.conflicts.length, conflict_detail: plan.conflicts,
   };
 
-  if (!plan.changes.length) return NextResponse.json(out);
+  if (!plan.changes.length) {
+    // A resolved conflict can leave the sheet and DB equal while AE is still old.
+    // Refresh AE on that clean no-op edit so the next response is not blocked by
+    // audit entries from the earlier partial apply. Unresolved conflicts keep AE.
+    if (!plan.conflicts.length) {
+      try {
+        await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate({
+          spreadsheetId: sid,
+          requestBody: {
+            valueInputOption: 'RAW',
+            data: baselineStampData(sheetRow, {
+              version: dbRow.row_version,
+              stamp: fmtDhaka(new Date().toISOString()),
+              applied: false,
+            }),
+          },
+        }));
+        out.stamped = true;
+      } catch (e) {
+        out.stamped = false;
+        out.stamp_error = String(e?.message || e).slice(0, 200);
+      }
+    }
+    return NextResponse.json(out);
+  }
 
   const res = await applyRowChanges(sb, { division, issueId, dbRow, changes: plan.changes, sid });
   if (res.status === 'error') return bad(`escalations: ${res.error}`, 500);
@@ -97,9 +121,11 @@ export async function POST(req) {
   // Baseline for the next edit. AD always advances after a successful apply. AE advances
   // only when no conflicts remain; otherwise the old AE is kept so unresolved field-level
   // conflicts stay visible on the next edit instead of being hidden by a fresh timestamp.
-  const stampData = plan.conflicts.length
-    ? [{ range: `'Active'!AD${sheetRow}`, values: [[String(res.version)]] }]
-    : [{ range: `'Active'!AD${sheetRow}:AE${sheetRow}`, values: [[String(res.version), res.stamp]] }];
+  const stampData = baselineStampData(sheetRow, {
+    version: res.version,
+    stamp: res.stamp,
+    conflicts: plan.conflicts.length,
+  });
   try {
     await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate({
       spreadsheetId: sid,
