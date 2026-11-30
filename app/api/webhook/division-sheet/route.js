@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../lib/supabase';
-import { DIVISIONS, divisionSheetEnv, hubsForDivision } from '../../../../lib/divisionRows.mjs';
-import { planPullRow, dhakaStampMinutes, IDX_LAST_SYNCED } from '../../../../lib/divisionPull.mjs';
+import { DIVISIONS, divisionSheetEnv, hubsForDivision, fmtDhaka } from '../../../../lib/divisionRows.mjs';
+import { planPullRow, baselineStampData, dhakaStampMinutes, IDX_LAST_SYNCED } from '../../../../lib/divisionPull.mjs';
 import { loadIssueFieldChanges } from '../../../../lib/divisionConflicts.mjs';
 import { applyRowChanges } from '../../../../lib/divisionApply.mjs';
 import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
@@ -122,6 +122,28 @@ export async function POST(req) {
   const changes = guard.allowed;
   if (!changes.length) {
     if (guard.blocked.length) return NextResponse.json({ ...out, ok: false, applied: 0 }, { status: 422 });
+    // A resolved conflict can leave the sheet and DB equal while AE is still old.
+    // Refresh AE on that clean no-op edit so the next response is not blocked by
+    // audit entries from the earlier partial apply. Unresolved conflicts keep AE.
+    if (!plan.conflicts.length) {
+      try {
+        await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate({
+          spreadsheetId: sid,
+          requestBody: {
+            valueInputOption: 'RAW',
+            data: baselineStampData(sheetRow, {
+              version: dbRow.row_version,
+              stamp: fmtDhaka(new Date().toISOString()),
+              applied: false,
+            }),
+          },
+        }));
+        out.stamped = true;
+      } catch (e) {
+        out.stamped = false;
+        out.stamp_error = String(e?.message || e).slice(0, 200);
+      }
+    }
     return NextResponse.json(out);
   }
 

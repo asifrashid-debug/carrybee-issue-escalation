@@ -23,6 +23,7 @@ function fakeSb(rows) {
 
 test('loadIssueFieldChanges keeps only division-editable fields and the latest change', async () => {
   const sb = fakeSb([
+    { field_name: 'layer2_response', created_at: '2026-11-30T09:00:30Z' },
     { field_name: 'layer1_response', created_at: '2026-11-30T10:00:00Z' },
     { field_name: 'layer1_response', created_at: '2026-11-30T11:00:00Z' },
     { field_name: 'email', created_at: '2026-11-30T12:00:00Z' },
@@ -36,6 +37,7 @@ test('loadIssueFieldChanges keeps only division-editable fields and the latest c
 test('loadDivisionFieldChanges applies each issue baseline independently', async () => {
   const sb = fakeSb([
     { issue_id: 'CB-1', field_name: 'layer1_response', created_at: '2026-11-30T10:00:00Z' },
+    { issue_id: 'CB-1', field_name: 'layer2_response', created_at: '2026-11-30T10:30:45Z' },
     { issue_id: 'CB-1', field_name: 'ops_status', created_at: '2026-11-30T12:00:00Z' },
     { issue_id: 'CB-2', field_name: 'layer2_response', created_at: '2026-11-30T11:00:00Z' },
   ]);
