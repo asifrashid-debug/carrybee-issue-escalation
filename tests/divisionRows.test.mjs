@@ -1,8 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DIVISIONS, ACTIVE_HEADERS, ACTIVE_WIDTH, U_INDEX, fmtDhaka, activeCells, activeWrites,
-  opsCells, planNewRows, hubsForDivision, divisionSheetEnv,
+  ACTIVE_HEADERS,
+  ACTIVE_WIDTH,
+  DIVISIONS,
+  U_INDEX,
+  activeCells,
+  activeWrites,
+  divisionSheetEnv,
+  fmtDhaka,
+  hubsForDivision,
+  opsCells,
+  planNewRows,
+  sheetValue,
 } from '../lib/divisionRows.mjs';
 
 const sample = {
@@ -39,7 +49,7 @@ test('activeCells: 39 wide, U blank, Division set from routing, DB fields in pla
   assert.equal(c[1], '22-Nov-2026 10:40 AM');
   assert.equal(c[7], 'Sylhet-Sadar');
   assert.equal(c[U_INDEX], '');
-  assert.equal(c[21], 'New');             // V ISSUE STATUS <- ops_issue_status
+  assert.equal(c[21], 'Raised');           // V ISSUE STATUS <- ops_issue_status, mapped to the sheet dropdown
   assert.equal(c[25], 'Sylhet');          // Z Division <- routing, not escalations.division
   assert.equal(c[29], '8');               // AD Row Version
   assert.equal(c[31], '');                // AF Completed At (null)
@@ -91,4 +101,55 @@ test('opsCells: 12 columns A to L, raise time formatted', () => {
   assert.equal(c[0], 'OPS-1');
   assert.equal(c[1], '22-Nov-2026 10:40 AM');
   assert.equal(c[11], 'ok');
+});
+
+// ---------------------------------------------------------------- sheet dropdown values
+// The division sheets enforce dropdowns. escalations.ops_issue_status says 'New', which is not on the
+// sheet's V list (Raised, Picked, In Progress, Resolved, Not Resolved) - Sheets rejected the write with
+// "The data you entered in the cell V3 violates the data validation rules".
+
+test("sheetValue maps the DB's 'New' onto the sheet's 'Raised'", () => {
+  assert.equal(sheetValue('ops_issue_status', 'New'), 'Raised');
+});
+
+test('sheetValue normalises the ops_status casing', () => {
+  assert.equal(sheetValue('ops_status', 'In progress'), 'In Progress');
+  assert.equal(sheetValue('ops_status', 'Pending'), 'Pending');
+  assert.equal(sheetValue('ops_status', 'Completed'), 'Completed');
+});
+
+test('sheetValue passes through anything it does not recognise', () => {
+  // A new DB value must surface as a validation error, not vanish.
+  assert.equal(sheetValue('ops_issue_status', 'Something New'), 'Something New');
+  assert.equal(sheetValue('ops_issue_status', 'Picked'), 'Picked');
+  assert.equal(sheetValue('ops_status', 'Weird'), 'Weird');
+});
+
+test('sheetValue treats null and undefined as empty', () => {
+  assert.equal(sheetValue('ops_issue_status', null), '');
+  assert.equal(sheetValue('ops_issue_status', undefined), '');
+  assert.equal(sheetValue('ops_issue_status', ''), '');
+});
+
+test('sheetValue ignores unmapped fields', () => {
+  assert.equal(sheetValue('remarks', 'New'), 'New');
+  assert.equal(sheetValue('validation', 'No proper info'), 'No proper info');
+});
+
+test('activeCells writes the mapped value into V (21) and AA (26)', () => {
+  const c = activeCells({ issue_id: 'E1', ops_issue_status: 'New', ops_status: 'In progress' }, 'Sylhet');
+  assert.equal(c[21], 'Raised', 'V must be on the sheet dropdown');
+  assert.equal(c[26], 'In Progress');
+  assert.equal(c.length, 39);
+});
+
+test('activeCells never writes U (20) or AG:AM (32+)', () => {
+  const c = activeCells({ issue_id: 'E1', ops_issue_status: 'New' }, 'Sylhet');
+  assert.equal(c[20], '');
+  for (let i = 32; i < 39; i++) assert.equal(c[i], '');
+});
+
+test('opsCells maps its status column too', () => {
+  const c = opsCells({ issue_id: 'O1', issue_status: 'New' });
+  assert.equal(c[9], 'Raised');
 });
