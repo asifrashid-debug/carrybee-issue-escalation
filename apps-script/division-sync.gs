@@ -7,14 +7,17 @@
  *   DB -> sheet   syncDivisionFromDb()   time-driven trigger. GETs the missing rows and appends them
  *                                         itself with SpreadsheetApp (internal API: no OAuth service
  *                                         account, no Sheets API quota, no sheet sharing).
+ *   DB -> sheet   refreshDivisionFromDb()  fills blank editable cells on existing rows. Never overwrites
+ *                                         a non-blank cell; differences are reported for manual review.
  *
  * Install, once per division sheet - the same file works on all 8 division sheets unchanged:
  *   1. Paste this file into the sheet's Apps Script editor (Extensions > Apps Script).
  *   2. The division is read from the spreadsheet name. If the name has no division in it, set
  *      DIVISION below or add a DIVISION script property.
- *   3. Project Settings > Script Properties > add  DIVISION_SYNC_SECRET = <CRON_SECRET from Vercel>
+ *   3. Project Settings > Script Properties > add  DIVISION_SYNC_SECRET = <DIVISION_SYNC_SECRET from Vercel>
  *   4. Run checkDivisionSetup() and confirm which division it detected.
  *   5. Run installDivisionSync() once and authorise it.
+ *   6. Optional: run installDivisionRefresh() to schedule the blank-cell refresh every 15 minutes.
  */
 
 var API = 'https://carrybee-escalation-tracker.vercel.app';
@@ -22,6 +25,7 @@ var SHEET_TAB = 'Active';
 var HEADER_ROW = 1;
 var ACTIVE_WIDTH = 39;          // A:AM
 var SECRET_PROP = 'DIVISION_SYNC_SECRET';
+var REFRESH_API_PROP = 'REFRESH_API'; // optional Preview URL; only refresh calls use it
 var DIVISION_PROP = 'DIVISION';
 var DIVISION = 'Sylhet';        // fallback only, used when no division is found in the name
 var PULL_MINUTES = 15;          // time-driven cadence for DB -> sheet
@@ -54,6 +58,17 @@ function division_() {
 
 function secret_() {
   return PropertiesService.getScriptProperties().getProperty(SECRET_PROP);
+}
+
+/** Production API by default. The existing feed/webhook calls always use this. */
+function api_() {
+  return API;
+}
+
+/** Optional Preview override used only by the refresh calls, so Sylhet can be tested without moving the other sheets. */
+function refreshApi_() {
+  var prop = PropertiesService.getScriptProperties().getProperty(REFRESH_API_PROP);
+  return prop ? String(prop).replace(/\/+$/, '') : API;
 }
 
 // ---------------------------------------------------------------- sheet -> DB
@@ -89,7 +104,7 @@ function sendRow(issueId, row, values, secret) {
 
   for (var attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      var res = UrlFetchApp.fetch(API + '/api/webhook/division-sheet', options);
+      var res = UrlFetchApp.fetch(api_() + '/api/webhook/division-sheet', options);
       var code = res.getResponseCode();
       var json = {};
       try { json = JSON.parse(res.getContentText() || '{}'); } catch (err) { json = { error: res.getContentText().slice(0, 200) }; }
@@ -169,7 +184,7 @@ function fetchMissing(tab, ids, secret) {
 
   for (var attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      var res = UrlFetchApp.fetch(API + '/api/divisions/feed', options);
+      var res = UrlFetchApp.fetch(api_() + '/api/divisions/feed', options);
       var code = res.getResponseCode();
       var json = {};
       try { json = JSON.parse(res.getContentText() || '{}'); } catch (err) { json = { error: res.getContentText().slice(0, 200) }; }
@@ -206,6 +221,134 @@ function appendRows(sheet, lastRow, rows, tabName) {
   Logger.log('APPENDED ' + rows.length + ' row(s) to ' + tabName);
 }
 
+// ---------------------------------------------------------------- existing-row refresh (blank cells only)
+
+/** Collect Active A:AF for rows that have an Issue ID. */
+function refreshContext_() {
+  var secret = secret_();
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(SHEET_TAB);
+  if (!sheet) { Logger.log('Division refresh: no ' + SHEET_TAB + ' tab'); return null; }
+  if (!secret) { Logger.log('Division refresh: ' + SECRET_PROP + ' is not set'); return null; }
+
+  var lastRow = sheet.getLastRow();
+  var rows = [];
+  if (lastRow > HEADER_ROW) {
+    var values = sheet.getRange(HEADER_ROW + 1, 1, lastRow - HEADER_ROW, 32).getValues();
+    for (var i = 0; i < values.length; i++) {
+      var issueId = String(values[i][0] || '').trim();
+      if (issueId) rows.push({ row: HEADER_ROW + 1 + i, values: values[i] });
+    }
+  }
+  if (rows.length > 2000) {
+    Logger.log('Division refresh: ' + rows.length + ' rows exceeds the 2000-row request limit');
+    return null;
+  }
+  return { sheet: sheet, secret: secret, rows: rows, division: division_().division };
+}
+
+/** POST the current rows to the refresh planner. Writes nothing; returns the plan or null. */
+function fetchRefresh_(rows, secret, division) {
+  var options = {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify({ secret: secret, division: division, rows: rows }),
+    headers: { Authorization: 'Bearer ' + secret },
+    muteHttpExceptions: true
+  };
+
+  for (var attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      var res = UrlFetchApp.fetch(refreshApi_() + '/api/divisions/refresh', options);
+      var code = res.getResponseCode();
+      var json = {};
+      try { json = JSON.parse(res.getContentText() || '{}'); } catch (err) { json = { error: res.getContentText().slice(0, 200) }; }
+      if (code === 200 && json.ok !== false) return json;
+      if (code >= 400 && code < 500) {
+        Logger.log('REFRESH REJECTED: HTTP ' + code + ' ' + (json.error || ''));
+        return null;
+      }
+      Logger.log('REFRESH RETRY: HTTP ' + code + ' (attempt ' + attempt + ')');
+    } catch (err) {
+      Logger.log('REFRESH RETRY: ' + err + ' (attempt ' + attempt + ')');
+    }
+    Utilities.sleep(1000 * attempt);
+  }
+  Logger.log('REFRESH FAILED after ' + MAX_ATTEMPTS + ' attempts');
+  return null;
+}
+
+/** Preview only: asks the app what would fill and writes nothing. */
+function previewDivisionRefresh() {
+  var ctx = refreshContext_();
+  if (!ctx) return null;
+  if (!ctx.rows.length) { Logger.log('REFRESH PREVIEW: no issue rows'); return { ok: true, updates: [], differs: [], skipped: 0 }; }
+
+  var json = fetchRefresh_(ctx.rows, ctx.secret, ctx.division);
+  if (!json) return null;
+  var updates = json.updates || [];
+  var differs = json.differs || [];
+  var cells = 0;
+  updates.forEach(function (u) { cells += (u.cells || []).length; });
+  Logger.log('REFRESH PREVIEW ' + ctx.division + ': ' + updates.length + ' row(s), ' + cells +
+             ' blank cell(s), ' + differs.length + ' difference(s), ' + (json.skipped || 0) + ' skipped');
+  updates.forEach(function (u) {
+    Logger.log('  row ' + u.row + ' [' + u.issue_id + ']: fill ' + (u.cells || []).map(function (c) { return c.col; }).join(','));
+  });
+  differs.forEach(function (d) {
+    Logger.log('  row ' + d.row + ' [' + d.issue_id + ']: keeps sheet value for ' + d.field);
+  });
+  return json;
+}
+
+/** Fill blank editable cells only. Never overwrite a non-blank value or a formula. */
+function refreshDivisionFromDb() {
+  var ctx = refreshContext_();
+  if (!ctx) return null;
+  if (!ctx.rows.length) { Logger.log('REFRESH: no issue rows'); return { ok: true, filledRows: 0, filledCells: 0 }; }
+
+  var json = fetchRefresh_(ctx.rows, ctx.secret, ctx.division);
+  if (!json) return null;
+  var updates = json.updates || [];
+  var differs = json.differs || [];
+  var diffRows = {};
+  differs.forEach(function (d) { diffRows[d.row] = true; });
+
+  var filledRows = 0;
+  var filledCells = 0;
+  var blockedCells = 0;
+  var stampedRows = 0;
+  updates.forEach(function (u) {
+    var filledHere = 0;
+    var blockedHere = false;
+    (u.cells || []).forEach(function (c) {
+      var range = ctx.sheet.getRange(u.row, c.col);
+      var formula = range.getFormula();
+      var current = range.getValue();
+      if (formula || String(current === null || current === undefined ? '' : current).trim() !== '') {
+        blockedHere = true;
+        blockedCells++;
+        return;
+      }
+      range.setValue(c.value);
+      filledHere++;
+      filledCells++;
+    });
+    if (filledHere) filledRows++;
+    if (filledHere && !blockedHere && !diffRows[u.row] && u.stamp) {
+      ctx.sheet.getRange(u.row, u.stamp_col_ad).setValue(String(u.row_version));
+      ctx.sheet.getRange(u.row, u.stamp_col_ae).setValue(u.stamp);
+      stampedRows++;
+    }
+  });
+
+  Logger.log('REFRESH ' + ctx.division + ': filled ' + filledCells + ' cell(s) on ' + filledRows +
+             ' row(s); stamped ' + stampedRows + '; blocked ' + blockedCells +
+             '; differences ' + differs.length + '; skipped ' + (json.skipped || 0));
+  return { ok: true, filledRows: filledRows, filledCells: filledCells, blockedCells: blockedCells,
+           stampedRows: stampedRows, differences: differs.length, skipped: json.skipped || 0 };
+}
+
 // ---------------------------------------------------------------- install / check
 
 /** Run once per sheet. Creates the on-edit trigger and the DB -> sheet timer. */
@@ -230,6 +373,20 @@ function removeDivisionSync() {
   Logger.log('Removed division sync triggers for ' + division_().division);
 }
 
+/** Optional timer for the blank-cell refresh. Separate from installDivisionSync() so existing triggers stay untouched. */
+function installDivisionRefresh() {
+  ScriptApp.newTrigger('refreshDivisionFromDb').timeBased().everyMinutes(PULL_MINUTES).create();
+  Logger.log('Installed blank-cell refresh for ' + division_().division + ' every ' + PULL_MINUTES + ' min');
+}
+
+/** Remove only the blank-cell refresh timer. */
+function removeDivisionRefresh() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'refreshDivisionFromDb') ScriptApp.deleteTrigger(t);
+  });
+  Logger.log('Removed blank-cell refresh trigger for ' + division_().division);
+}
+
 /** Logs what is configured. Run this first if anything looks wrong. */
 function checkDivisionSetup() {
   var props = PropertiesService.getScriptProperties();
@@ -245,7 +402,8 @@ function checkDivisionSetup() {
     Logger.log('  WARNING   : "' + division + '" is not one of the 8 divisions the app knows: ' + DIVISIONS.join(', '));
   }
   Logger.log('Secret      : ' + (secret ? 'set (' + secret.length + ' chars)' : 'MISSING - add ' + SECRET_PROP));
-  Logger.log('API         : ' + API);
+  Logger.log('API         : ' + api_());
+  Logger.log('Refresh API : ' + refreshApi_() + (refreshApi_() === API ? '' : ' (override)'));
 
   ['Active', 'Ops Issues'].forEach(function (tab) {
     var sheet = ss.getSheetByName(tab);

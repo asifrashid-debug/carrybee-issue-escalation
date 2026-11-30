@@ -5,13 +5,13 @@ import { DIVISIONS } from '../../../../lib/divisionRows.mjs';
 
 // Division sheets <-> DB, every 5 minutes (cron line in docs/division-sync.md; not added to vercel.json here).
 // Each division: pull (sheet responses -> DB), then push (new DB issues -> sheet).
-// Auth: Authorization: Bearer $CRON_SECRET (same secret as the daily report cron).
+// Auth: Authorization: Bearer $DIVISION_SYNC_SECRET (the division Apps Script secret).
 // Query: ?dry=1 writes nothing. ?division=Sylhet runs one division. ?mode=pull or ?mode=push runs one direction (default both).
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 async function handle(req) {
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.DIVISION_SYNC_SECRET;
   if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }

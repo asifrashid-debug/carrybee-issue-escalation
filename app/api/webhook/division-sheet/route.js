@@ -12,7 +12,7 @@ import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
 // The script sends the whole row (not just the edited cell) so a multi-cell paste is planned in one pass,
 // by the same planPullRow() the polling path uses.
 //
-// Auth: Authorization: Bearer $CRON_SECRET, or { secret } in the body (matches apps-script/Code.gs).
+// Auth: Authorization: Bearer $DIVISION_SYNC_SECRET, or { secret } in the body (matches apps-script/division-sync.gs).
 // Writes: escalations (guarded), audit_log, sync_log, notifications, then AD/AE back to the sheet.
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +20,7 @@ export const dynamic = 'force-dynamic';
 const bad = (msg, status = 400) => NextResponse.json({ error: msg }, { status });
 
 export async function POST(req) {
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.DIVISION_SYNC_SECRET;
   let body;
   try { body = await req.json(); } catch { return bad('invalid json'); }
   const headerOk = !!secret && req.headers.get('authorization') === `Bearer ${secret}`;

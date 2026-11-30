@@ -38,6 +38,10 @@ Rules (same as `app/api/webhook/sheet/route.js`):
 
 **Conflict rule.** If the DB row changed after the sheet's Last Synced At (minute precision), the sheet edit is NOT applied. The DB value stays and the field is reported in `conflicts`.
 
+## Existing-row blank-cell refresh
+
+`POST /api/divisions/refresh` is the read-only planner used by `refreshDivisionFromDb()` in `apps-script/division-sync.gs`. It accepts the current Active A:AF rows and returns only blank cells that can be filled from the DB. Non-blank differences are reported, never overwritten. AD/AE are stamped only for rows with fills and no differences. See `docs/division-sync-apps-script.md` for the Preview override and trigger commands.
+
 ## Env vars (Vercel project, not in code)
 | Division | Variable | Sheet ID |
 |---|---|---|
@@ -50,11 +54,11 @@ Rules (same as `app/api/webhook/sheet/route.js`):
 | Barishal | `SHEET_OSD_BARISHAL` | 1W4I_lqr0IQ8uWjcsdNNxspyWgl1rTAw9dVvQ9nlIlpc |
 | Dhaka | `SHEET_OSD_DHAKA` | 1Kf5s3xtZ8dxdBKclbwj9RAISt-q8qiSF_tbzMwFzWmQ |
 
-A division with no variable set is skipped and reported. Existing: `CRON_SECRET`, `GOOGLE_OAUTH_*`, `SUPABASE_SERVICE_ROLE_KEY`.
+A division with no variable set is skipped and reported. Division routes use `DIVISION_SYNC_SECRET`; the daily-report cron keeps `CRON_SECRET`. Other existing vars: `GOOGLE_OAUTH_*`, `SUPABASE_SERVICE_ROLE_KEY`.
 
 ## Check before the schedule runs
 ```
-curl -H "Authorization: Bearer $CRON_SECRET" "https://<app-domain>/api/sync/divisions?dry=1&division=Sylhet"
+curl -H "Authorization: Bearer $DIVISION_SYNC_SECRET" "https://<app-domain>/api/sync/divisions?dry=1&division=Sylhet"
 ```
 `dry=1` writes nothing. It returns the planned changes, conflicts and append counts. Use `&mode=pull` or `&mode=push` to test one direction.
 
@@ -69,7 +73,7 @@ Not added here: Vercel trigger changes are made by the project owner. Hobby plan
 ## Known gaps
 1. **Division Ops Issues are not pulled back.** Only the Active tab is written back. Edits on a division's Ops Issues tab stay on the sheet.
 2. **Conflicts can wait.** A sheet edit blocked by a conflict is not retried automatically. The DB value stays and the sheet keeps the typed value until someone fixes it. Watch the `conflicts` output.
-3. **Existing rows do not refresh from the DB.** After the first load, an OSD change to a row does not reach the division sheet. This is also what keeps conflicts visible.
+3. **Existing-row refresh is blank-cell only.** `/api/divisions/refresh` can fill blanks, but a non-blank sheet value that differs from the DB is reported and left alone. This keeps division-entered values and conflicts visible.
 4. **Column U conflict in the existing zone writer.** `lib/sheets.js` `escToRow` writes `issue_pick_time` into column U (Response Within) for ISD, OSD and CTG. That overwrites the formula. Fix before the zone writer runs on OSD again.
 5. **Sylhet Active AM2** holds a stray timestamp (`30-Nov-2026 4:04 PM`). Clear it before the first run. The writer does not touch AM.
 6. **No live run in this sandbox** (no `node_modules`, no credentials). The pure logic has tests: `tests/divisionRows.test.mjs` and `tests/divisionPull.test.mjs` (20 pass).

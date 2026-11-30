@@ -19,7 +19,7 @@ const ACTIVE_HEADERS = ['Issue ID', 'Timestamp', 'Email Address'];
 // functions under test, and a record of what was written.
 function load({ name = 'OSD Sylhet', props = {}, tabs = {}, fetch = null } = {}) {
   const logs = [];
-  const calls = { fetch: [], inserted: [], written: [] };
+  const calls = { fetch: [], inserted: [], written: [], cellWrites: [] };
   const created = [];
 
   function range(sheetName, r, c, nr = 1, nc = 1) {
@@ -31,6 +31,8 @@ function load({ name = 'OSD Sylhet', props = {}, tabs = {}, fetch = null } = {})
         return [row.slice(c - 1, c - 1 + nc)];
       },
       getValue() { return (cells[r - 1] || [])[c - 1] ?? ''; },
+      getFormula() { return ((tabs[sheetName] && tabs[sheetName].formulas) || [])[r - 1]?.[c - 1] || ''; },
+      setValue(value) { calls.cellWrites.push({ sheet: sheetName, row: r, col: c, value }); },
       setValues(values) { calls.written.push({ sheet: sheetName, row: r, col: c, rows: nr, cols: nc, values }); },
       getRow() { return r; },
       getColumn() { return c; },
@@ -89,8 +91,9 @@ const editEvent = (sheet, col, row) => ({ range: { getSheet: () => sheet, getCol
 test('the script defines its functions (an unterminated header comment would swallow the file)', () => {
   const { ctx } = load();
   for (const fn of ['onDivisionEdit', 'sendRow', 'syncDivisionFromDb', 'syncDivisionOpsFromDb',
-    'fetchMissing', 'appendRows', 'installDivisionSync', 'removeDivisionSync',
-    'checkDivisionSetup', 'division_', 'secret_']) {
+    'fetchMissing', 'appendRows', 'refreshContext_', 'fetchRefresh_', 'previewDivisionRefresh',
+    'refreshDivisionFromDb', 'installDivisionSync', 'removeDivisionSync', 'installDivisionRefresh',
+    'removeDivisionRefresh', 'checkDivisionSetup', 'division_', 'secret_', 'api_', 'refreshApi_']) {
     assert.equal(typeof ctx[fn], 'function', `${fn} is not defined - the file may be all comment`);
   }
 });
@@ -268,6 +271,128 @@ test('the Ops Issues tab is fetched with tab=ops', () => {
   });
   ctx.syncDivisionOpsFromDb();
   assert.equal(JSON.parse(calls.fetch[0].opts.payload).tab, 'ops');
+});
+
+// ---------------------------------------------------------------- existing-row refresh
+
+const refreshRow = (over = {}) => Object.assign(Array(32).fill(''), { 0: 'OSD-1', 25: 'Sylhet' }, over);
+const refreshPlan = (over = {}) => ({
+  ok: true,
+  updates: [{ row: 2, issue_id: 'OSD-1', cells: [{ col: 17, value: 'Return' }],
+    row_version: 6, stamp: '30-Nov-2026 06:00 PM', stamp_col_ad: 30, stamp_col_ae: 31, ...over }],
+  differs: [], skipped: 0,
+});
+
+test('the refresh API override affects refresh calls only', () => {
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow()] } },
+    props: { DIVISION_SYNC_SECRET: 's', REFRESH_API: 'https://preview.example/' },
+    fetch: () => okJson({ ok: true, updates: [], differs: [], skipped: 0 }),
+  });
+  assert.equal(ctx.api_(), 'https://carrybee-escalation-tracker.vercel.app');
+  assert.equal(ctx.refreshApi_(), 'https://preview.example');
+  ctx.previewDivisionRefresh();
+  assert.match(calls.fetch[0].url, /^https:\/\/preview\.example\/api\/divisions\/refresh$/);
+});
+
+test('previewDivisionRefresh sends A:AF and writes nothing', () => {
+  const row = refreshRow({ 16: 'Already typed' });
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, row] } }, props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: () => okJson(refreshPlan()),
+  });
+  ctx.previewDivisionRefresh();
+  const body = JSON.parse(calls.fetch[0].opts.payload);
+  assert.equal(body.division, 'Sylhet');
+  assert.equal(body.rows.length, 1);
+  assert.equal(body.rows[0].row, 2);
+  assert.equal(body.rows[0].values.length, 32);
+  assert.equal(body.rows[0].values[16], 'Already typed');
+  assert.equal(calls.cellWrites.length, 0);
+  assert.equal(calls.written.length, 0);
+});
+
+test('refreshDivisionFromDb fills a blank cell and stamps AD/AE', () => {
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow()] } }, props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: () => okJson(refreshPlan()),
+  });
+  const out = ctx.refreshDivisionFromDb();
+  assert.deepEqual(calls.cellWrites, [
+    { sheet: 'Active', row: 2, col: 17, value: 'Return' },
+    { sheet: 'Active', row: 2, col: 30, value: '6' },
+    { sheet: 'Active', row: 2, col: 31, value: '30-Nov-2026 06:00 PM' },
+  ]);
+  assert.equal(out.filledCells, 1);
+  assert.equal(out.stampedRows, 1);
+});
+
+test('refresh never overwrites a non-blank cell and does not stamp a blocked row', () => {
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 16: 'Typed on sheet' })] } },
+    props: { DIVISION_SYNC_SECRET: 's' }, fetch: () => okJson(refreshPlan()),
+  });
+  const out = ctx.refreshDivisionFromDb();
+  assert.equal(calls.cellWrites.length, 0);
+  assert.equal(out.filledCells, 0);
+  assert.equal(out.blockedCells, 1);
+  assert.equal(out.stampedRows, 0);
+});
+
+test('refresh never overwrites a formula, even when its displayed value is blank', () => {
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow()], formulas: [[], Object.assign(Array(32).fill(''), { 16: '=IF(TRUE,"","")' })] } },
+    props: { DIVISION_SYNC_SECRET: 's' }, fetch: () => okJson(refreshPlan()),
+  });
+  const out = ctx.refreshDivisionFromDb();
+  assert.equal(calls.cellWrites.length, 0);
+  assert.equal(out.blockedCells, 1);
+  assert.equal(out.stampedRows, 0);
+});
+
+test('a row reported as different is filled but not stamped', () => {
+  const plan = refreshPlan();
+  plan.differs = [{ row: 2, issue_id: 'OSD-1', field: 'remarks', sheet: 'sheet', db: 'db' }];
+  delete plan.updates[0].stamp;
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow()] } }, props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: () => okJson(plan),
+  });
+  const out = ctx.refreshDivisionFromDb();
+  assert.deepEqual(calls.cellWrites, [{ sheet: 'Active', row: 2, col: 17, value: 'Return' }]);
+  assert.equal(out.differences, 1);
+  assert.equal(out.stampedRows, 0);
+});
+
+test('refresh does not call the API when the secret is missing', () => {
+  const { ctx, calls, logs } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow()] } }, props: {},
+  });
+  ctx.refreshDivisionFromDb();
+  assert.equal(calls.fetch.length, 0);
+  assert.ok(logs.some((l) => /DIVISION_SYNC_SECRET is not set/.test(l)));
+});
+
+test('refresh retries 5xx but not 4xx', () => {
+  const rejected = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow()] } }, props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: () => http(401, { error: 'unauthorized' }),
+  });
+  rejected.ctx.previewDivisionRefresh();
+  assert.equal(rejected.calls.fetch.length, 1);
+
+  const flaky = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow()] } }, props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: () => http(500, {}),
+  });
+  flaky.ctx.previewDivisionRefresh();
+  assert.equal(flaky.calls.fetch.length, 3);
+});
+
+test('installDivisionRefresh creates only the refresh timer', () => {
+  const { ctx, created } = load();
+  ctx.installDivisionRefresh();
+  assert.deepEqual(created, [['time', 'refreshDivisionFromDb', 15]]);
 });
 
 // ---------------------------------------------------------------- install / check
