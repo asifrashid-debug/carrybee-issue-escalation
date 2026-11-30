@@ -93,7 +93,7 @@ test('the script defines its functions (an unterminated header comment would swa
   for (const fn of ['onDivisionEdit', 'sendRow', 'syncDivisionFromDb', 'syncDivisionOpsFromDb',
     'fetchMissing', 'appendRows', 'refreshContext_', 'fetchRefresh_', 'previewDivisionRefresh',
     'refreshDivisionFromDb', 'installDivisionSync', 'removeDivisionSync', 'installDivisionRefresh',
-    'removeDivisionRefresh', 'checkDivisionSetup', 'division_', 'secret_', 'api_', 'refreshApi_']) {
+    'removeDivisionRefresh', 'checkDivisionSetup', 'division_', 'secret_', 'api_', 'refreshApi_', 'refreshHeaders_']) {
     assert.equal(typeof ctx[fn], 'function', `${fn} is not defined - the file may be all comment`);
   }
 });
@@ -293,6 +293,18 @@ test('the refresh API override affects refresh calls only', () => {
   assert.equal(ctx.refreshApi_(), 'https://preview.example');
   ctx.previewDivisionRefresh();
   assert.match(calls.fetch[0].url, /^https:\/\/preview\.example\/api\/divisions\/refresh$/);
+});
+
+test('refresh sends the optional Vercel bypass header without logging the token', () => {
+  const { ctx, calls, logs } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow()] } },
+    props: { DIVISION_SYNC_SECRET: 's', VERCEL_BYPASS: 'bypass-token' },
+    fetch: () => okJson({ ok: true, updates: [], differs: [], skipped: 0 }),
+  });
+  ctx.checkDivisionSetup();
+  ctx.previewDivisionRefresh();
+  assert.equal(calls.fetch[0].opts.headers['x-vercel-protection-bypass'], 'bypass-token');
+  assert.ok(logs.every((l) => !l.includes('bypass-token')), 'the bypass token must never be logged');
 });
 
 test('previewDivisionRefresh sends A:AF and writes nothing', () => {

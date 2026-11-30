@@ -26,6 +26,7 @@ var HEADER_ROW = 1;
 var ACTIVE_WIDTH = 39;          // A:AM
 var SECRET_PROP = 'DIVISION_SYNC_SECRET';
 var REFRESH_API_PROP = 'REFRESH_API'; // optional Preview URL; only refresh calls use it
+var VERCEL_BYPASS_PROP = 'VERCEL_BYPASS'; // optional Vercel Preview Deployment Protection bypass token
 var DIVISION_PROP = 'DIVISION';
 var DIVISION = 'Sylhet';        // fallback only, used when no division is found in the name
 var PULL_MINUTES = 15;          // time-driven cadence for DB -> sheet
@@ -69,6 +70,14 @@ function api_() {
 function refreshApi_() {
   var prop = PropertiesService.getScriptProperties().getProperty(REFRESH_API_PROP);
   return prop ? String(prop).replace(/\/+$/, '') : API;
+}
+
+/** Refresh-only headers. The bypass token is never logged. */
+function refreshHeaders_(secret) {
+  var headers = { Authorization: 'Bearer ' + secret };
+  var bypass = PropertiesService.getScriptProperties().getProperty(VERCEL_BYPASS_PROP);
+  if (bypass) headers['x-vercel-protection-bypass'] = bypass;
+  return headers;
 }
 
 // ---------------------------------------------------------------- sheet -> DB
@@ -253,7 +262,7 @@ function fetchRefresh_(rows, secret, division) {
     method: 'post',
     contentType: 'application/json',
     payload: JSON.stringify({ secret: secret, division: division, rows: rows }),
-    headers: { Authorization: 'Bearer ' + secret },
+    headers: refreshHeaders_(secret),
     muteHttpExceptions: true
   };
 
@@ -404,6 +413,7 @@ function checkDivisionSetup() {
   Logger.log('Secret      : ' + (secret ? 'set (' + secret.length + ' chars)' : 'MISSING - add ' + SECRET_PROP));
   Logger.log('API         : ' + api_());
   Logger.log('Refresh API : ' + refreshApi_() + (refreshApi_() === API ? '' : ' (override)'));
+  Logger.log('Vercel bypass: ' + (props.getProperty(VERCEL_BYPASS_PROP) ? 'set (' + props.getProperty(VERCEL_BYPASS_PROP).length + ' chars)' : 'not set'));
 
   ['Active', 'Ops Issues'].forEach(function (tab) {
     var sheet = ss.getSheetByName(tab);

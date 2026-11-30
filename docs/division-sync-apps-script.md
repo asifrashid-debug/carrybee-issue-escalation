@@ -62,7 +62,7 @@ The feed only appends missing rows. `refreshDivisionFromDb()` handles the other 
 - AD/AE are stamped only when every planned cell on that row was filled and the row had no reported difference.
 - `installDivisionRefresh()` adds a separate 15-minute timer. It does not change the existing on-edit, feed, or Ops Issues triggers. `removeDivisionRefresh()` removes only this timer.
 
-For a Preview test, set the **`REFRESH_API`** Script Property on Sylhet to the Preview deployment URL. Only the refresh calls use that override; the existing feed and sheet → DB calls stay on production. Leave the other seven sheets unchanged.
+For a Preview test, set the **`REFRESH_API`** Script Property on Sylhet to the Preview deployment URL. Only the refresh calls use that override; the existing feed and sheet → DB calls stay on production. If Vercel Deployment Protection is enabled, also set **`VERCEL_BYPASS`** to the project's Protection Bypass token; refresh calls send it as `x-vercel-protection-bypass`, and the token is never logged. Leave the other seven sheets unchanged.
 
 ## Initial load
 
