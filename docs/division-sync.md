@@ -34,9 +34,11 @@ Rules (same as `app/api/webhook/sheet/route.js`):
 - Writes an `audit_log` row (source `sheet`, actor `division:<Name>`), a `sync_log` row (`sheet_to_db`), and the usual bell notification.
 - Guarded update: only applies if `row_version` is still the one read. Otherwise counted as `raced` and picked up next run.
 - A cleared sheet cell clears the DB field (stored as null). Sheet is the source of truth for these columns.
-- After a write, AD (Row Version) and AE (Last Synced At) are written back to the sheet, which sets the baseline for the next run.
+- After a write, AD (Row Version) is written back. AE (Last Synced At) is also advanced when no conflicts remain; otherwise the old AE is kept so unresolved conflicts stay visible.
 
-**Conflict rule.** If the DB row changed after the sheet's Last Synced At (minute precision), the sheet edit is NOT applied. The DB value stays and the field is reported in `conflicts`.
+**Conflict rule.** A blank DB field never blocks a sheet response: the sheet value is accepted because there is no DB value to preserve. For a non-empty DB value, the pull loads `audit_log` changes after the sheet's Last Synced At and conflicts only when that same field changed in the DB. An unrelated DB edit no longer blocks every response. If audit history cannot be loaded, the conservative row-level rule remains: a newer DB row blocks non-empty sheet changes. Known dropdown equivalents (`Raised` → `New`, `In Progress` → `In progress`) are normalized before comparison.
+
+AD always advances after a successful apply. AE advances only when no conflicts remain; otherwise the old AE is kept so unresolved field-level conflicts stay visible on the next edit.
 
 ## Existing-row blank-cell refresh
 

@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../lib/supabase';
 import { DIVISIONS, divisionSheetEnv, hubsForDivision } from '../../../../lib/divisionRows.mjs';
-import { planPullRow } from '../../../../lib/divisionPull.mjs';
+import { planPullRow, dhakaStampMinutes, IDX_LAST_SYNCED } from '../../../../lib/divisionPull.mjs';
+import { loadIssueFieldChanges } from '../../../../lib/divisionConflicts.mjs';
 import { applyRowChanges } from '../../../../lib/divisionApply.mjs';
 import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
 import { pushFields } from '../../../../lib/sheets';
@@ -52,7 +53,19 @@ export async function POST(req) {
   const { data: dbRow, error: dbErr } = await sb.from('escalations').select('*').eq('issue_id', issueId).single();
   if (dbErr || !dbRow) return NextResponse.json({ ok: true, division, row: sheetRow, issue_id: issueId, skipped: 'unknown_issue' });
 
-  const plan = planPullRow(values, dbRow, { division, hubs });
+  // Field-level history prevents an unrelated DB edit from blocking a division response.
+  // If the audit lookup fails, planPullRow safely falls back to the row-level rule.
+  let dbChangedFields = null;
+  const baselineMinutes = dhakaStampMinutes(values[IDX_LAST_SYNCED]);
+  if (baselineMinutes !== null) {
+    try {
+      dbChangedFields = await loadIssueFieldChanges(
+        sb, issueId, new Date(baselineMinutes * 60000).toISOString(),
+      );
+    } catch { /* conservative fallback in planPullRow */ }
+  }
+
+  const plan = planPullRow(values, dbRow, { division, hubs, dbChangedFields });
   if (plan.action === 'skip') {
     return NextResponse.json({ ok: true, division, row: sheetRow, issue_id: issueId, skipped: plan.reason });
   }
@@ -81,14 +94,18 @@ export async function POST(req) {
     osdSyncError = String(e?.message || e);
   }
 
-  // Baseline for the conflict check, so this row does not look conflicted on the next edit.
-  // Only stamped on a successful apply: a conflicted row keeps its stale AE on purpose.
+  // Baseline for the next edit. AD always advances after a successful apply. AE advances
+  // only when no conflicts remain; otherwise the old AE is kept so unresolved field-level
+  // conflicts stay visible on the next edit instead of being hidden by a fresh timestamp.
+  const stampData = plan.conflicts.length
+    ? [{ range: `'Active'!AD${sheetRow}`, values: [[String(res.version)]] }]
+    : [{ range: `'Active'!AD${sheetRow}:AE${sheetRow}`, values: [[String(res.version), res.stamp]] }];
   try {
     await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate({
       spreadsheetId: sid,
       requestBody: {
         valueInputOption: 'RAW',
-        data: [{ range: `'Active'!AD${sheetRow}:AE${sheetRow}`, values: [[String(res.version), res.stamp]] }],
+        data: stampData,
       },
     }));
     out.stamped = true;
