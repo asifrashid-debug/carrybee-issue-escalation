@@ -8,13 +8,14 @@
  *                                         itself with SpreadsheetApp (internal API: no OAuth service
  *                                         account, no Sheets API quota, no sheet sharing).
  *
- * Install, once per division sheet:
+ * Install, once per division sheet - the same file works on all 8 division sheets unchanged:
  *   1. Paste this file into the sheet's Apps Script editor (Extensions > Apps Script).
- *   2. Set DIVISION below to this sheet's division.
+ *   2. The division is read from the spreadsheet name. If the name has no division in it, set
+ *      DIVISION below or add a DIVISION script property.
  *   3. Project Settings > Script Properties > add  DIVISION_SYNC_SECRET = <CRON_SECRET from Vercel>
- *   4. Run installDivisionSync() once and authorise it.
- *
- * Run checkDivisionSetup() any time to see what is missing.
+ *   4. Run checkDivisionSetup() and confirm which division it detected.
+ *   5. Run installDivisionSync() once and authorise it.
+ */
 
 var API = 'https://carrybee-escalation-tracker.vercel.app';
 var SHEET_TAB = 'Active';
@@ -22,16 +23,33 @@ var HEADER_ROW = 1;
 var ACTIVE_WIDTH = 39;          // A:AM
 var SECRET_PROP = 'DIVISION_SYNC_SECRET';
 var DIVISION_PROP = 'DIVISION';
-var DIVISION = 'Sylhet';        // <-- set per sheet
+var DIVISION = 'Sylhet';        // fallback only, used when no division is found in the name
 var PULL_MINUTES = 15;          // time-driven cadence for DB -> sheet
 var MAX_ATTEMPTS = 3;
+
+// Every division this sync covers. Used to read the division off the spreadsheet name.
+var DIVISIONS = ['Sylhet', 'Rangpur', 'Rajshahi', 'Mymensingh', 'Khulna', 'Meghna', 'Barishal', 'Dhaka'];
 
 // Writable columns (1-based A1) on Active: Q,R,S,T (responses), V,W (ISSUE STATUS, Remarks),
 // AA,AB,AC (Ops Status, Validation, Issue Category (Ops Type)). Everything else is read-only.
 var EDIT_COLS = [17, 18, 19, 20, 22, 23, 27, 28, 29];
 
+/**
+ * Which division this sheet is, in priority order:
+ *   1. the DIVISION script property, if set (wins over everything)
+ *   2. a division name found inside the spreadsheet's file name
+ *   3. the DIVISION constant above
+ * Returns { division, source } so checkDivisionSetup() can say where it came from.
+ */
 function division_() {
-  return PropertiesService.getScriptProperties().getProperty(DIVISION_PROP) || DIVISION;
+  var prop = PropertiesService.getScriptProperties().getProperty(DIVISION_PROP);
+  if (prop) return { division: prop, source: 'script property ' + DIVISION_PROP };
+
+  var name = String(SpreadsheetApp.getActiveSpreadsheet().getName() || '');
+  for (var i = 0; i < DIVISIONS.length; i++) {
+    if (name.indexOf(DIVISIONS[i]) >= 0) return { division: DIVISIONS[i], source: 'spreadsheet name "' + name + '"' };
+  }
+  return { division: DIVISION, source: 'DIVISION constant (no division in the name)' };
 }
 
 function secret_() {
@@ -64,7 +82,7 @@ function sendRow(issueId, row, values, secret) {
   var options = {
     method: 'post',
     contentType: 'application/json',
-    payload: JSON.stringify({ secret: secret, division: division_(), row: row, values: values }),
+    payload: JSON.stringify({ secret: secret, division: division_().division, row: row, values: values }),
     muteHttpExceptions: true
   };
   var label = SHEET_TAB + ' row ' + row + ' [' + issueId + ']';
@@ -140,7 +158,7 @@ function syncDivisionOpsFromDb() {
 
 /** GET/POST the feed endpoint. Returns the missing rows, or null when it failed (already logged). */
 function fetchMissing(tab, ids, secret) {
-  var payload = JSON.stringify({ division: division_(), tab: tab, have: ids });
+  var payload = JSON.stringify({ division: division_().division, tab: tab, have: ids });
   var options = {
     method: 'post',                 // POST, not GET: the id list is too long for a URL
     contentType: 'application/json',
@@ -196,7 +214,7 @@ function installDivisionSync() {
   ScriptApp.newTrigger('onDivisionEdit').forSpreadsheet(ss).onEdit().create();
   ScriptApp.newTrigger('syncDivisionFromDb').timeBased().everyMinutes(PULL_MINUTES).create();
   ScriptApp.newTrigger('syncDivisionOpsFromDb').timeBased().everyMinutes(PULL_MINUTES).create();
-  Logger.log('Installed for ' + division_() + ': on-edit + every ' + PULL_MINUTES + ' min');
+  Logger.log('Installed for ' + division_().division + ' (' + division_().source + '): on-edit + every ' + PULL_MINUTES + ' min');
 }
 
 /** Run once per sheet to undo installDivisionSync(). */
@@ -209,18 +227,23 @@ function removeDivisionSync() {
       ScriptApp.deleteTrigger(t);
     }
   });
-  Logger.log('Removed division sync triggers for ' + division_());
+  Logger.log('Removed division sync triggers for ' + division_().division);
 }
 
 /** Logs what is configured. Run this first if anything looks wrong. */
 function checkDivisionSetup() {
   var props = PropertiesService.getScriptProperties();
-  var division = division_();
+  var detected = division_();
+  var division = detected.division;
   var secret = props.getProperty(SECRET_PROP);
   var ss = SpreadsheetApp.getActiveSpreadsheet();
 
   Logger.log('Spreadsheet : ' + ss.getName() + ' (' + ss.getId() + ')');
-  Logger.log('Division    : ' + division + (props.getProperty(DIVISION_PROP) ? ' (script property)' : ' (DIVISION constant)'));
+  Logger.log('Division    : ' + division);
+  Logger.log('  detected  : ' + detected.source);
+  if (DIVISIONS.indexOf(division) < 0) {
+    Logger.log('  WARNING   : "' + division + '" is not one of the 8 divisions the app knows: ' + DIVISIONS.join(', '));
+  }
   Logger.log('Secret      : ' + (secret ? 'set (' + secret.length + ' chars)' : 'MISSING - add ' + SECRET_PROP));
   Logger.log('API         : ' + API);
 
