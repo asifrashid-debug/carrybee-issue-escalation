@@ -43,9 +43,10 @@ prior tracker history). On iPhone/iPad it skips the extension check and goes str
   1. **Hive** — when `HIVE_API_URL` is configured (server-side version of the extension).
   2. **Tracker history** — the most recent escalation for the same Consignment ID
      (`escalations` table).
-- The escalation form (`components/EscalationForm.js`) asks the extension first (laptop, unchanged),
-  then falls back to the endpoint. The hub text is still matched against the active hub list
-  before it is written to the form — same trust rules as before.
+- The escalation form (`components/EscalationForm.js`) uses the extension first on desktop (unchanged).
+  Mobile browsers skip the unsupported extension ping and call the endpoint directly. The hub text is
+  still matched against the active hub list before it is written to the form — same trust rules as before.
+- If a lookup returns no match or an error, the form offers a **Retry hub lookup** button.
 - Tests: `tests/hubLookupServer.test.mjs`, plus new cases in `tests/hubLookup.test.mjs`.
 
 ## 4. (Admin) Connecting Hive for real-time lookup on phones
