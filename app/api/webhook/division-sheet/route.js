@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../lib/supabase';
-import { DIVISIONS, divisionSheetEnv, hubsForDivision, fmtDhaka } from '../../../../lib/divisionRows.mjs';
+import { DIVISIONS, divisionSheetEnv, divisionSheetId, hubsForDivision, fmtDhaka } from '../../../../lib/divisionRows.mjs';
 import { planPullRow, baselineStampData, dhakaStampMinutes, IDX_LAST_SYNCED } from '../../../../lib/divisionPull.mjs';
 import { loadIssueFieldChanges } from '../../../../lib/divisionConflicts.mjs';
 import { applyRowChanges } from '../../../../lib/divisionApply.mjs';
@@ -44,7 +44,7 @@ export async function POST(req) {
   if (!sheetRow) return bad('row (1-based sheet row) required');
   if (!values || !values.length) return bad('values (the Active row) required');
 
-  const sid = process.env[divisionSheetEnv(division)];
+  const sid = divisionSheetId(division);
   if (!sid) return NextResponse.json({ ok: true, division, row: sheetRow, skipped: `${divisionSheetEnv(division)} not set` });
 
   const issueId = String(values[0] ?? '').trim();
