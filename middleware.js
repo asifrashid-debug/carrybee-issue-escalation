@@ -10,7 +10,7 @@ import { canOpenTab, tabForPath, tabsFor } from './lib/access';
 //   /api/divisions/refresh         blank-cell refresh planner (DIVISION_SYNC_SECRET)
 //   /api/webhook/division-sheet    the Apps Script sheet -> DB write-back (DIVISION_SYNC_SECRET)
 // /api/sync/* is deliberately NOT public as a prefix: health, ops-issues and reconcile are called with a session.
-const PUBLIC_PREFIXES = ['/login', '/api/auth/', '/api/webhook/sheet', '/api/webhook/division-sheet', '/api/mx/', '/api/import/legacy', '/api/cron/', '/api/sync/divisions', '/api/divisions/feed', '/api/divisions/refresh', '/_next/', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/favicon.ico', '/manifest.webmanifest', '/sw.js', '/icons/'];
+const PUBLIC_PREFIXES = ['/login', '/api/auth/', '/api/webhook/sheet', '/api/webhook/sheet-mirror', '/api/webhook/division-sheet', '/api/mx/', '/api/import/legacy', '/api/cron/', '/api/sync/divisions', '/api/divisions/feed', '/api/divisions/refresh', '/_next/', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/favicon.ico', '/manifest.webmanifest', '/sw.js', '/icons/'];
 // Signed-in users of any role may call these (the header reads /api/me to build the nav).
 const ANY_ROLE_API = ['/api/me'];
 
