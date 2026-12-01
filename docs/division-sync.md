@@ -1,7 +1,8 @@
 # Division sheets <-> DB (OSD sub-sheets, one per division)
 
 Route: `GET|POST /api/sync/divisions`. Each run, per division: **pull** (sheet responses -> DB), then **push** (new DB issues -> sheet).
-Files: `lib/divisionRows.mjs` and `lib/divisionSync.js` (push), `lib/divisionPull.mjs` and `lib/divisionPull.js` (pull), `app/api/sync/divisions/route.js`.
+The event-driven half is `POST /api/webhook/division-sheet` (Active tab) and `POST /api/webhook/division-ops` (Ops Issues tab), both fired by Apps Script triggers.
+Files: `lib/divisionRows.mjs` and `lib/divisionSync.js` (push), `lib/divisionPull.mjs` and `lib/divisionPull.js` (pull), `app/api/sync/divisions/route.js`, `lib/divisionOpsWrite.mjs` and `lib/divisionOpsIo.js` (Ops Issues write-back).
 
 ## Routing
 An OSD escalation belongs to a division when its `concern_hub` is an active OSD hub with that `hub_master.division`.
@@ -31,14 +32,33 @@ Read-only from the sheet: requester fields (A:P), Division (Z), Row Version (AD)
 
 Rules (same as `app/api/webhook/sheet/route.js`):
 - Each applied change: `row_version + 1`, `updated_at` now, `completed_at` when Ops Status is Completed (first time kept, cleared otherwise), `issue_response_datetime` on the first layer response.
-- Writes an `audit_log` row (source `sheet`, actor `division:<Name>`), a `sync_log` row (`sheet_to_db`), and the usual bell notification.
+- Writes an `audit_log` row (source `sheet`, actor `division:<Name>`), a `sync_log` row (`sheet_to_db`), and a bell notification. The bell rings only for a Layer 1/2/3 response and for Ops Status reaching `Completed`; Final Response, ISSUE STATUS and Validation edits are silent (`lib/notify.js`).
 - Guarded update: only applies if `row_version` is still the one read. Otherwise counted as `raced` and picked up next run.
 - A cleared sheet cell clears the DB field (stored as null). Sheet is the source of truth for these columns.
 - After a write, AD (Row Version) is written back. AE (Last Synced At) is also advanced when no conflicts remain; otherwise the old AE is kept so unresolved conflicts stay visible.
 
-**Conflict rule.** A blank DB field never blocks a sheet response: the sheet value is accepted because there is no DB value to preserve. For a non-empty DB value, the pull loads `audit_log` changes after the sheet's Last Synced At and conflicts only when that same field changed in the DB. An unrelated DB edit no longer blocks every response. If audit history cannot be loaded, the conservative row-level rule remains: a newer DB row blocks non-empty sheet changes. Known dropdown equivalents (`Raised` → `New`, `In Progress` → `In progress`) are normalized before comparison.
+**Conflict rule.** The Apps Script trigger reports which cells the edit touched, and that splits the rule in two:
+
+- An edited **response column** (Q, R, S, T, AA, AB) wins even when the DB row is newer. That cell is the division's own answer, so it is never dropped because OSD touched the row.
+- An edited **other column** (V, W, AC) keeps newest-wins.
+- A cell the edit did not touch is never written back, so a wide paste cannot resurrect a stale value.
+
+The polling path (`/api/sync/divisions`) sends no touched-column list, so it compares every editable column and applies newest-wins to all of them.
+
+A blank DB field never blocks a sheet response: the sheet value is accepted because there is no DB value to preserve. For a non-empty DB value, the pull loads `audit_log` changes after the sheet's Last Synced At and conflicts only when that same field changed in the DB. An unrelated DB edit no longer blocks every response. If audit history cannot be loaded, the conservative row-level rule remains: a newer DB row blocks non-empty sheet changes. Known dropdown equivalents (`Raised` → `New`, `In Progress` → `In progress`) are normalized before comparison.
 
 AD always advances after a successful apply. AE advances only when no conflicts remain; otherwise the old AE is kept so unresolved field-level conflicts stay visible on the next edit. When a resolved conflict leaves the sheet and DB equal, a clean no-op sync advances AE alone so the earlier partial apply cannot block the next response.
+
+## Ops Issues write-back (division sheet -> OSD master + mirror DB)
+
+A team lead edits **J** (Issue Status), **K** (Validation), **L** (KAM Feedback) or **M** (Team Lead Feedback) on their division's `Ops Issues` tab. `onDivisionOpsEdit` POSTs the row (A:M) plus the touched columns to `/api/webhook/division-ops`, which writes:
+
+1. the same cells on the **OSD master sheet** row, found by Issue ID (`writeOpsCells` in `lib/opsIssueSync.js`). The master sheet is the mirror's source of truth, and its formulas recalculate the SLA helpers from the new J value;
+2. the mirrored row in **`osd_ops_issues`** in the dedicated OSD project, so the change shows in the app at once instead of after the next mirror snapshot.
+
+The app database copy (`public.ops_issues`) is deliberately **not** written: `/api/ops-issues` excludes OSD-master rows there, so writing them would create a second, stale source of truth for the same issue. `audit_log` and `sync_log` are recorded in the app database, like the Active webhook.
+
+Refused and reverted on the division sheet: a J value outside `Raised, Picked, In Progress, Resolved, Not Resolved`, a K value outside `Valid, Invalid, Duplicate, No proper info`, a cleared J or K, or feedback over 2000 characters. L and M may be cleared. HTTP 422, with the reasons in `blocked`.
 
 ## Existing-row refresh (blank fills + guarded OSD Layer 1/2/3 propagation)
 
@@ -83,9 +103,9 @@ curl -H "Authorization: Bearer $DIVISION_SYNC_SECRET" "https://<app-domain>/api/
 Not added here: Vercel trigger changes are made by the project owner. Hobby plans limit cron frequency, so check the plan first.
 
 ## Known gaps
-1. **Division Ops Issues are not pulled back.** Only the Active tab is written back. Edits on a division's Ops Issues tab stay on the sheet.
-2. **Conflicts can wait.** A sheet edit blocked by a conflict is not retried automatically. The DB value stays and the sheet keeps the typed value until someone fixes it. Watch the `conflicts` output.
-3. **Non-layer conflicts remain protected.** `/api/divisions/refresh` propagates audited OSD changes to Q/R/S, but Final Response, Ops Status, Remarks, Validation, Category and other non-blank differences are still reported and left alone.
-4. **Column U conflict in the existing zone writer.** `lib/sheets.js` `escToRow` writes `issue_pick_time` into column U (Response Within) for ISD, OSD and CTG. That overwrites the formula. Fix before the zone writer runs on OSD again.
-5. **Sylhet Active AM2** holds a stray timestamp (`30-Nov-2026 4:04 PM`). Clear it before the first run. The writer does not touch AM.
-6. **No live run in this sandbox** (no `node_modules`, no credentials). The pure logic has tests: `tests/divisionRows.test.mjs` and `tests/divisionPull.test.mjs` (20 pass).
+1. **Conflicts can wait.** A sheet edit blocked by a conflict is not retried automatically. The DB value stays and the sheet keeps the typed value until someone fixes it. Watch the `conflicts` output.
+2. **Non-layer conflicts remain protected.** `/api/divisions/refresh` propagates audited OSD changes to Q/R/S, but Final Response, Ops Status, Remarks, Validation, Category and other non-blank differences are still reported and left alone.
+3. **Column U conflict in the existing zone writer.** `lib/sheets.js` `escToRow` writes `issue_pick_time` into column U (Response Within) for ISD, OSD and CTG. That overwrites the formula. Fix before the zone writer runs on OSD again.
+4. **Sylhet Active AM2** holds a stray timestamp (`30-Nov-2026 4:04 PM`). Clear it before the first run. The writer does not touch AM.
+5. **Ops Issues triggers are installed per sheet by hand.** Until `installDivisionOpsEdit()` has been run on a division sheet, that division's J/K/L/M edits stay on the sheet. Sylhet first, then the other seven.
+6. **`ops_issues.team_lead_feedback`** is added by `supabase/migrations/034_ops_issues_team_lead_feedback.sql`. It was applied by hand to the live project on 1 Dec 2026; the migration is idempotent, so re-running it is a no-op.
