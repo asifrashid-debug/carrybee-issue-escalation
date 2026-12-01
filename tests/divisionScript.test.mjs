@@ -105,6 +105,7 @@ test('the script defines its functions (an unterminated header comment would swa
   const { ctx } = load();
   for (const fn of ['onDivisionEdit', 'sendRow', 'syncDivisionFromDb', 'syncDivisionOpsFromDb',
     'fetchMissing', 'appendRows', 'refreshContext_', 'fetchRefresh_', 'previewDivisionRefresh',
+    'refreshBlankDivisionRows_', 'logRefreshBlankDivisionRows_',
     'refreshDivisionFromDb', 'installDivisionSync', 'removeDivisionSync', 'installDivisionRefresh',
     'removeDivisionRefresh', 'checkDivisionSetup', 'division_', 'secret_', 'api_', 'refreshApi_', 'refreshHeaders_']) {
     assert.equal(typeof ctx[fn], 'function', `${fn} is not defined - the file may be all comment`);
@@ -336,6 +337,22 @@ test('previewDivisionRefresh sends A:AF and writes nothing', () => {
   assert.equal(body.rows[0].row, 2);
   assert.equal(body.rows[0].values.length, 32);
   assert.equal(body.rows[0].values[16], 'Already typed');
+  assert.equal(calls.cellWrites.length, 0);
+  assert.equal(calls.written.length, 0);
+});
+
+test('preview and scheduled refresh report blank-Division metadata skips', () => {
+  const plan = { ok: true, updates: [], differs: [], skipped: 1,
+    skipped_rows: [{ row: 2, issue_id: 'OSD-1', reason: 'blank_division' }] };
+  const { ctx, calls, logs } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 25: '' })] } },
+    props: { DIVISION_SYNC_SECRET: 's' }, fetch: () => okJson(plan),
+  });
+  ctx.previewDivisionRefresh();
+  assert.ok(logs.some((l) => /REFRESH PREVIEW Sylhet: 1 row\(s\) skipped because Division \(Z\) is blank/.test(l)));
+  assert.ok(logs.some((l) => /row 2 \[OSD-1\]: blank Division \(Z\)/.test(l)));
+  const out = ctx.refreshDivisionFromDb();
+  assert.equal(out.blankDivisionRows, 1);
   assert.equal(calls.cellWrites.length, 0);
   assert.equal(calls.written.length, 0);
 });
