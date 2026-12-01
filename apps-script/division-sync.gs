@@ -3,7 +3,10 @@
  *
  * Both directions run on Google's own trigger scheduler, so no Vercel cron and no Hobby-plan limit:
  *
- *   sheet -> DB   onDivisionEdit(e)      on-edit trigger. POSTs the edited Active row to the app.
+ *   sheet -> DB   onDivisionEdit(e)      on-edit trigger. POSTs the edited Active row to the app, with the
+ *                                         indexes of the cells the edit touched.
+ *   sheet -> DB   onDivisionOpsEdit(e)   on-edit trigger for the Ops Issues tab (J, K, L, M). The app writes
+ *                                         those cells to the OSD master sheet row and the mirrored Ops Issue.
  *   DB -> sheet   syncDivisionFromDb()   time-driven trigger. GETs the missing rows and appends them
  *                                         itself with SpreadsheetApp (internal API: no OAuth service
  *                                         account, no Sheets API quota, no sheet sharing).
@@ -20,6 +23,8 @@
  *   5. Run installDivisionSync() once and authorise it.
  *   6. Run installDivisionRefresh() once to schedule the guarded refresh every 15 minutes. It is
  *      idempotent and will not create a duplicate timer.
+ *   7. Run installDivisionOpsEdit() once for the Ops Issues write-back. Do Sylhet first and check
+ *      Apps Script > Executions before installing it on the other seven sheets.
  */
 
 var API = 'https://carrybee-escalation-tracker.vercel.app';
@@ -41,6 +46,13 @@ var DIVISIONS = ['Sylhet', 'Rangpur', 'Rajshahi', 'Mymensingh', 'Khulna', 'Meghn
 // Writable columns (1-based A1) on Active: Q,R,S,T (responses), V,W (ISSUE STATUS, Remarks),
 // AA,AB,AC (Ops Status, Validation, Issue Category (Ops Type)). Everything else is read-only.
 var EDIT_COLS = [17, 18, 19, 20, 22, 23, 27, 28, 29];
+
+// Ops Issues tab (A:M): J Issue Status, K Validation, L KAM Feedback, M Team Lead Feedback are writable.
+// N (Response Within), O and P (SLA) are formulas and Q, R are hidden helpers; never sent, never written.
+// A team lead's edit here is written by the app to the OSD master sheet row and to the mirrored Ops Issue.
+var OPS_TAB = 'Ops Issues';
+var OPS_WIDTH = 13;
+var OPS_EDIT_COLS = [10, 11, 12, 13];
 
 /**
  * Which division this sheet is, in priority order:
@@ -95,9 +107,11 @@ function onDivisionEdit(e) {
   if (!e || !e.range) return;
   var sheet = e.range.getSheet();
   if (sheet.getName() !== SHEET_TAB) return;
-  if (EDIT_COLS.indexOf(e.range.getColumn()) < 0) return;
   var row = e.range.getRow();
   if (row <= HEADER_ROW) return;
+  // Which editable cells this event touched. A paste across read-only columns sends nothing.
+  var changed = changedCols_(e.range, EDIT_COLS);
+  if (!changed.length) return;
 
   var secret = secret_();
   if (!secret) { Logger.log('Division sync: ' + SECRET_PROP + ' is not set'); return; }
@@ -106,34 +120,98 @@ function onDivisionEdit(e) {
   var issueId = String(values[0] || '').trim();
   if (!issueId) return;
 
-  sendRow(issueId, row, values, secret);
+  sendRow(issueId, row, values, secret, changed);
+}
+
+/** Installable on-edit trigger for the Ops Issues tab: J, K, L and M only. */
+function onDivisionOpsEdit(e) {
+  if (!e || !e.range) return;
+  var sheet = e.range.getSheet();
+  if (sheet.getName() !== OPS_TAB) return;
+  var row = e.range.getRow();
+  if (row <= HEADER_ROW) return;
+  var changed = changedCols_(e.range, OPS_EDIT_COLS);
+  if (!changed.length) return;
+
+  var secret = secret_();
+  if (!secret) { Logger.log('Division sync: ' + SECRET_PROP + ' is not set'); return; }
+
+  var values = sheet.getRange(row, 1, 1, OPS_WIDTH).getValues()[0];
+  var issueId = String(values[0] || '').trim();
+  if (!issueId) return;
+
+  sendOpsRow(issueId, row, values, secret, changed);
+}
+
+/**
+ * 0-based indexes of the writable columns inside an edited range.
+ * getLastColumn() covers a paste or a fill across several cells; a single-cell edit reports one index.
+ * The app uses them to write back only the cells this edit touched.
+ */
+function changedCols_(range, editCols) {
+  var first = range.getColumn();
+  var last = typeof range.getLastColumn === 'function' ? range.getLastColumn() : first;
+  var out = [];
+  for (var c = first; c <= last; c++) {
+    if (editCols.indexOf(c) >= 0) out.push(c - 1);
+  }
+  return out;
 }
 
 /** POST one Active row to the app, with retry. The whole row is sent so a multi-cell paste is one request. */
-function sendRow(issueId, row, values, secret) {
+function sendRow(issueId, row, values, secret, changed) {
+  var payload = { secret: secret, division: division_().division, row: row, values: values };
+  if (changed && changed.length) payload.changed = changed;
+  return postToApp_('/api/webhook/division-sheet', payload, SHEET_TAB + ' row ' + row + ' [' + issueId + ']', function (json) {
+    return (json.changes || 0) + ' change(s)' + (json.conflicts ? ', ' + json.conflicts + ' conflict(s)' : '');
+  });
+}
+
+/** POST one Ops Issues row (A:M) to the app, with retry. */
+function sendOpsRow(issueId, row, values, secret, changed) {
+  var payload = { secret: secret, division: division_().division, row: row, values: values };
+  if (changed && changed.length) payload.changed = changed;
+  return postToApp_('/api/webhook/division-ops', payload, OPS_TAB + ' row ' + row + ' [' + issueId + ']', function (json) {
+    return (json.applied || 0) + ' change(s)' +
+           (json.blocked && json.blocked.length ? ', ' + json.blocked.length + ' rejected' : '') +
+           (json.mirror_error ? ', mirror error: ' + json.mirror_error : '');
+  });
+}
+
+/** The reason a rejected response gives: its error message, or the cells the app refused and why. */
+function rejectedText_(json) {
+  if (json.error) return json.error;
+  if (json.blocked && json.blocked.length) {
+    return json.blocked.map(function (b) { return (b.cell || b.field) + ': ' + b.error; }).join('; ');
+  }
+  return '';
+}
+
+/**
+ * One POST to the app with retry, shared by both on-edit triggers.
+ * summarize(json) turns an accepted response into the log line for that tab.
+ */function postToApp_(path, payload, label, summarize) {
   var options = {
     method: 'post',
     contentType: 'application/json',
-    payload: JSON.stringify({ secret: secret, division: division_().division, row: row, values: values }),
+    payload: JSON.stringify(payload),
     muteHttpExceptions: true
   };
-  var label = SHEET_TAB + ' row ' + row + ' [' + issueId + ']';
 
   for (var attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
-      var res = UrlFetchApp.fetch(api_() + '/api/webhook/division-sheet', options);
+      var res = UrlFetchApp.fetch(api_() + path, options);
       var code = res.getResponseCode();
       var json = {};
       try { json = JSON.parse(res.getContentText() || '{}'); } catch (err) { json = { error: res.getContentText().slice(0, 200) }; }
 
       if (code === 200) {
-        if (json.ok === false) { Logger.log('REJECTED ' + label + ': ' + (json.error || '')); return false; }
+        if (json.ok === false) { Logger.log('REJECTED ' + label + ': ' + rejectedText_(json)); return false; }
         if (json.skipped) { Logger.log('SKIPPED ' + label + ': ' + json.skipped); return true; }
-        Logger.log('SYNCED ' + label + ': ' + (json.changes || 0) + ' change(s)' +
-                   (json.conflicts ? ', ' + json.conflicts + ' conflict(s)' : ''));
+        Logger.log('SYNCED ' + label + ': ' + summarize(json));
         return true;
       }
-      if (code >= 400 && code < 500) { Logger.log('REJECTED ' + label + ': HTTP ' + code + ' ' + (json.error || '')); return false; }
+      if (code >= 400 && code < 500) { Logger.log('REJECTED ' + label + ': HTTP ' + code + ' ' + rejectedText_(json)); return false; }
       Logger.log('RETRY ' + label + ': HTTP ' + code + ' (attempt ' + attempt + ')');
     } catch (err) {
       Logger.log('RETRY ' + label + ': ' + err + ' (attempt ' + attempt + ')');
@@ -628,6 +706,29 @@ function removeDivisionSync() {
     }
   });
   Logger.log('Removed division sync triggers for ' + division_().division);
+}
+
+/**
+ * Idempotent install of the Ops Issues on-edit trigger (J, K, L, M).
+ * Run it once per division sheet, after installDivisionSync(). Install it on Sylhet first and check
+ * Apps Script > Executions before adding it to the other seven sheets.
+ */
+function installDivisionOpsEdit() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss.getSheetByName(OPS_TAB)) { Logger.log('Division sync: no ' + OPS_TAB + ' tab, nothing to install'); return; }
+  var exists = ScriptApp.getProjectTriggers().some(function (t) {
+    return t.getHandlerFunction() === 'onDivisionOpsEdit';
+  });
+  if (!exists) ScriptApp.newTrigger('onDivisionOpsEdit').forSpreadsheet(ss).onEdit().create();
+  Logger.log((exists ? 'Already installed' : 'Installed') + ' ' + OPS_TAB + ' on-edit trigger for ' + division_().division);
+}
+
+/** Remove only the Ops Issues on-edit trigger. The Active sync keeps running. */
+function removeDivisionOpsEdit() {
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (t.getHandlerFunction() === 'onDivisionOpsEdit') ScriptApp.deleteTrigger(t);
+  });
+  Logger.log('Removed ' + OPS_TAB + ' on-edit trigger for ' + division_().division);
 }
 
 /** Idempotent guarded-refresh timer. Safe to run on every division sheet. */
