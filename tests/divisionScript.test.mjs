@@ -112,7 +112,7 @@ test('the script defines its functions (an unterminated header comment would swa
     'fetchMissing', 'appendRows', 'refreshContext_', 'fetchRefresh_', 'previewDivisionRefresh',
     'refreshBlankDivisionRows_', 'logRefreshBlankDivisionRows_',
     'refreshDivisionFromDb', 'installDivisionSync', 'removeDivisionSync', 'installDivisionRefresh',
-    'removeDivisionRefresh', 'checkDivisionSetup', 'division_', 'secret_', 'api_', 'refreshApi_', 'refreshHeaders_']) {
+    'removeDivisionRefresh', 'checkDivisionSetup', 'division_', 'secret_', 'api_', 'refreshApi_', 'authHeaders_']) {
     assert.equal(typeof ctx[fn], 'function', `${fn} is not defined - the file may be all comment`);
   }
 });
@@ -693,4 +693,52 @@ test('removeDivisionOpsEdit deletes only the Ops Issues trigger', () => {
   const { ctx, calls } = load({ triggers: [keep, drop, timer] });
   ctx.removeDivisionOpsEdit();
   assert.deepEqual(calls.deletedTriggers, [drop]);
+});
+
+// ---------------------------------------------------------------- Preview override
+
+test('api_() is the production URL unless API_URL is set', () => {
+  assert.equal(load().ctx.api_(), 'https://carrybee-escalation-tracker.vercel.app');
+  const over = load({ props: { API_URL: 'https://carrybee-escalation-tracker-abc123.vercel.app/' } });
+  assert.equal(over.ctx.api_(), 'https://carrybee-escalation-tracker-abc123.vercel.app', 'trailing slash trimmed');
+  assert.ok(over.logs.some((l) => /API_URL override active/.test(l)));
+});
+
+test('api_() ignores a retired Cloudflare Worker override', () => {
+  const { ctx, logs } = load({ props: { API_URL: 'https://carrybee-escalation-tracker.carrybee-tracker.workers.dev' } });
+  assert.equal(ctx.api_(), 'https://carrybee-escalation-tracker.vercel.app');
+  assert.ok(logs.some((l) => /Ignoring legacy Cloudflare/.test(l)));
+});
+
+test('the on-edit webhooks post to the override, so a Preview deployment can be tested', () => {
+  const row = ['OSD-1', ...Array(38).fill('')];
+  const { ctx, calls, sheetOf } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, row] } },
+    props: { DIVISION_SYNC_SECRET: 's', API_URL: 'https://preview-x.vercel.app' },
+    fetch: () => okJson({ ok: true, applied: 1, changes: 1 }),
+  });
+  ctx.onDivisionEdit(editEvent(sheetOf('Active'), 17, 2));
+  assert.equal(calls.fetch[0].url, 'https://preview-x.vercel.app/api/webhook/division-sheet');
+});
+
+test('webhook posts carry the Bearer secret and the Deployment Protection bypass, and never log the token', () => {
+  const row = ['OSD-1', ...Array(38).fill('')];
+  const { ctx, calls, logs, sheetOf } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, row] } },
+    props: { DIVISION_SYNC_SECRET: 'sekret', VERCEL_BYPASS: 'bypass-token' },
+    fetch: () => okJson({ ok: true, applied: 1, changes: 1 }),
+  });
+  ctx.onDivisionEdit(editEvent(sheetOf('Active'), 17, 2));
+  assert.equal(calls.fetch[0].opts.headers.Authorization, 'Bearer sekret');
+  assert.equal(calls.fetch[0].opts.headers['x-vercel-protection-bypass'], 'bypass-token');
+  assert.ok(!logs.some((l) => /bypass-token/.test(l)), 'the bypass token must not be logged');
+});
+
+test('checkDivisionSetup flags an active API_URL override', () => {
+  const { ctx, logs } = load({
+    name: 'OSD Sylhet', props: { DIVISION_SYNC_SECRET: 'abcdefgh', API_URL: 'https://preview-x.vercel.app' },
+    tabs: { Active: { rows: [ACTIVE_HEADERS, ['OSD-1']] }, 'Ops Issues': { rows: [['Issue ID']] } },
+  });
+  ctx.checkDivisionSetup();
+  assert.ok(logs.some((l) => /API         : https:\/\/preview-x\.vercel\.app \(OVERRIDE - API_URL is set\)/.test(l)), logs.join('|'));
 });

@@ -25,6 +25,10 @@
  *      idempotent and will not create a duplicate timer.
  *   7. Run installDivisionOpsEdit() once for the Ops Issues write-back. Do Sylhet first and check
  *      Apps Script > Executions before installing it on the other seven sheets.
+ *
+ * To test against a Vercel Preview deployment instead of production, set two script properties on that one
+ * sheet: API_URL = the preview URL (covers every call, webhooks included) and VERCEL_BYPASS = the project's
+ * Deployment Protection bypass token. Delete both afterwards.
  */
 
 var API = 'https://carrybee-escalation-tracker.vercel.app';
@@ -33,6 +37,7 @@ var HEADER_ROW = 1;
 var ACTIVE_WIDTH = 39;          // A:AM
 var SECRET_PROP = 'DIVISION_SYNC_SECRET';
 var REFRESH_API_PROP = 'REFRESH_API'; // optional Preview URL; refresh and audit calls use it
+var API_PROP = 'API_URL'; // optional Preview URL for EVERY call, including the two on-edit webhooks
 var REFRESH_RECEIPTS_PREFIX = 'DIVISION_REFRESH_RECEIPTS_'; // pending OSD -> sheet audit receipts (no secret)
 var VERCEL_BYPASS_PROP = 'VERCEL_BYPASS'; // optional Vercel Preview Deployment Protection bypass token
 var DIVISION_PROP = 'DIVISION';
@@ -76,9 +81,21 @@ function secret_() {
   return PropertiesService.getScriptProperties().getProperty(SECRET_PROP);
 }
 
-/** Production Vercel API by default. */
+/**
+ * Production Vercel API by default. Set the API_URL script property to point every call - including the
+ * two on-edit webhooks, which REFRESH_API does not cover - at a Preview deployment for a test. Delete the
+ * property afterwards, or the sheet keeps posting to a deployment that Vercel will retire.
+ */
 function api_() {
-  return API;
+  var prop = PropertiesService.getScriptProperties().getProperty(API_PROP);
+  if (!prop) return API;
+  var base = String(prop).replace(/\/+$/, '');
+  if (base.indexOf('.workers.dev') >= 0) {
+    Logger.log('Ignoring legacy Cloudflare ' + API_PROP + '; using ' + API);
+    return API;
+  }
+  Logger.log(API_PROP + ' override active: ' + base);
+  return base;
 }
 
 /** Optional Preview override. Never fall back to the retired Cloudflare Worker. */
@@ -92,8 +109,12 @@ function refreshApi_() {
   return base;
 }
 
-/** Refresh-only headers. The bypass token is never logged. */
-function refreshHeaders_(secret) {
+/**
+ * Auth headers for every app call: the division secret as a Bearer token, plus the Vercel Deployment
+ * Protection bypass when VERCEL_BYPASS is set. The bypass token is never logged. A Preview deployment
+ * needs it, because Vercel otherwise answers the trigger with its login page instead of running the route.
+ */
+function authHeaders_(secret) {
   var headers = { Authorization: 'Bearer ' + secret };
   var bypass = PropertiesService.getScriptProperties().getProperty(VERCEL_BYPASS_PROP);
   if (bypass) headers['x-vercel-protection-bypass'] = bypass;
@@ -162,7 +183,7 @@ function changedCols_(range, editCols) {
 function sendRow(issueId, row, values, secret, changed) {
   var payload = { secret: secret, division: division_().division, row: row, values: values };
   if (changed && changed.length) payload.changed = changed;
-  return postToApp_('/api/webhook/division-sheet', payload, SHEET_TAB + ' row ' + row + ' [' + issueId + ']', function (json) {
+  return postToApp_('/api/webhook/division-sheet', payload, SHEET_TAB + ' row ' + row + ' [' + issueId + ']', secret, function (json) {
     return (json.changes || 0) + ' change(s)' + (json.conflicts ? ', ' + json.conflicts + ' conflict(s)' : '');
   });
 }
@@ -171,7 +192,7 @@ function sendRow(issueId, row, values, secret, changed) {
 function sendOpsRow(issueId, row, values, secret, changed) {
   var payload = { secret: secret, division: division_().division, row: row, values: values };
   if (changed && changed.length) payload.changed = changed;
-  return postToApp_('/api/webhook/division-ops', payload, OPS_TAB + ' row ' + row + ' [' + issueId + ']', function (json) {
+  return postToApp_('/api/webhook/division-ops', payload, OPS_TAB + ' row ' + row + ' [' + issueId + ']', secret, function (json) {
     return (json.applied || 0) + ' change(s)' +
            (json.blocked && json.blocked.length ? ', ' + json.blocked.length + ' rejected' : '') +
            (json.mirror_error ? ', mirror error: ' + json.mirror_error : '');
@@ -190,10 +211,11 @@ function rejectedText_(json) {
 /**
  * One POST to the app with retry, shared by both on-edit triggers.
  * summarize(json) turns an accepted response into the log line for that tab.
- */function postToApp_(path, payload, label, summarize) {
+ */function postToApp_(path, payload, label, secret, summarize) {
   var options = {
     method: 'post',
     contentType: 'application/json',
+    headers: authHeaders_(secret),
     payload: JSON.stringify(payload),
     muteHttpExceptions: true
   };
@@ -363,7 +385,7 @@ function fetchRefresh_(rows, secret, division) {
     method: 'post',
     contentType: 'application/json',
     payload: JSON.stringify({ secret: secret, division: division, rows: rows }),
-    headers: refreshHeaders_(secret),
+    headers: authHeaders_(secret),
     muteHttpExceptions: true
   };
 
@@ -481,7 +503,7 @@ function fetchRefreshCommit_(ctx, pending) {
   var options = {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     payload: JSON.stringify({ division: ctx.division, receipts: pending.receipts }),
-    headers: refreshHeaders_(ctx.secret)
+    headers: authHeaders_(ctx.secret)
   };
   for (var attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
@@ -763,7 +785,7 @@ function checkDivisionSetup() {
     Logger.log('  WARNING   : "' + division + '" is not one of the 8 divisions the app knows: ' + DIVISIONS.join(', '));
   }
   Logger.log('Secret      : ' + (secret ? 'set (' + secret.length + ' chars)' : 'MISSING - add ' + SECRET_PROP));
-  Logger.log('API         : ' + api_());
+  Logger.log('API         : ' + api_() + (api_() === API ? '' : ' (OVERRIDE - ' + API_PROP + ' is set)'));
   Logger.log('Refresh API : ' + refreshApi_() + (refreshApi_() === API ? '' : ' (override)'));
   Logger.log('Vercel bypass: ' + (props.getProperty(VERCEL_BYPASS_PROP) ? 'set (' + props.getProperty(VERCEL_BYPASS_PROP).length + ' chars)' : 'not set'));
 
