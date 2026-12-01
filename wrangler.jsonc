@@ -2,6 +2,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "main": "worker.js",
   "name": "carrybee-escalation-tracker",
+  "vars": {
+    "SHEET_OSD_MYMENSINGH": "1p9FDmhRcftofl6b7ReprJsM2Qbq_7U2UvCyKtKCLMc8"
+  },
   "compatibility_date": "2026-11-18",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
