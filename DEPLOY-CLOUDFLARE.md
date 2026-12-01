@@ -40,6 +40,9 @@ Upload runtime secrets to Cloudflare Workers:
 npx wrangler login
 # NEXT_PUBLIC_* values are build-time config in .env.production.local (do not upload as Worker secrets).
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+# OSD-only project credentials (do not replace the existing app's Supabase settings)
+npx wrangler secret put OSD_SUPABASE_URL
+npx wrangler secret put OSD_SUPABASE_SERVICE_ROLE_KEY
 npx wrangler secret put SHEET_MIRROR_SECRET
 npx wrangler secret put GOOGLE_OAUTH_CLIENT_ID
 npx wrangler secret put GOOGLE_OAUTH_CLIENT_SECRET
