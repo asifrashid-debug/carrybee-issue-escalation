@@ -174,7 +174,8 @@ DROP TRIGGER IF EXISTS trg_user_touch ON public.users_roles;
 CREATE TRIGGER trg_user_touch BEFORE UPDATE ON public.users_roles
 FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
 
--- RLS: pilot permissive (tighten with Google SSO + role policies in prod)
+-- RLS is enabled with no anon/authenticated policies. The application accesses data only
+-- through server routes using the service-role key; the browser uses Supabase Auth only.
 ALTER TABLE public.escalations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.hub_master ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.category_master ENABLE ROW LEVEL SECURITY;
@@ -183,15 +184,6 @@ ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.sync_log ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.app_config ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.issue_counter ENABLE ROW LEVEL SECURITY;
-
-DO $$
-DECLARE t TEXT;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['escalations','hub_master','category_master','users_roles','audit_log','sync_log','app_config','issue_counter'] LOOP
-    EXECUTE format('DROP POLICY IF EXISTS pilot_all ON public.%I', t);
-    EXECUTE format('CREATE POLICY pilot_all ON public.%I FOR ALL USING (TRUE) WITH CHECK (TRUE)', t);
-  END LOOP;
-END $$;
 
 -- Default config (all thresholds configurable, never hard-coded)
 INSERT INTO public.app_config(key, value, description) VALUES

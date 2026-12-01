@@ -20,7 +20,7 @@
  *   6. Optional: run installDivisionRefresh() to schedule the blank-cell refresh every 15 minutes.
  */
 
-var API = 'https://carrybee-escalation-tracker.vercel.app';
+var API = 'https://carrybee-escalation-tracker.carrybee-tracker.workers.dev';
 var SHEET_TAB = 'Active';
 var HEADER_ROW = 1;
 var ACTIVE_WIDTH = 39;          // A:AM

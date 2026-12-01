@@ -17,7 +17,7 @@
  * Do NOT rename handleIrSheetEdit to onEdit (the trigger would fire twice).
  */
 
-const IR_WEBHOOK_URL = 'https://carrybee-escalation-tracker.vercel.app/api/webhook/ir';
+const IR_WEBHOOK_URL = 'https://carrybee-escalation-tracker.carrybee-tracker.workers.dev/api/webhook/ir';
 const IR_SHEET_NAME = 'Active';
 const IR_HEADER_ROW = 1;
 const IR_ISSUE_ID_COL = 1; // Column A: Issue ID
