@@ -8,6 +8,7 @@ import {
   activeCells,
   activeWrites,
   divisionSheetEnv,
+  divisionSheetId,
   fmtDhaka,
   hubsForDivision,
   opsCells,
@@ -93,6 +94,18 @@ test('hubsForDivision keeps only active OSD hubs of that division', () => {
 test('divisionSheetEnv names the env var per division', () => {
   assert.equal(divisionSheetEnv('Sylhet'), 'SHEET_OSD_SYLHET');
   assert.equal(divisionSheetEnv('Dhaka'), 'SHEET_OSD_DHAKA');
+});
+
+test('divisionSheetId falls back to the Mymensingh sheet when env is missing', () => {
+  assert.equal(divisionSheetId('Mymensingh', {}), '1p9FDmhRcftofl6b7ReprJsM2Qbq_7U2UvCyKtKCLMc8');
+  assert.equal(divisionSheetId('Sylhet', {}), '');
+});
+
+test('divisionSheetId prefers a configured env value over the fallback', () => {
+  assert.equal(
+    divisionSheetId('Mymensingh', { SHEET_OSD_MYMENSINGH: ' configured-sheet ' }),
+    'configured-sheet',
+  );
 });
 
 test('opsCells: 12 columns A to L, raise time formatted', () => {

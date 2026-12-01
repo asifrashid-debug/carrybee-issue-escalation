@@ -30,16 +30,6 @@ jobs:
           NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           NEXT_PUBLIC_APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
 
-      - name: Ensure Mymensingh division sheet binding
-        uses: cloudflare/wrangler-action@v3
-        env:
-          SHEET_OSD_MYMENSINGH: "1p9FDmhRcftofl6b7ReprJsM2Qbq_7U2UvCyKtKCLMc8"
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: secret put SHEET_OSD_MYMENSINGH
-          secrets: SHEET_OSD_MYMENSINGH
-
       - name: Deploy to Cloudflare Workers
         uses: cloudflare/wrangler-action@v3
         with:
