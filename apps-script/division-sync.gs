@@ -7,8 +7,9 @@
  *   DB -> sheet   syncDivisionFromDb()   time-driven trigger. GETs the missing rows and appends them
  *                                         itself with SpreadsheetApp (internal API: no OAuth service
  *                                         account, no Sheets API quota, no sheet sharing).
- *   DB -> sheet   refreshDivisionFromDb()  fills blank editable cells on existing rows. Never overwrites
- *                                         a non-blank cell; differences are reported for manual review.
+ *   DB -> sheet   refreshDivisionFromDb()  fills blank editable cells on existing rows and replaces Q/R/S
+ *                                         only with field-level audit evidence newer than that row's AE.
+ *                                         All other non-blank differences remain protected and reported.
  *
  * Install, once per division sheet - the same file works on all 8 division sheets unchanged:
  *   1. Paste this file into the sheet's Apps Script editor (Extensions > Apps Script).
@@ -17,15 +18,17 @@
  *   3. Project Settings > Script Properties > add  DIVISION_SYNC_SECRET = <DIVISION_SYNC_SECRET from Vercel>
  *   4. Run checkDivisionSetup() and confirm which division it detected.
  *   5. Run installDivisionSync() once and authorise it.
- *   6. Optional: run installDivisionRefresh() to schedule the blank-cell refresh every 15 minutes.
+ *   6. Run installDivisionRefresh() once to schedule the guarded refresh every 15 minutes. It is
+ *      idempotent and will not create a duplicate timer.
  */
 
-var API = 'https://carrybee-escalation-tracker.carrybee-tracker.workers.dev';
+var API = 'https://carrybee-escalation-tracker.vercel.app';
 var SHEET_TAB = 'Active';
 var HEADER_ROW = 1;
 var ACTIVE_WIDTH = 39;          // A:AM
 var SECRET_PROP = 'DIVISION_SYNC_SECRET';
-var REFRESH_API_PROP = 'REFRESH_API'; // optional Preview URL; only refresh calls use it
+var REFRESH_API_PROP = 'REFRESH_API'; // optional Preview URL; refresh and audit calls use it
+var REFRESH_RECEIPTS_PREFIX = 'DIVISION_REFRESH_RECEIPTS_'; // pending OSD -> sheet audit receipts (no secret)
 var VERCEL_BYPASS_PROP = 'VERCEL_BYPASS'; // optional Vercel Preview Deployment Protection bypass token
 var DIVISION_PROP = 'DIVISION';
 var DIVISION = 'Sylhet';        // fallback only, used when no division is found in the name
@@ -61,15 +64,20 @@ function secret_() {
   return PropertiesService.getScriptProperties().getProperty(SECRET_PROP);
 }
 
-/** Production API by default. The existing feed/webhook calls always use this. */
+/** Production Vercel API by default. */
 function api_() {
   return API;
 }
 
-/** Optional Preview override used only by the refresh calls, so Sylhet can be tested without moving the other sheets. */
+/** Optional Preview override. Never fall back to the retired Cloudflare Worker. */
 function refreshApi_() {
   var prop = PropertiesService.getScriptProperties().getProperty(REFRESH_API_PROP);
-  return prop ? String(prop).replace(/\/+$/, '') : API;
+  var base = prop ? String(prop).replace(/\/+$/, '') : API;
+  if (base.indexOf('.workers.dev') >= 0) {
+    Logger.log('Ignoring legacy Cloudflare REFRESH_API; using ' + API);
+    return API;
+  }
+  return base;
 }
 
 /** Refresh-only headers. The bypass token is never logged. */
@@ -230,7 +238,19 @@ function appendRows(sheet, lastRow, rows, tabName) {
   Logger.log('APPENDED ' + rows.length + ' row(s) to ' + tabName);
 }
 
-// ---------------------------------------------------------------- existing-row refresh (blank cells only)
+// ---------------------------------------------------------------- existing-row refresh (blank fills + guarded Q/R/S)
+
+/** Normalize an AE Date to the exact Dhaka text the API and conflict guard compare. */
+function refreshBaseline_(value) {
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    return Utilities.formatDate(value, 'Asia/Dhaka', 'dd-MMM-yyyy h:mm a');
+  }
+  return String(value === null || value === undefined ? '' : value).trim();
+}
+
+function refreshText_(value) {
+  return String(value === null || value === undefined ? '' : value).trim();
+}
 
 /** Collect Active A:AF for rows that have an Issue ID. */
 function refreshContext_() {
@@ -246,7 +266,10 @@ function refreshContext_() {
     var values = sheet.getRange(HEADER_ROW + 1, 1, lastRow - HEADER_ROW, 32).getValues();
     for (var i = 0; i < values.length; i++) {
       var issueId = String(values[i][0] || '').trim();
-      if (issueId) rows.push({ row: HEADER_ROW + 1 + i, values: values[i] });
+      if (issueId) {
+        values[i][30] = refreshBaseline_(values[i][30]);
+        rows.push({ row: HEADER_ROW + 1 + i, values: values[i] });
+      }
     }
   }
   if (rows.length > 2000) {
@@ -287,7 +310,7 @@ function fetchRefresh_(rows, secret, division) {
   return null;
 }
 
-/** Preview only: asks the app what would fill and writes nothing. */
+/** Preview only: asks the app what would fill/overwrite and writes nothing. */
 function previewDivisionRefresh() {
   var ctx = refreshContext_();
   if (!ctx) return null;
@@ -298,11 +321,17 @@ function previewDivisionRefresh() {
   var updates = json.updates || [];
   var differs = json.differs || [];
   var cells = 0;
-  updates.forEach(function (u) { cells += (u.cells || []).length; });
-  Logger.log('REFRESH PREVIEW ' + ctx.division + ': ' + updates.length + ' row(s), ' + cells +
-             ' blank cell(s), ' + differs.length + ' difference(s), ' + (json.skipped || 0) + ' skipped');
+  var overwrites = 0;
   updates.forEach(function (u) {
-    Logger.log('  row ' + u.row + ' [' + u.issue_id + ']: fill ' + (u.cells || []).map(function (c) { return c.col; }).join(','));
+    (u.cells || []).forEach(function (c) { cells++; if (c.overwrite) overwrites++; });
+  });
+  Logger.log('REFRESH PREVIEW ' + ctx.division + ': ' + updates.length + ' row(s), ' + cells +
+             ' cell(s), ' + overwrites + ' guarded Q/R/S overwrite(s), ' + differs.length +
+             ' protected difference(s), ' + (json.skipped || 0) + ' skipped');
+  updates.forEach(function (u) {
+    Logger.log('  row ' + u.row + ' [' + u.issue_id + ']: ' + (u.cells || []).map(function (c) {
+      return (c.overwrite ? 'OVERWRITE ' : 'fill ') + c.col + (c.overwrite ? ' [' + c.from + ' -> ' + c.value + ']' : '');
+    }).join('; '));
   });
   differs.forEach(function (d) {
     Logger.log('  row ' + d.row + ' [' + d.issue_id + ']: keeps sheet value for ' + d.field);
@@ -310,100 +339,283 @@ function previewDivisionRefresh() {
   return json;
 }
 
-/** Fill blank editable cells only. Never overwrite a non-blank value or a formula. */
+function refreshPending_() {
+  var props = PropertiesService.getDocumentProperties();
+  var all = props.getProperties();
+  var keys = Object.keys(all).filter(function (k) { return k.indexOf(REFRESH_RECEIPTS_PREFIX) === 0; });
+  if (!keys.length) return { receipts: [], stamps: [] };
+  var receipts = [];
+  var stamps = [];
+  try {
+    keys.forEach(function (key) {
+      var item = JSON.parse(all[key]);
+      var match = /_([rs])(\d+)$/.exec(key);
+      if (!match) return;
+      item._order = Number(match[2]);
+      (match[1] === 'r' ? receipts : stamps).push(item);
+    });
+    receipts.sort(function (a, b) { return a._order - b._order; });
+    stamps.sort(function (a, b) { return a._order - b._order; });
+    receipts.forEach(function (r) { delete r._order; });
+    stamps.forEach(function (s) { delete s._order; });
+    return { receipts: receipts, stamps: stamps };
+  } catch (err) {
+    Logger.log('REFRESH: cannot parse pending audit receipts; leaving them untouched');
+    return null;
+  }
+}
+
+function saveRefreshPending_(pending) {
+  var props = PropertiesService.getDocumentProperties();
+  var old = props.getProperties();
+  Object.keys(old).forEach(function (key) {
+    if (key.indexOf(REFRESH_RECEIPTS_PREFIX) === 0) props.deleteProperty(key);
+  });
+  // One property per item avoids the per-property size limit on long division notes.
+  (pending.receipts || []).forEach(function (r, i) {
+    props.setProperty(REFRESH_RECEIPTS_PREFIX + 'r' + i, JSON.stringify(r));
+  });
+  (pending.stamps || []).forEach(function (s, i) {
+    props.setProperty(REFRESH_RECEIPTS_PREFIX + 's' + i, JSON.stringify(s));
+  });
+}
+
+function fetchRefreshCommit_(ctx, pending) {
+  var options = {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({ division: ctx.division, receipts: pending.receipts }),
+    headers: refreshHeaders_(ctx.secret)
+  };
+  for (var attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      var res = UrlFetchApp.fetch(refreshApi_() + '/api/divisions/refresh/commit', options);
+      var code = res.getResponseCode();
+      var json = {};
+      try { json = JSON.parse(res.getContentText() || '{}'); } catch (err) { json = {}; }
+      if (code === 200 && json.ok !== false) return json;
+      if (code >= 400 && code < 500) {
+        Logger.log('REFRESH AUDIT REJECTED: HTTP ' + code + ' ' + (json.error || ''));
+        return false;
+      }
+      Logger.log('REFRESH AUDIT RETRY: HTTP ' + code + ' (attempt ' + attempt + ')');
+    } catch (err) {
+      Logger.log('REFRESH AUDIT RETRY: ' + err + ' (attempt ' + attempt + ')');
+    }
+    Utilities.sleep(1000 * attempt);
+  }
+  return false;
+}
+
+function refreshStampStillCurrent_(sheet, stamp) {
+  var ad = sheet.getRange(stamp.row, 30);
+  var ae = sheet.getRange(stamp.row, 31);
+  return !ad.getFormula() && !ae.getFormula() &&
+    refreshText_(ad.getValue()) === refreshText_(stamp.baseline_ad) &&
+    refreshBaseline_(ae.getValue()) === refreshText_(stamp.baseline_ae);
+}
+
+function writeRefreshStamp_(sheet, stamp) {
+  if (!refreshStampStillCurrent_(sheet, stamp)) return false;
+  sheet.getRange(stamp.row, 30).setValue(String(stamp.row_version));
+  sheet.getRange(stamp.row, 31).setValue(stamp.stamp);
+  return true;
+}
+
+/** Retry audit receipts left by an earlier failed commit, then apply their guarded stamps. */
+function flushRefreshReceipts_(ctx) {
+  var pending = refreshPending_();
+  if (pending === null) return false;
+  if (!pending.receipts.length) {
+    var stamped = 0;
+    pending.stamps.forEach(function (s) { if (writeRefreshStamp_(ctx.sheet, s)) stamped++; });
+    if (pending.stamps.length) saveRefreshPending_({ receipts: [], stamps: [] });
+    return true;
+  }
+  var result = fetchRefreshCommit_(ctx, pending);
+  if (!result) return false;
+  var rejected = (result.skipped || []).filter(function (s) { return s.reason !== 'already_recorded'; });
+  if (rejected.length) {
+    // The DB moved after planning. Drop only those stale receipts, keep their AE baseline, and let
+    // the next refresh plan again from the newer DB value instead of blocking forever.
+    pending.receipts = pending.receipts.filter(function (r) {
+      return !rejected.some(function (x) {
+        return x.issue_id === r.issue_id && x.row === r.row && x.field === r.field;
+      });
+    });
+    pending.stamps = pending.stamps.filter(function (s) {
+      return !rejected.some(function (x) { return x.row === s.row; });
+    });
+    saveRefreshPending_(pending);
+    Logger.log('REFRESH AUDIT: ' + rejected.length + ' stale receipt(s) discarded; baseline unchanged');
+    return false;
+  }
+  var stamped = 0;
+  pending.stamps.forEach(function (s) { if (writeRefreshStamp_(ctx.sheet, s)) stamped++; });
+  saveRefreshPending_({ receipts: [], stamps: [] });
+  Logger.log('REFRESH AUDIT: recorded ' + pending.receipts.length + ' overwrite(s); stamped ' + stamped + ' row(s)');
+  return true;
+}
+
+function refreshRowStillCurrent_(sheet, update) {
+  var a = sheet.getRange(update.row, 1);
+  var z = sheet.getRange(update.row, 26);
+  var ad = sheet.getRange(update.row, 30);
+  var ae = sheet.getRange(update.row, 31);
+  return !a.getFormula() && !z.getFormula() && !ad.getFormula() && !ae.getFormula() &&
+    refreshText_(a.getValue()) === refreshText_(update.issue_id) &&
+    refreshText_(z.getValue()) === refreshText_(update.division) &&
+    refreshText_(ad.getValue()) === refreshText_(update.baseline_ad) &&
+    refreshBaseline_(ae.getValue()) === refreshText_(update.baseline_ae);
+}
+
+/** Fill blanks, and overwrite Q/R/S only when the planner supplied field-level post-AE evidence. */
 function refreshDivisionFromDb() {
   var ctx = refreshContext_();
   if (!ctx) return null;
-  if (!ctx.rows.length) { Logger.log('REFRESH: no issue rows'); return { ok: true, filledRows: 0, filledCells: 0 }; }
+  var lock = LockService.getDocumentLock();
+  if (!lock.tryLock(1000)) { Logger.log('REFRESH: another refresh is running'); return null; }
+  try {
+    if (!flushRefreshReceipts_(ctx)) {
+      Logger.log('REFRESH: pending audit commit is still failing; no new writes attempted');
+      return null;
+    }
+    if (!ctx.rows.length) { Logger.log('REFRESH: no issue rows'); return { ok: true, filledRows: 0, filledCells: 0 }; }
 
-  var json = fetchRefresh_(ctx.rows, ctx.secret, ctx.division);
-  if (!json) return null;
-  var updates = json.updates || [];
-  var differs = json.differs || [];
-  var diffRows = {};
-  differs.forEach(function (d) { diffRows[d.row] = true; });
+    var json = fetchRefresh_(ctx.rows, ctx.secret, ctx.division);
+    if (!json) return null;
+    var updates = json.updates || [];
+    var differs = json.differs || [];
+    var diffRows = {};
+    differs.forEach(function (d) { diffRows[d.row] = true; });
 
-  var filledRows = 0;
-  var filledCells = 0;
-  var blockedCells = 0;
-  var stampedRows = 0;
-  updates.forEach(function (u) {
-    var filledHere = 0;
-    var blockedHere = false;
-    (u.cells || []).forEach(function (c) {
-      var range = ctx.sheet.getRange(u.row, c.col);
-      var formula = range.getFormula();
-      var current = range.getValue();
-      if (formula || String(current === null || current === undefined ? '' : current).trim() !== '') {
-        blockedHere = true;
-        blockedCells++;
+    var filledRows = 0;
+    var filledCells = 0;
+    var overwrittenCells = 0;
+    var blockedCells = 0;
+    var stampedRows = 0;
+    updates.forEach(function (u) {
+      u.division = ctx.division;
+      var cells = u.cells || [];
+      var blockedHere = false;
+      // Preflight the whole row: a stale cell, formula, Issue ID, Division, AD or AE blocks every write.
+      cells.forEach(function (c) {
+        var range = ctx.sheet.getRange(u.row, c.col);
+        var current = refreshText_(range.getValue());
+        var expected = c.overwrite ? refreshText_(c.expected) : '';
+        if (range.getFormula() || current !== expected ||
+            (c.overwrite && [17, 18, 19].indexOf(Number(c.col)) < 0)) {
+          blockedHere = true;
+          blockedCells++;
+        }
+      });
+      if (blockedHere || !refreshRowStillCurrent_(ctx.sheet, u)) {
+        if (!blockedHere) blockedCells++;
+        Logger.log('REFRESH GUARD: row ' + u.row + ' changed since planning; no cells written');
         return;
       }
-      range.setValue(c.value);
-      filledHere++;
-      filledCells++;
-    });
-    if (filledHere) filledRows++;
-    if (filledHere && !blockedHere && !diffRows[u.row] && u.stamp) {
-      ctx.sheet.getRange(u.row, u.stamp_col_ad).setValue(String(u.row_version));
-      ctx.sheet.getRange(u.row, u.stamp_col_ae).setValue(u.stamp);
-      stampedRows++;
-    }
-  });
 
-  // Derived cells, as on OSD: Y (first response) only where blank; AG:AI (Issue Pick, Issue Resolution,
-  // Overall Validation) are server-owned, so they are overwritten with the server's values.
-  var derivedRows = 0;
-  (json.derived || []).forEach(function (d) {
-    if (!d || !d.row) return;
-    if (d.y) {
-      var yRange = ctx.sheet.getRange(d.row, 25);
-      if (String(yRange.getValue() === null || yRange.getValue() === undefined ? '' : yRange.getValue()).trim() === '' && !yRange.getFormula()) {
-        yRange.setValue(d.y);
+      var receipts = [];
+      cells.forEach(function (c) {
+        var range = ctx.sheet.getRange(u.row, c.col);
+        var current = refreshText_(range.getValue());
+        var expected = c.overwrite ? refreshText_(c.expected) : '';
+        if (range.getFormula() || current !== expected || !refreshRowStillCurrent_(ctx.sheet, u)) {
+          throw new Error('row ' + u.row + ' changed during refresh');
+        }
+        if (c.overwrite) {
+          receipts.push({
+            issue_id: u.issue_id, row: u.row, field: c.field,
+            old_value: current, new_value: c.value, row_version: u.db_row_version
+          });
+        }
+        range.setValue(c.value);
+        filledCells++;
+        if (c.overwrite) overwrittenCells++;
+      });
+      filledRows++;
+
+      if (receipts.length) {
+        // Persist the receipt before asking the app to audit it. A failed commit is retried by the
+        // next refresh, and AD/AE do not advance until that audit has been recorded.
+        var pending = refreshPending_();
+        if (pending === null) throw new Error('pending receipt state is unreadable');
+        pending.receipts = pending.receipts.concat(receipts);
+        if (u.stamp && !diffRows[u.row]) {
+          pending.stamps.push({
+            row: u.row, row_version: u.row_version, stamp: u.stamp,
+            baseline_ad: u.baseline_ad, baseline_ae: u.baseline_ae
+          });
+        }
+        saveRefreshPending_(pending);
+        if (!flushRefreshReceipts_(ctx)) {
+          Logger.log('REFRESH AUDIT: row ' + u.row + ' written; receipt pending, baseline unchanged');
+          return;
+        }
+        if (u.stamp && !diffRows[u.row]) stampedRows++;
+      } else if (u.stamp && !diffRows[u.row]) {
+        if (writeRefreshStamp_(ctx.sheet, {
+          row: u.row, row_version: u.row_version, stamp: u.stamp,
+          baseline_ad: u.baseline_ad, baseline_ae: u.baseline_ae
+        })) stampedRows++;
       }
-    }
-    if (d.cells && d.cells.length === 3) {
-      ctx.sheet.getRange(d.row, 33, 1, 3).setValues([d.cells]);
-    }
-    derivedRows++;
-  });
+    });
 
-  Logger.log('REFRESH ' + ctx.division + ': derived AG:AI on ' + derivedRows + ' row(s)');
-  Logger.log('REFRESH ' + ctx.division + ': filled ' + filledCells + ' cell(s) on ' + filledRows +
-             ' row(s); stamped ' + stampedRows + '; blocked ' + blockedCells +
-             '; differences ' + differs.length + '; skipped ' + (json.skipped || 0));
-  return { ok: true, filledRows: filledRows, filledCells: filledCells, blockedCells: blockedCells,
-           stampedRows: stampedRows, differences: differs.length, skipped: json.skipped || 0 };
+    // Derived cells, as on OSD: Y (first response) only where blank; AG:AI (Issue Pick, Issue Resolution,
+    // Overall Validation) are server-owned, so they are overwritten with the server's values.
+    var derivedRows = 0;
+    (json.derived || []).forEach(function (d) {
+      if (!d || !d.row) return;
+      if (d.y) {
+        var yRange = ctx.sheet.getRange(d.row, 25);
+        if (refreshText_(yRange.getValue()) === '' && !yRange.getFormula()) yRange.setValue(d.y);
+      }
+      if (d.cells && d.cells.length === 3) {
+        ctx.sheet.getRange(d.row, 33, 1, 3).setValues([d.cells]);
+      }
+      derivedRows++;
+    });
+
+    Logger.log('REFRESH ' + ctx.division + ': derived AG:AI on ' + derivedRows + ' row(s)');
+    Logger.log('REFRESH ' + ctx.division + ': filled ' + filledCells + ' cell(s) on ' + filledRows +
+             ' row(s), including ' + overwrittenCells + ' audited Q/R/S overwrite(s); stamped ' + stampedRows +
+             '; blocked ' + blockedCells + '; differences ' + differs.length + '; skipped ' + (json.skipped || 0));
+    return { ok: true, filledRows: filledRows, filledCells: filledCells, overwrittenCells: overwrittenCells,
+             blockedCells: blockedCells, stampedRows: stampedRows, differences: differs.length, skipped: json.skipped || 0 };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // ---------------------------------------------------------------- install / check
 
-/** Run once per sheet. Creates the on-edit trigger and the DB -> sheet timer. */
+/** Run once per sheet. Idempotently installs on-edit, feed, ops and guarded-refresh timers. */
 function installDivisionSync() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  ScriptApp.newTrigger('onDivisionEdit').forSpreadsheet(ss).onEdit().create();
-  ScriptApp.newTrigger('syncDivisionFromDb').timeBased().everyMinutes(PULL_MINUTES).create();
-  ScriptApp.newTrigger('syncDivisionOpsFromDb').timeBased().everyMinutes(PULL_MINUTES).create();
-  Logger.log('Installed for ' + division_().division + ' (' + division_().source + '): on-edit + every ' + PULL_MINUTES + ' min');
+  var handlers = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); });
+  if (handlers.indexOf('onDivisionEdit') < 0) ScriptApp.newTrigger('onDivisionEdit').forSpreadsheet(ss).onEdit().create();
+  ['syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb'].forEach(function (fn) {
+    if (handlers.indexOf(fn) < 0) ScriptApp.newTrigger(fn).timeBased().everyMinutes(PULL_MINUTES).create();
+  });
+  Logger.log('Installed for ' + division_().division + ' (' + division_().source + '): on-edit + every ' + PULL_MINUTES + ' min (including guarded refresh)');
 }
 
 /** Run once per sheet to undo installDivisionSync(). */
 function removeDivisionSync() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (t.getHandlerFunction() === 'onDivisionEdit' ||
-        t.getHandlerFunction() === 'syncDivisionFromDb' ||
-        t.getHandlerFunction() === 'syncDivisionOpsFromDb') {
+    if (['onDivisionEdit', 'syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb'].indexOf(t.getHandlerFunction()) >= 0) {
       ScriptApp.deleteTrigger(t);
     }
   });
   Logger.log('Removed division sync triggers for ' + division_().division);
 }
 
-/** Optional timer for the blank-cell refresh. Separate from installDivisionSync() so existing triggers stay untouched. */
+/** Idempotent guarded-refresh timer. Safe to run on every division sheet. */
 function installDivisionRefresh() {
-  ScriptApp.newTrigger('refreshDivisionFromDb').timeBased().everyMinutes(PULL_MINUTES).create();
-  Logger.log('Installed blank-cell refresh for ' + division_().division + ' every ' + PULL_MINUTES + ' min');
+  var exists = ScriptApp.getProjectTriggers().some(function (t) {
+    return t.getHandlerFunction() === 'refreshDivisionFromDb';
+  });
+  if (!exists) ScriptApp.newTrigger('refreshDivisionFromDb').timeBased().everyMinutes(PULL_MINUTES).create();
+  Logger.log((exists ? 'Already installed' : 'Installed') + ' guarded refresh for ' + division_().division + ' every ' + PULL_MINUTES + ' min');
 }
 
 /** Remove only the blank-cell refresh timer. */

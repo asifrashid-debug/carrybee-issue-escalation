@@ -40,9 +40,19 @@ Rules (same as `app/api/webhook/sheet/route.js`):
 
 AD always advances after a successful apply. AE advances only when no conflicts remain; otherwise the old AE is kept so unresolved field-level conflicts stay visible on the next edit. When a resolved conflict leaves the sheet and DB equal, a clean no-op sync advances AE alone so the earlier partial apply cannot block the next response.
 
-## Existing-row blank-cell refresh
+## Existing-row refresh (blank fills + guarded OSD Layer 1/2/3 propagation)
 
-`POST /api/divisions/refresh` is the read-only planner used by `refreshDivisionFromDb()` in `apps-script/division-sync.gs`. It accepts the current Active A:AF rows and returns only blank cells that can be filled from the DB. Non-blank differences are reported, never overwritten. AD/AE are stamped only for rows with fills and no differences. See `docs/division-sync-apps-script.md` for the Preview override and trigger commands.
+`POST /api/divisions/refresh` is the read-only planner used by `refreshDivisionFromDb()` in `apps-script/division-sync.gs`. It accepts the current Active A:AF rows and returns:
+
+- blank editable cells to fill from non-blank DB values;
+- **Q/R/S only** non-blank overwrites when `audit_log` proves that the same `layer1_response`, `layer2_response` or `layer3_response` changed after that row's AE baseline;
+- every other non-blank difference as a protected conflict.
+
+Blank DB values never erase sheet responses. Missing/invalid AE, missing audit history, same-minute audit entries, formulas, stale plans and concurrent sheet edits block the affected row. Immediately before writing, Apps Script re-checks the Issue ID, Division, AD, AE, formula state and expected old cell value. A row is all-or-nothing.
+
+After a guarded overwrite, Apps Script calls `POST /api/divisions/refresh/commit`. That endpoint re-checks the DB `row_version` and current field value, then records both the old division value and the new OSD value in `audit_log` (source `division_refresh`) and `sync_log`. Receipts are idempotent and persisted in the sheet's document properties until committed. **AD/AE advance only after the receipt is recorded and the row has no unresolved differences.** Final Response, Ops Status, Remarks, Validation, Category, requester fields and every other non-blank column remain protected.
+
+See `docs/division-sync-apps-script.md` for the Preview override and idempotent trigger commands.
 
 ## Env vars (Vercel project, not in code)
 | Division | Variable | Sheet ID |
@@ -75,7 +85,7 @@ Not added here: Vercel trigger changes are made by the project owner. Hobby plan
 ## Known gaps
 1. **Division Ops Issues are not pulled back.** Only the Active tab is written back. Edits on a division's Ops Issues tab stay on the sheet.
 2. **Conflicts can wait.** A sheet edit blocked by a conflict is not retried automatically. The DB value stays and the sheet keeps the typed value until someone fixes it. Watch the `conflicts` output.
-3. **Existing-row refresh is blank-cell only.** `/api/divisions/refresh` can fill blanks, but a non-blank sheet value that differs from the DB is reported and left alone. This keeps division-entered values and conflicts visible.
+3. **Non-layer conflicts remain protected.** `/api/divisions/refresh` propagates audited OSD changes to Q/R/S, but Final Response, Ops Status, Remarks, Validation, Category and other non-blank differences are still reported and left alone.
 4. **Column U conflict in the existing zone writer.** `lib/sheets.js` `escToRow` writes `issue_pick_time` into column U (Response Within) for ISD, OSD and CTG. That overwrites the formula. Fix before the zone writer runs on OSD again.
 5. **Sylhet Active AM2** holds a stray timestamp (`30-Nov-2026 4:04 PM`). Clear it before the first run. The writer does not touch AM.
 6. **No live run in this sandbox** (no `node_modules`, no credentials). The pure logic has tests: `tests/divisionRows.test.mjs` and `tests/divisionPull.test.mjs` (20 pass).

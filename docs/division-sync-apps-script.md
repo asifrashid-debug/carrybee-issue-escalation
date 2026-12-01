@@ -8,6 +8,7 @@ Both directions run on Google's own trigger scheduler:
 |---|---|---|
 | Sheet → DB | `onDivisionEdit(e)` | On-edit trigger POSTs the edited Active row to `/api/webhook/division-sheet`. Sub-second. |
 | DB → Sheet | `syncDivisionFromDb()` | Time-driven trigger POSTs the sheet's existing Issue IDs to `/api/divisions/feed`, gets back the missing rows, appends them with `SpreadsheetApp`. Every 15 min. |
+| DB → Sheet | `refreshDivisionFromDb()` | Time-driven trigger fills blanks and propagates audited OSD Layer 1/2/3 changes into existing Q/R/S cells. Every 15 min. |
 
 ## Why Apps Script instead of the poll
 
@@ -24,7 +25,7 @@ Both directions run on Google's own trigger scheduler:
 2. Paste `apps-script/division-sync.gs`.
 3. **Project Settings → Script Properties → Add property**: `DIVISION_SYNC_SECRET` = the `DIVISION_SYNC_SECRET` value from Vercel.
 4. Run `checkDivisionSetup()` — it prints the detected division **and where it came from**, warns if the division is not one of the 8, and warns if `Active!A1` is not `Issue ID`.
-5. Run `installDivisionSync()` once and authorise it.
+5. Run `installDivisionSync()` once and authorise it. It installs the on-edit trigger plus the feed, Ops Issues and guarded-refresh timers. It is idempotent, so running it again does not duplicate triggers.
 
 `checkDivisionSetup()` is the thing to run first whenever anything looks wrong. To undo: `removeDivisionSync()`.
 
@@ -36,7 +37,10 @@ All division endpoints require `Authorization: Bearer $DIVISION_SYNC_SECRET`, or
 Returns `{ ok, division, tab, missing, count, rows }`, where `rows` are pre-built in the sheet layout (39 columns for `active`, 12 for `ops`). Only rows whose Issue ID is not in `have` are returned. Writes nothing.
 
 **`POST /api/divisions/refresh`** — read-only. `{ division, rows: [{ row, values: [32 cells A:AF] }] }`
-Returns `{ ok, division, stamp, updates, differs, skipped }`. `updates` contains blank cells to fill and, only for rows with no differences, the AD/AE stamp to write. `differs` reports non-blank sheet values that disagree with the DB; they are never overwritten. DB values use the same dropdown mapping as the feed (`New` → `Raised`, `In progress` → `In Progress`).
+Returns `{ ok, division, stamp, updates, differs, overwrites, skipped }`. `updates` contains blank cells to fill and guarded Q/R/S overwrites. A non-blank Q/R/S overwrite is included only when that exact field has an `audit_log` change after the row's AE baseline. `differs` reports every other non-blank disagreement; those cells are never overwritten. DB values use the same dropdown mapping as the feed (`New` → `Raised`, `In progress` → `In Progress`).
+
+**`POST /api/divisions/refresh/commit`** — audit only. `{ division, receipts: [{ issue_id, row, field, old_value, new_value, row_version }] }`
+Called after Apps Script writes a guarded overwrite. Re-checks the DB version/value, records old and new values in `audit_log` and `sync_log`, and is idempotent. It never updates `escalations`.
 
 **`POST /api/webhook/division-sheet`** — `{ division, row, values: [39 cells] }`
 Plans the row with the same `planPullRow()` the polling path uses, applies the changes (guarded `row_version` update, `audit_log`, `sync_log`, notifications), then writes AD/AE back as the new conflict baseline. The whole row is sent, not just the edited cell, so a multi-cell paste is planned in one request.
@@ -55,16 +59,18 @@ Known dropdown equivalents are normalized before comparison: `Raised` → `New` 
 
 AD advances after every successful apply. AE advances only when no conflicts remain; otherwise the old AE is preserved so unresolved conflicts remain visible on the next edit. A clean no-op edit after a resolved partial conflict advances AE alone, preventing the earlier sheet-sourced audit entry from blocking the next response.
 
-## Blank-cell refresh for existing rows
+## Guarded refresh for existing rows
 
-The feed only appends missing rows. `refreshDivisionFromDb()` handles the other case: an existing row has a blank response/status cell and the DB now has a value.
+The feed only appends missing rows. `refreshDivisionFromDb()` handles existing rows: it fills blank editable cells and propagates newer OSD Layer 1/2/3 values into Q/R/S.
 
-- `previewDivisionRefresh()` calls the planner and writes nothing. It logs the rows and columns that would fill, plus every non-blank difference.
-- `refreshDivisionFromDb()` writes only cells that are still blank. It re-checks each cell immediately before writing and also refuses to overwrite formulas.
-- AD/AE are stamped only when every planned cell on that row was filled and the row had no reported difference.
-- `installDivisionRefresh()` adds a separate 15-minute timer. It does not change the existing on-edit, feed, or Ops Issues triggers. `removeDivisionRefresh()` removes only this timer.
+- `previewDivisionRefresh()` calls the planner and writes nothing. It logs blank fills, each proposed Q/R/S overwrite with `old -> new`, and every protected difference.
+- A non-blank overwrite requires field-level `audit_log` evidence after that row's AE baseline. Missing history, same-minute changes and blank DB values never overwrite.
+- Apps Script re-checks Issue ID, Division, AD, AE, formula state and the expected old cell immediately before writing. A stale row is skipped in full. A document lock prevents overlapping refreshes.
+- Only Q/R/S can overwrite non-blank cells. Final Response, Ops Status, Remarks, Validation, Category, requester fields and all other non-blank cells stay protected.
+- After an overwrite, the old/new values are committed to `/api/divisions/refresh/commit`. Pending receipts survive in document properties and are retried. AD/AE advance only after the audit commit and only when no unresolved differences remain.
+- `installDivisionRefresh()` idempotently ensures the 15-minute refresh timer exists. `installDivisionSync()` also installs it. `removeDivisionRefresh()` removes only this timer.
 
-For a Preview test, set the **`REFRESH_API`** Script Property on Sylhet to the Preview deployment URL. Only the refresh calls use that override; the existing feed and sheet → DB calls stay on production. If Vercel Deployment Protection is enabled, also set **`VERCEL_BYPASS`** to the project's Protection Bypass token; refresh calls send it as `x-vercel-protection-bypass`, and the token is never logged. Leave the other seven sheets unchanged.
+For a Preview dry-run, set the **`REFRESH_API`** Script Property on Sylhet to the Preview deployment URL, run `previewDivisionRefresh()`, and inspect the logged overwrite list before running `refreshDivisionFromDb()`. Only refresh/audit calls use that override; feed and sheet → DB calls use the production Vercel URL. If Vercel Deployment Protection is enabled, also set **`VERCEL_BYPASS`** to the project's Protection Bypass token; refresh calls send it as `x-vercel-protection-bypass`, and the token is never logged. Leave the other seven sheets unchanged during the dry-run.
 
 ## Initial load
 
@@ -85,13 +91,15 @@ The `Ops Issues` tab is separate: `syncDivisionOpsFromDb()` handles it, and the 
 
 | File | Role |
 |---|---|
-| `apps-script/division-sync.gs` | The triggers: `onDivisionEdit`, `syncDivisionFromDb`, `syncDivisionOpsFromDb`, blank-cell refresh, install/check |
+| `apps-script/division-sync.gs` | The triggers: `onDivisionEdit`, `syncDivisionFromDb`, `syncDivisionOpsFromDb`, guarded refresh, install/check |
 | `app/api/divisions/feed/route.js` | Read-only feed of missing rows |
-| `app/api/divisions/refresh/route.js` | Read-only blank-cell refresh planner |
+| `app/api/divisions/refresh/route.js` | Read-only blank-fill / guarded Q/R/S refresh planner |
+| `app/api/divisions/refresh/commit/route.js` | Idempotent audit receipt endpoint for applied Q/R/S overwrites |
 | `app/api/webhook/division-sheet/route.js` | Sheet → DB write-back |
 | `lib/divisionApply.mjs` | The guarded DB write, shared by the on-edit route |
 | `lib/divisionConflicts.mjs` | Field-level audit history loader for webhook and polling conflicts |
 | `lib/divisionRefresh.mjs` | Pure refresh planner plus the thin Supabase loader |
+| `lib/divisionRefreshCommit.mjs` | Guarded, idempotent old/new overwrite audit helper |
 | `tests/divisionScript.test.mjs` | VM tests for the `.gs`, including refresh write guards |
 | `tests/divisionRefresh.test.mjs` | Planner and fake-DB loader tests |
 | `tests/divisionRefreshRoute.test.mjs` | Route/auth/middleware wiring checks |

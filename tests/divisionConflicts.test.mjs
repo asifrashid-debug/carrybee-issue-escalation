@@ -49,6 +49,20 @@ test('loadDivisionFieldChanges applies each issue baseline independently', async
   assert.equal(out.get('CB-2').size, 0);
 });
 
+test('division_refresh mirror receipts are not DB field-change evidence', async () => {
+  const sb = fakeSb([
+    { issue_id: 'CB-1', field_name: 'layer1_response', created_at: '2026-11-30T12:00:00Z', source: 'division_refresh' },
+    { issue_id: 'CB-1', field_name: 'layer2_response', created_at: '2026-11-30T12:00:00Z', source: 'tracker' },
+  ]);
+  const out = await loadDivisionFieldChanges(sb, new Map([['CB-1', '2026-11-30T09:00:00Z']]));
+  assert.deepEqual([...out.get('CB-1').entries()], [['layer2_response', '2026-11-30T12:00:00Z']]);
+
+  const one = fakeSb([
+    { field_name: 'layer1_response', created_at: '2026-11-30T12:00:00Z', source: 'division_refresh' },
+  ]);
+  assert.equal((await loadIssueFieldChanges(one, 'CB-1', '2026-11-30T09:00:00Z')).size, 0);
+});
+
 test('loadDivisionFieldChanges returns empty maps without querying when there are no baselines', async () => {
   const sb = fakeSb([]);
   const out = await loadDivisionFieldChanges(sb, new Map());
