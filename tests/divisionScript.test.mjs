@@ -96,18 +96,23 @@ const okJson = (obj) => ({ getResponseCode: () => 200, getContentText: () => JSO
 const http = (code, obj = {}) => ({ getResponseCode: () => code, getContentText: () => JSON.stringify(obj) });
 
 // An on-edit event. The range's sheet must be the real stub, because onDivisionEdit reads the whole
-// row back off it with getRange().
-const editEvent = (sheet, col, row) => ({ range: { getSheet: () => sheet, getColumn: () => col, getRow: () => row } });
+// row back off it with getRange(). getLastColumn() is what a paste across several cells reports; the
+// script turns the edited span into the 0-based `changed` indexes it sends to the app.
+const editEvent = (sheet, col, row, lastCol = col) => ({
+  range: { getSheet: () => sheet, getColumn: () => col, getRow: () => row, getLastColumn: () => lastCol },
+});
 
 // ---------------------------------------------------------------- the guard
 
 test('the script defines its functions (an unterminated header comment would swallow the file)', () => {
   const { ctx } = load();
-  for (const fn of ['onDivisionEdit', 'sendRow', 'syncDivisionFromDb', 'syncDivisionOpsFromDb',
+  for (const fn of ['onDivisionEdit', 'onDivisionOpsEdit', 'sendRow', 'sendOpsRow', 'postToApp_',
+    'changedCols_', 'rejectedText_', 'installDivisionOpsEdit', 'removeDivisionOpsEdit',
+    'syncDivisionFromDb', 'syncDivisionOpsFromDb',
     'fetchMissing', 'appendRows', 'refreshContext_', 'fetchRefresh_', 'previewDivisionRefresh',
     'refreshBlankDivisionRows_', 'logRefreshBlankDivisionRows_',
     'refreshDivisionFromDb', 'installDivisionSync', 'removeDivisionSync', 'installDivisionRefresh',
-    'removeDivisionRefresh', 'checkDivisionSetup', 'division_', 'secret_', 'api_', 'refreshApi_', 'refreshHeaders_']) {
+    'removeDivisionRefresh', 'checkDivisionSetup', 'division_', 'secret_', 'api_', 'refreshApi_', 'authHeaders_']) {
     assert.equal(typeof ctx[fn], 'function', `${fn} is not defined - the file may be all comment`);
   }
 });
@@ -579,4 +584,161 @@ test('checkDivisionSetup warns when Active!A1 is not Issue ID', () => {
   const { ctx, logs } = load({ tabs: { Active: { rows: [['Something Else'], ['OSD-1']] } } });
   ctx.checkDivisionSetup();
   assert.ok(logs.some((l) => /WARNING: Active!A1 is "Something Else"/.test(l)));
+});
+
+// ---------------------------------------------------------------- Ops Issues on-edit
+
+const OPS_HEADERS = ['Issue ID', 'Issue Raise Time', 'Consignment ID', 'Merchant Name', 'Issue Category',
+  'Issue Sub Category', 'HUB Feedback', 'HUB Name', 'KAM Name', 'Issue Status', 'Validation', 'KAM Feedback',
+  'Team Lead Feedback'];
+// A 13-cell Ops Issues row (A:M) with overrides by index.
+const opsRow = (over = {}) => Object.assign(
+  ['OPS-1', '30-Nov-2026 2:32 PM', 'F11249JN33T', 'Anabiya', 'Return Issue', 'Fake Customer', 'hub text',
+    'Moulvibazar-Kulaura', 'Md. Rasel', 'In Progress', '', 'kam text', ''],
+  over,
+);
+const opsTabs = (over = {}) => ({ 'Ops Issues': { rows: [OPS_HEADERS, opsRow(over)] } });
+
+test('the Ops Issues trigger posts A:M for an editable column, with the touched index', () => {
+  const { ctx, calls, sheetOf } = load({
+    tabs: opsTabs(), props: { DIVISION_SYNC_SECRET: 's' }, fetch: () => okJson({ ok: true, applied: 1 }),
+  });
+  ctx.onDivisionOpsEdit(editEvent(sheetOf('Ops Issues'), 13, 2)); // M = Team Lead Feedback
+  assert.equal(calls.fetch.length, 1);
+  assert.match(calls.fetch[0].url, /\/api\/webhook\/division-ops$/);
+  const body = JSON.parse(calls.fetch[0].opts.payload);
+  assert.equal(body.division, 'Sylhet');
+  assert.equal(body.row, 2);
+  assert.equal(body.values.length, 13);
+  assert.equal(body.values[0], 'OPS-1');
+  assert.equal(body.values[12], '');
+  assert.deepEqual(body.changed, [12]);
+});
+
+test('the Ops Issues trigger reports every editable column a paste covered', () => {
+  const { ctx, calls, sheetOf } = load({
+    tabs: opsTabs(), props: { DIVISION_SYNC_SECRET: 's' }, fetch: () => okJson({ ok: true, applied: 4 }),
+  });
+  ctx.onDivisionOpsEdit(editEvent(sheetOf('Ops Issues'), 10, 2, 13)); // J..M
+  assert.deepEqual(JSON.parse(calls.fetch[0].opts.payload).changed, [9, 10, 11, 12]);
+});
+
+test('the Active trigger reports only the editable columns inside a wide paste', () => {
+  const row = ['OSD-1', ...Array(38).fill('')];
+  const { ctx, calls, sheetOf } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, row] } }, props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: () => okJson({ ok: true, applied: 1, changes: 1 }),
+  });
+  ctx.onDivisionEdit(editEvent(sheetOf('Active'), 16, 2, 22)); // P..V: Q,R,S,T and V are editable, P and U are not
+  assert.deepEqual(JSON.parse(calls.fetch[0].opts.payload).changed, [16, 17, 18, 19, 21]);
+});
+
+test('the Ops Issues trigger ignores read-only columns', () => {
+  const { ctx, calls, sheetOf } = load({ tabs: opsTabs(), props: { DIVISION_SYNC_SECRET: 's' } });
+  const ops = sheetOf('Ops Issues');
+  // A (id), B (raise time), I (KAM name) and N (Response Within, a formula) are not writable.
+  for (const col of [1, 2, 9, 14]) ctx.onDivisionOpsEdit(editEvent(ops, col, 2));
+  assert.equal(calls.fetch.length, 0);
+});
+
+test('the Ops Issues trigger ignores the Active tab, the header row and rows with no Issue ID', () => {
+  const { ctx, calls, sheetOf } = load({
+    tabs: { ...opsTabs({ 0: '' }), Active: { rows: [ACTIVE_HEADERS, ['OSD-1']] } }, props: { DIVISION_SYNC_SECRET: 's' },
+  });
+  ctx.onDivisionOpsEdit(editEvent(sheetOf('Active'), 13, 2));   // wrong tab
+  ctx.onDivisionOpsEdit(editEvent(sheetOf('Ops Issues'), 13, 1)); // header row
+  ctx.onDivisionOpsEdit(editEvent(sheetOf('Ops Issues'), 13, 2)); // no Issue ID
+  assert.equal(calls.fetch.length, 0);
+});
+
+test('the Ops Issues trigger logs why the app rejected a cell', () => {
+  const { ctx, logs, sheetOf } = load({
+    tabs: opsTabs(), props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: () => http(422, { ok: false, applied: 0, blocked: [{ field: 'issue_status', cell: 'J', error: 'Issue Status must be one of: Raised, Picked' }] }),
+  });
+  ctx.onDivisionOpsEdit(editEvent(sheetOf('Ops Issues'), 10, 2));
+  assert.ok(logs.some((l) => /REJECTED Ops Issues row 2 \[OPS-1\]: HTTP 422 J: Issue Status must be one of/.test(l)), logs.join('|'));
+});
+
+test('the Ops Issues trigger logs an accepted write with its change count', () => {
+  const { ctx, logs, sheetOf } = load({
+    tabs: opsTabs(), props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: () => okJson({ ok: true, applied: 2, changes: [{ field: 'issue_status' }, { field: 'team_lead_feedback' }] }),
+  });
+  ctx.onDivisionOpsEdit(editEvent(sheetOf('Ops Issues'), 10, 2, 13));
+  assert.ok(logs.some((l) => /SYNCED Ops Issues row 2 \[OPS-1\]: 2 change\(s\)/.test(l)), logs.join('|'));
+});
+
+test('installDivisionOpsEdit creates one on-edit trigger, and does not duplicate it', () => {
+  const { ctx, created } = load({ tabs: opsTabs() });
+  ctx.installDivisionOpsEdit();
+  assert.deepEqual(created, [['onEdit', 'onDivisionOpsEdit']]);
+
+  const again = load({ tabs: opsTabs(), triggers: [{ getHandlerFunction: () => 'onDivisionOpsEdit' }] });
+  again.ctx.installDivisionOpsEdit();
+  assert.deepEqual(again.created, []);
+});
+
+test('installDivisionOpsEdit does nothing on a sheet with no Ops Issues tab', () => {
+  const { ctx, created, logs } = load({ tabs: {} });
+  ctx.installDivisionOpsEdit();
+  assert.deepEqual(created, []);
+  assert.ok(logs.some((l) => /no Ops Issues tab/.test(l)));
+});
+
+test('removeDivisionOpsEdit deletes only the Ops Issues trigger', () => {
+  const keep = { getHandlerFunction: () => 'onDivisionEdit' };
+  const drop = { getHandlerFunction: () => 'onDivisionOpsEdit' };
+  const timer = { getHandlerFunction: () => 'syncDivisionOpsFromDb' };
+  const { ctx, calls } = load({ triggers: [keep, drop, timer] });
+  ctx.removeDivisionOpsEdit();
+  assert.deepEqual(calls.deletedTriggers, [drop]);
+});
+
+// ---------------------------------------------------------------- Preview override
+
+test('api_() is the production URL unless API_URL is set', () => {
+  assert.equal(load().ctx.api_(), 'https://carrybee-escalation-tracker.vercel.app');
+  const over = load({ props: { API_URL: 'https://carrybee-escalation-tracker-abc123.vercel.app/' } });
+  assert.equal(over.ctx.api_(), 'https://carrybee-escalation-tracker-abc123.vercel.app', 'trailing slash trimmed');
+  assert.ok(over.logs.some((l) => /API_URL override active/.test(l)));
+});
+
+test('api_() ignores a retired Cloudflare Worker override', () => {
+  const { ctx, logs } = load({ props: { API_URL: 'https://carrybee-escalation-tracker.carrybee-tracker.workers.dev' } });
+  assert.equal(ctx.api_(), 'https://carrybee-escalation-tracker.vercel.app');
+  assert.ok(logs.some((l) => /Ignoring legacy Cloudflare/.test(l)));
+});
+
+test('the on-edit webhooks post to the override, so a Preview deployment can be tested', () => {
+  const row = ['OSD-1', ...Array(38).fill('')];
+  const { ctx, calls, sheetOf } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, row] } },
+    props: { DIVISION_SYNC_SECRET: 's', API_URL: 'https://preview-x.vercel.app' },
+    fetch: () => okJson({ ok: true, applied: 1, changes: 1 }),
+  });
+  ctx.onDivisionEdit(editEvent(sheetOf('Active'), 17, 2));
+  assert.equal(calls.fetch[0].url, 'https://preview-x.vercel.app/api/webhook/division-sheet');
+});
+
+test('webhook posts carry the Bearer secret and the Deployment Protection bypass, and never log the token', () => {
+  const row = ['OSD-1', ...Array(38).fill('')];
+  const { ctx, calls, logs, sheetOf } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, row] } },
+    props: { DIVISION_SYNC_SECRET: 'sekret', VERCEL_BYPASS: 'bypass-token' },
+    fetch: () => okJson({ ok: true, applied: 1, changes: 1 }),
+  });
+  ctx.onDivisionEdit(editEvent(sheetOf('Active'), 17, 2));
+  assert.equal(calls.fetch[0].opts.headers.Authorization, 'Bearer sekret');
+  assert.equal(calls.fetch[0].opts.headers['x-vercel-protection-bypass'], 'bypass-token');
+  assert.ok(!logs.some((l) => /bypass-token/.test(l)), 'the bypass token must not be logged');
+});
+
+test('checkDivisionSetup flags an active API_URL override', () => {
+  const { ctx, logs } = load({
+    name: 'OSD Sylhet', props: { DIVISION_SYNC_SECRET: 'abcdefgh', API_URL: 'https://preview-x.vercel.app' },
+    tabs: { Active: { rows: [ACTIVE_HEADERS, ['OSD-1']] }, 'Ops Issues': { rows: [['Issue ID']] } },
+  });
+  ctx.checkDivisionSetup();
+  assert.ok(logs.some((l) => /API         : https:\/\/preview-x\.vercel\.app \(OVERRIDE - API_URL is set\)/.test(l)), logs.join('|'));
 });
