@@ -48,7 +48,7 @@ function LoginForm() {
 
   async function googleSignIn() {
     setErr(null); setNote(null); setBusy(true);
-    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY));
     const redirectTo = `${window.location.origin}/api/auth/callback?next=${encodeURIComponent(safeNext(params.get('next')))}`;
     const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
     if (error) fail(error.message);
@@ -57,7 +57,7 @@ function LoginForm() {
   async function submit(e) {
     e.preventDefault();
     setErr(null); setNote(null); setBusy(true);
-    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY));
     try {
       if (mode === 'signup') {
         const r = await fetch('/api/auth/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });

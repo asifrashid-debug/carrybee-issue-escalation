@@ -30,7 +30,7 @@ Create `.env.production.local` locally before building:
 
 ```env
 NEXT_PUBLIC_SUPABASE_URL=https://<your-project>.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=<your-anon-key>
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=<your-publishable-key>
 NEXT_PUBLIC_APP_URL=https://carrybee-escalation-tracker.<your-subdomain>.workers.dev
 ```
 
@@ -38,10 +38,9 @@ Upload runtime secrets to Cloudflare Workers:
 
 ```bash
 npx wrangler login
-npx wrangler secret put NEXT_PUBLIC_SUPABASE_URL
-npx wrangler secret put NEXT_PUBLIC_SUPABASE_ANON_KEY
-npx wrangler secret put NEXT_PUBLIC_APP_URL
+# NEXT_PUBLIC_* values are build-time config in .env.production.local (do not upload as Worker secrets).
 npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+npx wrangler secret put SHEET_MIRROR_SECRET
 npx wrangler secret put GOOGLE_OAUTH_CLIENT_ID
 npx wrangler secret put GOOGLE_OAUTH_CLIENT_SECRET
 npx wrangler secret put GOOGLE_OAUTH_REFRESH_TOKEN
@@ -73,7 +72,7 @@ In your cloned GitHub repository (**Settings > Secrets and variables > Actions**
 - `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit, Account Settings: Read)
 - `CLOUDFLARE_ACCOUNT_ID`
 - `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (or legacy `NEXT_PUBLIC_SUPABASE_ANON_KEY`)
 - `NEXT_PUBLIC_APP_URL`
 
 Then push to `main` (or trigger **Actions > Deploy to Cloudflare Workers > Run workflow**).

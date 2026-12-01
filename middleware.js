@@ -38,7 +38,7 @@ export async function middleware(req) {
   // Static files need no session check: skip the auth call for them.
   if (pathname.startsWith('/icons/') || ['/favicon.ico', '/manifest.webmanifest', '/sw.js', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png'].includes(pathname)) return NextResponse.next();
   const res = NextResponse.next({ request: req });
-  const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, {
+  const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY), {
     cookies: {
       getAll: () => req.cookies.getAll(),
       setAll: (cookiesToSet) => cookiesToSet.forEach(({ name, value, options }) => {
