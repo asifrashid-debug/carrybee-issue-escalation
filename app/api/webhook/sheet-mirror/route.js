@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '../../../../lib/supabase';
+import { supabaseOsdAdmin } from '../../../../lib/supabaseOsd';
+import { mapOperationalRow } from '../../../../lib/osdSheetMapping.mjs';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -33,7 +34,12 @@ export async function POST(req) {
     return json({ error: 'Invalid sheet_id or sheet_title' }, 400);
   }
 
-  const sb = supabaseAdmin();
+  let sb;
+  try { sb = supabaseOsdAdmin(); }
+  catch (error) { return json({ error: error.message }, 503); }
+
+  const operationalTable = sheetTitle === 'Active' ? 'osd_escalations'
+    : sheetTitle === 'Ops Issues' ? 'osd_ops_issues' : null;
   if (body.mode === 'begin_snapshot') {
     // A small clock-skew cushion avoids incorrectly treating rows as stale during a snapshot.
     return json({ started_at: new Date(Date.now() - 5000).toISOString() });
@@ -48,15 +54,31 @@ export async function POST(req) {
       .eq('sheet_id', sheetId)
       .lt('last_synced_at', new Date(startedAt).toISOString());
     if (error) return json({ error: error.message }, 500);
+    if (operationalTable) {
+      const { error: operationalError } = await sb.from(operationalTable).update({ is_deleted: true })
+        .eq('source_spreadsheet_id', SPREADSHEET_ID)
+        .eq('source_sheet_id', sheetId)
+        .lt('last_received_at', new Date(startedAt).toISOString());
+      if (operationalError) return json({ error: operationalError.message }, 500);
+    }
     return json({ ok: true, mode: 'finalize_snapshot' });
   }
 
   if (body.mode === 'delete_row') {
     const rowNumber = Number(body.row_number);
     if (!Number.isInteger(rowNumber) || rowNumber < 1) return json({ error: 'Invalid row_number' }, 400);
-    const { error } = await sb.from(TABLE).update({ is_deleted: true, last_synced_at: new Date().toISOString() })
+    const now = new Date().toISOString();
+    const { error } = await sb.from(TABLE).update({ is_deleted: true, last_synced_at: now })
       .eq('spreadsheet_id', SPREADSHEET_ID).eq('sheet_id', sheetId).eq('row_number', rowNumber);
     if (error) return json({ error: error.message }, 500);
+    if (operationalTable) {
+      const { error: operationalError } = await sb.from(operationalTable)
+        .update({ is_deleted: true, last_received_at: now })
+        .eq('source_spreadsheet_id', SPREADSHEET_ID)
+        .eq('source_sheet_id', sheetId)
+        .eq('source_row_number', rowNumber);
+      if (operationalError) return json({ error: operationalError.message }, 500);
+    }
     return json({ ok: true, mode: 'delete_row' });
   }
 
@@ -97,5 +119,21 @@ export async function POST(req) {
     onConflict: 'spreadsheet_id,sheet_id,row_number',
   });
   if (error) return json({ error: error.message }, 500);
-  return json({ ok: true, received: rows.length, upserted: rows.length });
+
+  let operationalUpserted = 0;
+  if (operationalTable) {
+    const records = body.rows
+      .map((input) => mapOperationalRow(sheetTitle, headers, input.values, {
+        spreadsheet_id: SPREADSHEET_ID, sheet_id: sheetId, row_number: Number(input.row_number),
+      }, now))
+      .filter(Boolean);
+    for (let offset = 0; offset < records.length; offset += MAX_ROWS) {
+      const { error: operationalError } = await sb.from(operationalTable).upsert(records.slice(offset, offset + MAX_ROWS), {
+        onConflict: 'source_spreadsheet_id,source_sheet_id,source_row_number',
+      });
+      if (operationalError) return json({ error: operationalError.message }, 500);
+    }
+    operationalUpserted = records.length;
+  }
+  return json({ ok: true, received: rows.length, upserted: rows.length, operational_upserted: operationalUpserted });
 }
