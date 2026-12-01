@@ -81,7 +81,7 @@ export default function AppHeader() {
   }
 
   async function signOut() {
-    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY));
     await sb.auth.signOut();
     window.location.href = '/login';
   }

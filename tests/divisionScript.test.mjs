@@ -289,7 +289,7 @@ test('the refresh API override affects refresh calls only', () => {
     props: { DIVISION_SYNC_SECRET: 's', REFRESH_API: 'https://preview.example/' },
     fetch: () => okJson({ ok: true, updates: [], differs: [], skipped: 0 }),
   });
-  assert.equal(ctx.api_(), 'https://carrybee-escalation-tracker.vercel.app');
+  assert.equal(ctx.api_(), 'https://carrybee-escalation-tracker.carrybee-tracker.workers.dev');
   assert.equal(ctx.refreshApi_(), 'https://preview.example');
   ctx.previewDivisionRefresh();
   assert.match(calls.fetch[0].url, /^https:\/\/preview\.example\/api\/divisions\/refresh$/);
