@@ -17,10 +17,11 @@ const ACTIVE_HEADERS = ['Issue ID', 'Timestamp', 'Email Address'];
 
 // A minimal but honest Apps Script double: enough SpreadsheetApp / UrlFetchApp / ScriptApp to run the
 // functions under test, and a record of what was written.
-function load({ name = 'OSD Sylhet', props = {}, tabs = {}, fetch = null } = {}) {
+function load({ name = 'OSD Sylhet', props = {}, docProps = {}, tabs = {}, fetch = null, triggers = [] } = {}) {
   const logs = [];
-  const calls = { fetch: [], inserted: [], written: [], cellWrites: [] };
+  const calls = { fetch: [], inserted: [], written: [], cellWrites: [], deletedTriggers: [] };
   const created = [];
+  const documentProperties = { ...docProps };
 
   function range(sheetName, r, c, nr = 1, nc = 1) {
     const cells = (tabs[sheetName] && tabs[sheetName].rows) || [];
@@ -59,15 +60,27 @@ function load({ name = 'OSD Sylhet', props = {}, tabs = {}, fetch = null } = {})
 
   const sandbox = {
     SpreadsheetApp: { getActiveSpreadsheet: () => ss },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] }) },
+    PropertiesService: {
+      getScriptProperties: () => ({ getProperty: (k) => props[k] }),
+      getDocumentProperties: () => ({
+        getProperties: () => ({ ...documentProperties }),
+        getProperty: (k) => documentProperties[k] || null,
+        setProperty: (k, v) => { documentProperties[k] = String(v); },
+        deleteProperty: (k) => { delete documentProperties[k]; },
+      }),
+    },
+    LockService: { getDocumentLock: () => ({ tryLock: () => true, releaseLock: () => {} }) },
     ScriptApp: {
       newTrigger: (fn) => ({ forSpreadsheet: () => ({ onEdit: () => ({ create: () => created.push(['onEdit', fn]) }) }),
         timeBased: () => ({ everyMinutes: (m) => ({ create: () => created.push(['time', fn, m]) }) }) }),
-      getProjectTriggers: () => [],
-      deleteTrigger: () => {},
+      getProjectTriggers: () => triggers,
+      deleteTrigger: (t) => calls.deletedTriggers.push(t),
     },
     UrlFetchApp: { fetch: (url, opts) => { calls.fetch.push({ url, opts }); return fetch(url, opts); } },
-    Utilities: { sleep: () => {} },
+    Utilities: {
+      sleep: () => {},
+      formatDate: (d, tz, fmt) => `${String(d.getUTCDate()).padStart(2, '0')}-${['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][d.getUTCMonth()]}-${d.getUTCFullYear()} ${String((d.getUTCHours() + 6) % 24).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')} ${((d.getUTCHours() + 6) % 24) < 12 ? 'AM' : 'PM'}`,
+    },
     Logger: { log: (m) => logs.push(String(m)) },
     // The script's JSON.parse must build Node-realm arrays, or deepStrictEqual (which compares
     // prototypes) rejects every payload that crosses out of the VM.
@@ -275,11 +288,14 @@ test('the Ops Issues tab is fetched with tab=ops', () => {
 
 // ---------------------------------------------------------------- existing-row refresh
 
-const refreshRow = (over = {}) => Object.assign(Array(32).fill(''), { 0: 'OSD-1', 25: 'Sylhet' }, over);
+const refreshRow = (over = {}) => Object.assign(Array(32).fill(''), {
+  0: 'OSD-1', 25: 'Sylhet', 29: '5', 30: '22-Nov-2026 11:40 PM',
+}, over);
 const refreshPlan = (over = {}) => ({
   ok: true,
-  updates: [{ row: 2, issue_id: 'OSD-1', cells: [{ col: 17, value: 'Return' }],
-    row_version: 6, stamp: '30-Nov-2026 06:00 PM', stamp_col_ad: 30, stamp_col_ae: 31, ...over }],
+  updates: [{ row: 2, issue_id: 'OSD-1', cells: [{ col: 17, value: 'Return', field: 'layer1_response', expected: '' }],
+    row_version: 6, db_row_version: 6, baseline_ad: '5', baseline_ae: '22-Nov-2026 11:40 PM',
+    stamp: '30-Nov-2026 06:00 PM', stamp_col_ad: 30, stamp_col_ae: 31, ...over }],
   differs: [], skipped: 0,
 });
 
@@ -289,7 +305,7 @@ test('the refresh API override affects refresh calls only', () => {
     props: { DIVISION_SYNC_SECRET: 's', REFRESH_API: 'https://preview.example/' },
     fetch: () => okJson({ ok: true, updates: [], differs: [], skipped: 0 }),
   });
-  assert.equal(ctx.api_(), 'https://carrybee-escalation-tracker.carrybee-tracker.workers.dev');
+  assert.equal(ctx.api_(), 'https://carrybee-escalation-tracker.vercel.app');
   assert.equal(ctx.refreshApi_(), 'https://preview.example');
   ctx.previewDivisionRefresh();
   assert.match(calls.fetch[0].url, /^https:\/\/preview\.example\/api\/divisions\/refresh$/);
@@ -376,6 +392,93 @@ test('a row reported as different is filled but not stamped', () => {
   assert.equal(out.stampedRows, 0);
 });
 
+test('guarded Q/R/S overwrite is written, audited, then stamped', () => {
+  const plan = refreshPlan({ cells: [{ col: 18, value: 'Delivered', field: 'layer2_response',
+    overwrite: true, from: 'Old L2', expected: 'Old L2', db_changed_at: '2026-11-22T18:00:00Z' }] });
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 17: 'Old L2' })] } },
+    props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: (url) => url.endsWith('/commit') ? okJson({ ok: true, recorded: 1 }) : okJson(plan),
+  });
+  const out = ctx.refreshDivisionFromDb();
+  assert.deepEqual(calls.cellWrites, [
+    { sheet: 'Active', row: 2, col: 18, value: 'Delivered' },
+    { sheet: 'Active', row: 2, col: 30, value: '6' },
+    { sheet: 'Active', row: 2, col: 31, value: '30-Nov-2026 06:00 PM' },
+  ]);
+  const commit = calls.fetch.find((f) => f.url.endsWith('/commit'));
+  assert.ok(commit);
+  const receipt = JSON.parse(commit.opts.payload).receipts[0];
+  assert.deepEqual(receipt, { issue_id: 'OSD-1', row: 2, field: 'layer2_response',
+    old_value: 'Old L2', new_value: 'Delivered', row_version: 6 });
+  assert.equal(out.overwrittenCells, 1);
+  assert.equal(out.stampedRows, 1);
+});
+
+test('a guarded overwrite never touches a formula or a concurrently changed cell', () => {
+  const plan = refreshPlan({ cells: [{ col: 17, value: 'Delivered', field: 'layer1_response',
+    overwrite: true, from: 'Old L1', expected: 'Old L1' }] });
+  for (const tabs of [
+    { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 16: 'Old L1' })], formulas: [[], Object.assign(Array(32).fill(''), { 16: '=1' })] } },
+    { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 16: 'Changed by user' })] } },
+  ]) {
+    const { ctx, calls } = load({ tabs, props: { DIVISION_SYNC_SECRET: 's' }, fetch: () => okJson(plan) });
+    const out = ctx.refreshDivisionFromDb();
+    assert.equal(calls.cellWrites.length, 0);
+    assert.equal(calls.fetch.length, 1, 'no audit commit for a blocked row');
+    assert.equal(out.overwrittenCells, 0);
+    assert.equal(out.stampedRows, 0);
+  }
+});
+
+test('a stale AE baseline blocks the entire row before any write', () => {
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 30: '01-Dec-2026 05:45 AM' })] } },
+    props: { DIVISION_SYNC_SECRET: 's' }, fetch: () => okJson(refreshPlan()),
+  });
+  const out = ctx.refreshDivisionFromDb();
+  assert.equal(calls.cellWrites.length, 0);
+  assert.equal(out.blockedCells, 1);
+  assert.equal(out.stampedRows, 0);
+});
+
+test('an audit commit failure leaves a durable receipt and does not advance AD/AE', () => {
+  const plan = refreshPlan({ cells: [{ col: 17, value: 'Delivered', field: 'layer1_response',
+    overwrite: true, from: 'Old L1', expected: 'Old L1' }] });
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 16: 'Old L1' })] } },
+    props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: (url) => url.endsWith('/commit') ? http(500, {}) : okJson(plan),
+  });
+  const out = ctx.refreshDivisionFromDb();
+  assert.equal(out.overwrittenCells, 1);
+  assert.equal(out.stampedRows, 0);
+  assert.deepEqual(calls.cellWrites, [{ sheet: 'Active', row: 2, col: 17, value: 'Delivered' }]);
+  const props = ctx.PropertiesService.getDocumentProperties();
+  const receipt = JSON.parse(props.getProperty('DIVISION_REFRESH_RECEIPTS_r0'));
+  const stamp = JSON.parse(props.getProperty('DIVISION_REFRESH_RECEIPTS_s0'));
+  assert.equal(receipt.old_value, 'Old L1');
+  assert.equal(stamp.row, 2);
+});
+
+test('a DB change after planning discards the stale receipt and does not stamp', () => {
+  const plan = refreshPlan({ cells: [{ col: 17, value: 'Delivered', field: 'layer1_response',
+    overwrite: true, from: 'Old L1', expected: 'Old L1' }] });
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 16: 'Old L1' })] } },
+    props: { DIVISION_SYNC_SECRET: 's' },
+    fetch: (url) => url.endsWith('/commit')
+      ? okJson({ ok: true, recorded: 0, skipped: [{ issue_id: 'OSD-1', row: 2, field: 'layer1_response', reason: 'db_changed_since_refresh' }] })
+      : okJson(plan),
+  });
+  const out = ctx.refreshDivisionFromDb();
+  assert.equal(out.overwrittenCells, 1);
+  assert.equal(out.stampedRows, 0);
+  assert.deepEqual(calls.cellWrites, [{ sheet: 'Active', row: 2, col: 17, value: 'Delivered' }]);
+  const keys = Object.keys(ctx.PropertiesService.getDocumentProperties().getProperties());
+  assert.equal(keys.filter((k) => k.startsWith('DIVISION_REFRESH_RECEIPTS_')).length, 0);
+});
+
 test('refresh does not call the API when the secret is missing', () => {
   const { ctx, calls, logs } = load({
     tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow()] } }, props: {},
@@ -401,22 +504,40 @@ test('refresh retries 5xx but not 4xx', () => {
   assert.equal(flaky.calls.fetch.length, 3);
 });
 
-test('installDivisionRefresh creates only the refresh timer', () => {
-  const { ctx, created } = load();
-  ctx.installDivisionRefresh();
-  assert.deepEqual(created, [['time', 'refreshDivisionFromDb', 15]]);
+test('installDivisionRefresh creates only the refresh timer, and is idempotent', () => {
+  const first = load();
+  first.ctx.installDivisionRefresh();
+  assert.deepEqual(first.created, [['time', 'refreshDivisionFromDb', 15]]);
+
+  const existing = [{ getHandlerFunction: () => 'refreshDivisionFromDb' }];
+  const second = load({ triggers: existing });
+  second.ctx.installDivisionRefresh();
+  assert.deepEqual(second.created, []);
+});
+
+test('legacy Cloudflare refresh override is ignored in favor of Vercel', () => {
+  const { ctx } = load({ props: { REFRESH_API: 'https://old.carrybee-tracker.workers.dev/' } });
+  assert.equal(ctx.refreshApi_(), 'https://carrybee-escalation-tracker.vercel.app');
 });
 
 // ---------------------------------------------------------------- install / check
 
-test('installDivisionSync creates the on-edit trigger and both timers', () => {
+test('installDivisionSync creates the on-edit trigger and all three timers', () => {
   const { ctx, created } = load();
   ctx.installDivisionSync();
   assert.equal(created.filter((c) => c[0] === 'onEdit').length, 1);
   const timers = created.filter((c) => c[0] === 'time');
-  assert.equal(timers.length, 2);
-  assert.deepEqual(timers.map((t) => t[1]).sort(), ['syncDivisionFromDb', 'syncDivisionOpsFromDb']);
+  assert.equal(timers.length, 3);
+  assert.deepEqual(timers.map((t) => t[1]).sort(), ['refreshDivisionFromDb', 'syncDivisionFromDb', 'syncDivisionOpsFromDb']);
   assert.ok(timers.every((t) => t[2] === 15));
+});
+
+test('installDivisionSync does not duplicate existing triggers', () => {
+  const triggers = ['onDivisionEdit', 'syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb']
+    .map((fn) => ({ getHandlerFunction: () => fn }));
+  const { ctx, created } = load({ triggers });
+  ctx.installDivisionSync();
+  assert.deepEqual(created, []);
 });
 
 test('checkDivisionSetup reports the division and where it came from', () => {

@@ -7,6 +7,7 @@ const refresh = read('app/api/divisions/refresh/route.js');
 const divisionRoutes = [
   'app/api/divisions/feed/route.js',
   'app/api/divisions/refresh/route.js',
+  'app/api/divisions/refresh/commit/route.js',
   'app/api/sync/divisions/route.js',
   'app/api/webhook/division-sheet/route.js',
 ];
@@ -56,6 +57,14 @@ test('refresh route delegates the DB read to the tested loader', () => {
 test('refresh route is dynamic and returns server errors as JSON', () => {
   assert.match(refresh, /export const dynamic = 'force-dynamic'/);
   assert.match(refresh, /String\(e\?\.message \|\| e\), 500/);
+});
+
+test('refresh commit route is read-only for escalations and validates layer-only receipts', () => {
+  const src = read('app/api/divisions/refresh/commit/route.js');
+  assert.match(src, /recordDivisionRefreshReceipts/);
+  assert.match(src, /LAYER_FIELDS\.has\(field\)/);
+  assert.match(src, /MAX_RECEIPTS/);
+  assert.doesNotMatch(src, /from\('escalations'\)\.update|\.delete\(/);
 });
 
 test('env example and Apps Script instructions name the division secret consistently', () => {
