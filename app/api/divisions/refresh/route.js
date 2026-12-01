@@ -8,7 +8,7 @@ import { loadRefreshPlan } from '../../../../lib/divisionRefresh.mjs';
 //
 // POST /api/divisions/refresh
 // Body: { secret, division, rows: [{ row, values: [32 cells A:AF] }] }
-// Response: { ok, division, stamp, updates, differs, skipped }
+// Response: { ok, division, stamp, updates, differs, skipped, skipped_rows }
 // Auth: Authorization: Bearer $DIVISION_SYNC_SECRET, or { secret } in the body.
 
 export const dynamic = 'force-dynamic';

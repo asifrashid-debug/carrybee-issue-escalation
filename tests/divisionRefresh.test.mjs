@@ -117,6 +117,20 @@ test('planRefreshRows: only the division rows, and updates carry row version and
   assert.equal(out.updates[0].stamp_col_ad, 30);
   assert.equal(out.updates[0].stamp_col_ae, 31);
   assert.equal(out.skipped, 2);
+  assert.deepEqual(out.skipped_rows, [
+    { row: 3, issue_id: 'CB-DHAKA', reason: 'division_mismatch' },
+    { row: 4, issue_id: 'CB-NOPE', reason: 'unknown_issue' },
+  ]);
+});
+
+test('planRefreshRows: blank Division is reported as a metadata skip, never refreshed', () => {
+  const id = 'OLD-OSD-E074322655';
+  const out = planRefreshRows([{ row: 2, values: sheetRow({ 25: '' }) }],
+    new Map([[id, dbRow()]]), { division: DIV, hubs: HUBS, snapshotStamp: 'x' });
+  assert.deepEqual(out.updates, []);
+  assert.deepEqual(out.derived, []);
+  assert.equal(out.skipped, 1);
+  assert.deepEqual(out.skipped_rows, [{ row: 2, issue_id: id, reason: 'blank_division' }]);
 });
 
 test('planRefreshRows: a row with a difference is reported and has no stamp', () => {
@@ -164,6 +178,7 @@ test('loadRefreshPlan skips every row when the division has no active OSD hubs',
   assert.deepEqual(out.updates, []);
   assert.deepEqual(out.differs, []);
   assert.equal(out.skipped, 1);
+  assert.deepEqual(out.skipped_rows, [{ row: 2, issue_id: 'OLD-OSD-E074322655', reason: 'no_active_hubs' }]);
   assert.equal(sb.calls.filter((c) => c.table === 'escalations').length, 0);
 });
 

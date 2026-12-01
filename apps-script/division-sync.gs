@@ -310,6 +310,24 @@ function fetchRefresh_(rows, secret, division) {
   return null;
 }
 
+/** Rows the planner refused because Division (Z) was blank. These need metadata repair, not a response write. */
+function refreshBlankDivisionRows_(json) {
+  return ((json && json.skipped_rows) || []).filter(function (s) {
+    return s && s.reason === 'blank_division';
+  });
+}
+
+/** Make metadata gaps visible in both preview and scheduled-refresh logs. */
+function logRefreshBlankDivisionRows_(json, prefix) {
+  var rows = refreshBlankDivisionRows_(json);
+  if (!rows.length) return;
+  Logger.log(prefix + ': ' + rows.length + ' row(s) skipped because Division (Z) is blank');
+  rows.slice(0, 100).forEach(function (s) {
+    Logger.log('  row ' + s.row + ' [' + s.issue_id + ']: blank Division (Z)');
+  });
+  if (rows.length > 100) Logger.log('  ... ' + (rows.length - 100) + ' more blank-Division row(s)');
+}
+
 /** Preview only: asks the app what would fill/overwrite and writes nothing. */
 function previewDivisionRefresh() {
   var ctx = refreshContext_();
@@ -328,6 +346,7 @@ function previewDivisionRefresh() {
   Logger.log('REFRESH PREVIEW ' + ctx.division + ': ' + updates.length + ' row(s), ' + cells +
              ' cell(s), ' + overwrites + ' guarded Q/R/S overwrite(s), ' + differs.length +
              ' protected difference(s), ' + (json.skipped || 0) + ' skipped');
+  logRefreshBlankDivisionRows_(json, 'REFRESH PREVIEW ' + ctx.division);
   updates.forEach(function (u) {
     Logger.log('  row ' + u.row + ' [' + u.issue_id + ']: ' + (u.cells || []).map(function (c) {
       return (c.overwrite ? 'OVERWRITE ' : 'fill ') + c.col + (c.overwrite ? ' [' + c.from + ' -> ' + c.value + ']' : '');
@@ -485,6 +504,7 @@ function refreshDivisionFromDb() {
     if (!json) return null;
     var updates = json.updates || [];
     var differs = json.differs || [];
+    logRefreshBlankDivisionRows_(json, 'REFRESH ' + ctx.division);
     var diffRows = {};
     differs.forEach(function (d) { diffRows[d.row] = true; });
 
@@ -580,7 +600,8 @@ function refreshDivisionFromDb() {
              ' row(s), including ' + overwrittenCells + ' audited Q/R/S overwrite(s); stamped ' + stampedRows +
              '; blocked ' + blockedCells + '; differences ' + differs.length + '; skipped ' + (json.skipped || 0));
     return { ok: true, filledRows: filledRows, filledCells: filledCells, overwrittenCells: overwrittenCells,
-             blockedCells: blockedCells, stampedRows: stampedRows, differences: differs.length, skipped: json.skipped || 0 };
+             blockedCells: blockedCells, stampedRows: stampedRows, differences: differs.length, skipped: json.skipped || 0,
+             blankDivisionRows: refreshBlankDivisionRows_(json).length };
   } finally {
     lock.releaseLock();
   }
