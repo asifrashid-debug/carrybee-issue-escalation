@@ -4,11 +4,11 @@
 
 All eight divisional `Ops Issues` tabs are now sources of `public.ops_issues`, alongside ISD, CTG, OSD, and the three KAM tracker tabs. This is separate from the division `Active` response pull in `docs/division-sync.md`.
 
-The shared ingestion model remains A:L. On division sheets, M (`Team Lead Feedback`) is also read into `public.ops_issues.team_lead_feedback`. N:P (`Response Within`, `Issue Pick SLA`, `Issue Resolution SLA`) are calculated from the DB lifecycle record, stored in `response_within`, `issue_pick_sla` and `issue_resolution_sla`, and written to the sheet as static text values. The calculation mirrors the former sheet formulas, including Dhaka office-hours deadlines, but uses `raised_at`, `picked_at`, `closed_at`, status, KAM feedback and Team Lead Feedback from the DB. Division Q:R helper timestamps are not read, backfilled or written.
+The shared ingestion model remains A:L. On division sheets, M (`Team Lead Feedback`) is also read into `public.ops_issues.team_lead_feedback`. N:P (`Response Within`, `Issue Pick SLA`, `Issue Resolution SLA`) are calculated from the DB lifecycle record and stored in `response_within`, `issue_pick_sla` and `issue_resolution_sla`. Forward-enabled rows receive those results on the sheet as static text values. The calculation mirrors the former sheet formulas, including Dhaka office-hours deadlines, but uses `raised_at`, `picked_at`, `closed_at`, status, KAM feedback and Team Lead Feedback from the DB. Division Q:R helper timestamps are not read, backfilled or written.
 
 Division Ops rows retain a raise-time backstop: when B is blank but C or D is filled, the sync writes the DB `raised_at` (or the new row's lifecycle time). Every division sync applies a date + time number format to B. The Apps Script `divisionOpsIssuesOnEdit` trigger provides the same B stamp immediately on manual entry; it does not create Q:R helpers.
 
-New division rows appended through either the Apps Script feed or `lib/divisionSync.js` receive A:P in one `RAW` write: A:L issue fields, M Team Lead Feedback, and N:P calculated values. Existing division N:P formulas are replaced by the calculated text on the next sync. The OSD master mirror keeps its separate formula/helper behavior.
+New division rows appended through either the Apps Script feed or `lib/divisionSync.js` receive A:P in one `RAW` write: A:L issue fields, M Team Lead Feedback, and N:P calculated values. Those appends set `sla_projection_enabled_at`, so later syncs refresh N:P as lifecycle/time changes. Historical division rows keep their existing N:P formulas or values: a null `sla_projection_enabled_at` is a forward-only cutover marker, and no historical sheet cell is backfilled. A historical row opts in only after a real post-deploy lifecycle or feedback change. The OSD master mirror keeps its separate formula/helper behavior.
 
 ## Data flow
 
@@ -57,11 +57,12 @@ The script reads Supabase through `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVI
 
 ## Deployment order
 
-1. Deploy the app and ensure all `SHEET_OSD_<DIVISION>` variables are configured.
-2. Confirm the `ops-issues-sync` schedule is registered.
-3. Run the cron dry run and review source errors, duplicate IDs, KAM misses, and the OSD mirror plan.
-4. Install/verify the H dropdown with the dropdown script.
-5. Run the live sync and verify that a new division row reaches DB, Ops-KAM, and OSD without a duplicate Issue ID.
+1. Apply migration `033_ops_issue_sla_values.sql` before deploying the app.
+2. Deploy the app and ensure all `SHEET_OSD_<DIVISION>` variables are configured.
+3. Confirm the `ops-issues-sync` schedule is registered.
+4. Run the cron dry run and review source errors, duplicate IDs, KAM misses, and the OSD mirror plan. Historical rows must report zero N:P write-backs.
+5. Install/verify the H dropdown with the dropdown script.
+6. Run the live sync and verify that a new division row reaches DB, Ops-KAM, and OSD without a duplicate Issue ID, while an existing historical N:P formula remains unchanged.
 
 ## Tests
 

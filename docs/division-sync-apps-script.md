@@ -34,8 +34,8 @@ Both directions run on Google's own trigger scheduler:
 
 All division endpoints require `Authorization: Bearer $DIVISION_SYNC_SECRET`, or `{ secret }` in a POST body. `CRON_SECRET` is still used by the daily-report cron and is separate.
 
-**`POST /api/divisions/feed`** — read-only. `{ division, tab, have: [...] }`
-Returns `{ ok, division, tab, missing, count, rows }`, where `rows` are pre-built in the sheet layout (39 columns for `active`, 16 for `ops`: A:L issue fields, M Team Lead Feedback, N:P static DB-calculated values). Only rows whose Issue ID is not in `have` are returned. Writes nothing.
+**`POST /api/divisions/feed`** — `{ division, tab, have: [...] }`
+Returns `{ ok, division, tab, missing, count, rows }`, where `rows` are pre-built in the sheet layout (39 columns for `active`, 16 for `ops`: A:L issue fields, M Team Lead Feedback, N:P static DB-calculated values). Only rows whose Issue ID is not in `have` are returned. For missing Ops rows it also sets the DB forward-projection marker; it never marks or rewrites rows already on the sheet.
 
 **`POST /api/divisions/refresh`** — read-only. `{ division, rows: [{ row, values: [32 cells A:AF] }] }`
 Returns `{ ok, division, stamp, updates, differs, skipped }`. `updates` contains blank cells to fill and, only for rows with no differences, the AD/AE stamp to write. `differs` reports non-blank sheet values that disagree with the DB. DB values use the same dropdown mapping as the feed (`New` → `Raised`, `In progress` → `In Progress`).
