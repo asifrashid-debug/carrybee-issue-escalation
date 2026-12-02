@@ -55,13 +55,13 @@ test('resolution is breached after 24 Dhaka office hours', () => {
   assert.equal(opsSlaCells(base, dh(2026, 12, 5, 11))[2], 'Breached');
 });
 
-test('after-hours raises use the next office window and include the date in deadline text', () => {
+test('after-hours raises use the next noon office window and include the date in deadline text', () => {
   const late = { ...base, raised_at: dh(2026, 12, 2, 19, 30) };
   assert.deepEqual(opsSlaCells(late, dh(2026, 12, 2, 20)), [
-    'KAM needs to provide feedback by 3 Dec 12:30 PM', 'Pending', 'Pending',
+    'KAM needs to provide feedback by 3 Dec 2:30 PM', 'Pending', 'Pending',
   ]);
-  assert.deepEqual(opsSlaCells({ ...late, picked_at: dh(2026, 12, 3, 10, 31) }, dh(2026, 12, 3, 13)), [
-    'Team Lead feedback by 3 Dec 2:30 PM', 'Breached', 'Pending',
+  assert.deepEqual(opsSlaCells({ ...late, picked_at: dh(2026, 12, 3, 13, 31) }, dh(2026, 12, 3, 15)), [
+    'Team Lead feedback by 3 Dec 4:30 PM', 'Breached', 'Pending',
   ]);
 });
 

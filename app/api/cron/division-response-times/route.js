@@ -3,9 +3,11 @@ import { supabaseAdmin } from '../../../../lib/supabase';
 import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
 import { DIVISIONS, divisionSheetId } from '../../../../lib/divisionRows.mjs';
 import { mirrorDivisionResponseTimes } from '../../../../lib/divisionResponseTimeMirror.mjs';
+import { mirrorDivisionResponseWithin } from '../../../../lib/divisionResponseWithinMirror.mjs';
 
-// Authoritative Active!AK:AM mirror. Runs independently of each spreadsheet's
-// bound Apps Script version, so an old bound script cannot leave the sheets stale.
+// Authoritative Active!AK:AM and Active!U mirrors. Runs independently of each
+// spreadsheet's bound Apps Script version, so an old bound script cannot leave
+// the sheets stale. U is calculated by the DB RPC get_escalation_response_within.
 // Vercel Cron authenticates with CRON_SECRET; manual runs may use DIVISION_SYNC_SECRET.
 // GET ?division=Sylhet&dry=1 previews one division without writing.
 export const dynamic = 'force-dynamic';
@@ -26,17 +28,25 @@ export async function GET(req) {
   const list = requested ? [requested] : DIVISIONS;
   const sb = supabaseAdmin();
   const sheets = sheetsClient();
+  const nowIso = new Date().toISOString();
   const results = [];
   for (const division of list) {
-    try {
-      results.push(await withRetry(() => mirrorDivisionResponseTimes(sb, sheets, {
-        division, spreadsheetId: divisionSheetId(division), dryRun,
-      })));
-    } catch (error) {
-      results.push({ division, dryRun, error: String(error?.message || error) });
-    }
+    const spreadsheetId = divisionSheetId(division);
+    const [times, within] = await Promise.allSettled([
+      withRetry(() => mirrorDivisionResponseTimes(sb, sheets, { division, spreadsheetId, dryRun })),
+      withRetry(() => mirrorDivisionResponseWithin(sb, sheets, { division, spreadsheetId, dryRun, nowIso })),
+    ]);
+    results.push({
+      division,
+      dryRun,
+      response_times: times.status === 'fulfilled' ? times.value : { error: String(times.reason?.message || times.reason) },
+      response_within: within.status === 'fulfilled' ? within.value : { error: String(within.reason?.message || within.reason) },
+    });
   }
-  const ok = results.every((result) => !result.error && !result.failed);
+  const ok = results.every((result) => ['response_times', 'response_within'].every((key) => {
+    const item = result[key];
+    return item && !item.error && !item.failed;
+  }));
   return NextResponse.json({ ok, dryRun, results }, { status: ok ? 200 : 500 });
 }
 

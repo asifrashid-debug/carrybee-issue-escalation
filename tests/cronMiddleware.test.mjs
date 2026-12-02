@@ -32,9 +32,13 @@ test('scheduled Ops Issues sync persists a heartbeat and allows a full multi-sou
   assert.match(src, /status: report\.errors\.length \? 'error' : 'done'/);
 });
 
-test('vercel config uses current GET path schedules instead of legacy cron jobs', () => {
+test('vercel config registers the division response mirror through supported top-level crons', () => {
   const config = JSON.parse(readFileSync(new URL('vercel.json', root), 'utf8'));
-  assert.equal(config.crons, undefined, 'legacy crons must be removed to avoid duplicate runs');
+  assert.ok(Array.isArray(config.crons), 'Vercel cron definitions must use the top-level crons array');
+  assert.deepEqual(
+    config.crons.find((cron) => cron.path === '/api/cron/division-response-times'),
+    { path: '/api/cron/division-response-times', schedule: '*/15 * * * *' },
+  );
   assert.equal(config.schedules['daily-report'].path, '/api/cron/daily-report');
   assert.equal(config.schedules['daily-report'].requestMethod, 'GET');
   assert.equal(config.schedules['drain-sheet-queue'].path, '/api/cron/drain-sheet-queue');
