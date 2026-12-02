@@ -1,6 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pagesAfterFirst, readAllPages } from '../lib/pagination.mjs';
+import { mapInBatches, pagesAfterFirst, readAllPages } from '../lib/pagination.mjs';
+
+test('mapInBatches preserves order and never exceeds its concurrency limit', async () => {
+  let active = 0;
+  let maxActive = 0;
+  const result = await mapInBatches([0, 1, 2, 3, 4, 5, 6], 4, async (value) => {
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    active--;
+    return value * 2;
+  });
+  assert.deepEqual(result, [0, 2, 4, 6, 8, 10, 12]);
+  assert.equal(maxActive, 4);
+  await assert.rejects(mapInBatches([], 0, async () => {}), /batchSize must be a positive integer/);
+});
 
 test('pagesAfterFirst returns remaining pages and respects an export cap', () => {
   assert.deepEqual(pagesAfterFirst(0, 1000), []);

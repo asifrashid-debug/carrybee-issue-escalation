@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readAllPages } from '../lib/pagination.mjs';
 import {
-  hasLayerResponse, layerFingerprint, viewerKamNames, isNamedToViewer, trackerItems,
-  unseenTrackerItems, unseenTrackerCount, trackerSeenKey, parseSeenMap, withSeen,
+  capSeenMap, hasLayerResponse, layerFingerprint, viewerKamNames, isNamedToViewer, trackerItems,
+  trackerNamePattern, trackerBadgeFilter, unseenTrackerItems, unseenTrackerCount,
+  trackerSeenKey, parseSeenMap, withSeen,
 } from '../lib/trackerBadge.mjs';
 
 const mxRaiser = { email: 'mx.one@carrybee.com', role: 'mx', display_name: 'MX One', kam_aliases: [] };
@@ -97,4 +99,69 @@ test('seen key is per viewer; parseSeenMap ignores bad values', () => {
   assert.deepEqual(parseSeenMap('[1,2]'), {});
   assert.deepEqual(parseSeenMap('nope'), {});
   assert.deepEqual(parseSeenMap(null), {});
+});
+
+function dbCandidate(row, viewer) {
+  const onTrackerRoute = row.route_hub || row.route_ir || row.route_central_sort || row.route_tnl;
+  const named = String(row.email || '').toLowerCase() === viewer.email.toLowerCase()
+    || String(row.cm_owner_email || '').toLowerCase() === viewer.email.toLowerCase()
+    || viewerKamNames(viewer).some((name) => {
+      const pattern = trackerNamePattern(name).slice(1, -1)
+        .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
+        .replaceAll('*', '.*');
+      return new RegExp(`^${pattern}$`, 'i').test(String(row.kam_name || ''));
+    });
+  const hasNonWhitespaceLayer = ['layer1_response', 'layer2_response', 'layer3_response']
+    .some((key) => row[key] != null && !/^[\s]*$/.test(String(row[key])));
+  return row.channel === 'MX' && row.is_archived === false && onTrackerRoute && named && hasNonWhitespaceLayer;
+}
+
+test('count path matches legacy fetchAll + trackerItems for names, blank layers, aliases, and changed seen fingerprints', async () => {
+  const viewer = { email: 'viewer@carrybee.com', role: 'requester', display_name: '  Nadia   Noor ', kam_aliases: ['NN'] };
+  const fixture = [
+    esc({ issue_id: 'CB-BLANK', email: viewer.email, layer1_response: '   ', route_hub: true, is_archived: false }),
+    esc({ issue_id: 'CB-MULTI', kam_name: 'Nadia        Noor', layer2_response: '  Replied  ', route_hub: true, is_archived: false }),
+    esc({ issue_id: 'CB-ALIAS', kam_name: 'NN', layer3_response: 'Resolved', route_ir: true, is_archived: false }),
+    esc({ issue_id: 'CB-SEEN-CHANGED', email: viewer.email, layer1_response: 'old', layer2_response: 'new', route_hub: true, is_archived: false }),
+    esc({ issue_id: 'CB-SEEN-SAME', email: viewer.email, layer1_response: 'same', route_tnl: true, is_archived: false }),
+  ];
+  const oldSeenFingerprint = layerFingerprint(esc({ layer1_response: 'old' }));
+  const unchangedFingerprint = layerFingerprint(fixture[4]);
+  const seen = {
+    'CB-SEEN-CHANGED': oldSeenFingerprint,
+    'CB-SEEN-SAME': unchangedFingerprint,
+  };
+
+  // Legacy behavior fetched every DB page before applying trackerItems and per-browser seen state.
+  const legacyRows = await readAllPages(async (from, to) => ({ data: fixture.slice(from, to + 1), error: null }), { pageSize: 2 });
+  const legacyCount = unseenTrackerItems(trackerItems(legacyRows.rows, viewer), seen).length;
+
+  // The replacement count query uses the same DB candidate predicates; only seen IDs are fetched
+  // back for fingerprint reconciliation, so unchanged seen items are subtracted and changed ones re-alert.
+  const dbRows = fixture.filter((row) => dbCandidate(row, viewer));
+  const fetchedSeenRows = dbRows.filter((row) => Object.hasOwn(seen, row.issue_id));
+  const countPathCount = unseenTrackerCount(dbRows.length, trackerItems(fetchedSeenRows, viewer), seen);
+
+  assert.deepEqual(trackerItems(legacyRows.rows, viewer).map((item) => item.issue_id), [
+    'CB-ALIAS', 'CB-MULTI', 'CB-SEEN-CHANGED', 'CB-SEEN-SAME',
+  ]);
+  assert.equal(legacyCount, 3);
+  assert.equal(countPathCount, legacyCount);
+});
+
+test('seen map is capped at the newest 200 IDs and reopening an old item refreshes its recency', () => {
+  const many = Object.fromEntries(Array.from({ length: 205 }, (_, i) => [`CB-${i}`, String(i)]));
+  const capped = capSeenMap(many);
+  assert.equal(Object.keys(capped).length, 200);
+  assert.equal(Object.hasOwn(capped, 'CB-0'), false);
+  assert.equal(Object.hasOwn(capped, 'CB-204'), true);
+  const refreshed = withSeen(capped, 'CB-10', 'updated');
+  assert.equal(Object.keys(refreshed).length, 200);
+  assert.equal(Object.keys(refreshed).at(-1), 'CB-10');
+  assert.equal(refreshed['CB-10'], 'updated');
+  const nextIssue = withSeen(capped, 'CB-new', 'fresh');
+  assert.equal(Object.keys(nextIssue).length, 200);
+  assert.equal(Object.hasOwn(nextIssue, 'CB-5'), false);
+  assert.equal(Object.hasOwn(nextIssue, 'CB-new'), true);
+  assert.equal(Object.keys(parseSeenMap(JSON.stringify(many))).length, 200);
 });

@@ -5,7 +5,7 @@ import { loadScope, scopeFilter } from '../../../../lib/visibility';
 import { resolveRange, rangeBounds } from '../../../../lib/dateRange';
 import { routeListFilter } from '../../../../lib/irEscalation.mjs';
 import { buildIrAnalytics } from '../../../../lib/irAnalytics.mjs';
-import { pagesAfterFirst } from '../../../../lib/pagination.mjs';
+import { mapInBatches, pagesAfterFirst } from '../../../../lib/pagination.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,8 +27,9 @@ export async function GET(req) {
   const scope = await loadScope(sb, session);
   const zone = searchParams.get('zone');
 
-  const queryPage = (start, withCount = false) => {
-    let q = sb.from('escalations').select(COLUMNS, withCount ? { count: 'exact' } : undefined).order('issue_id', { ascending: true }).range(start, start + PAGE - 1);
+  const queryPage = (start, withCount = false, head = false) => {
+    let q = sb.from('escalations').select(COLUMNS, withCount ? { count: 'exact', head } : undefined).order('issue_id', { ascending: true });
+    if (!head) q = q.range(start, start + PAGE - 1);
     q = q.eq(listRoute.column, listRoute.value);
     if (rb?.start != null) q = q.gte('submitted_at', new Date(rb.start).toISOString());
     if (rb?.end != null) q = q.lt('submitted_at', new Date(rb.end).toISOString());
@@ -38,13 +39,27 @@ export async function GET(req) {
   };
   let rows;
   try {
-    const first = await queryPage(0, true);
+    const first = await queryPage(0);
     if (first.error) return NextResponse.json({ error: first.error.message }, { status: 500 });
-    const pages = pagesAfterFirst(first.count ?? first.data?.length ?? 0, PAGE);
-    const rest = await Promise.all(pages.map((page) => queryPage((page - 1) * PAGE)));
+    const firstRows = first.data || [];
+    let total = firstRows.length;
+    let fetchedPages = [];
+    if (firstRows.length === PAGE) {
+      // Count only once page 1 proves there may be more; overlap the head count with page 2.
+      const [counted, secondPage] = await Promise.all([
+        queryPage(0, true, true),
+        queryPage(PAGE),
+      ]);
+      if (counted.error) return NextResponse.json({ error: counted.error.message }, { status: 500 });
+      if (secondPage.error) return NextResponse.json({ error: secondPage.error.message }, { status: 500 });
+      total = counted.count ?? firstRows.length;
+      fetchedPages = [secondPage];
+    }
+    const pages = pagesAfterFirst(total, PAGE).filter((page) => page > 2);
+    const rest = await mapInBatches(pages, 4, (page) => queryPage((page - 1) * PAGE));
     const failed = rest.find((result) => result.error);
     if (failed) return NextResponse.json({ error: failed.error.message }, { status: 500 });
-    rows = [...(first.data || []), ...rest.flatMap((result) => result.data || [])];
+    rows = [...firstRows, ...fetchedPages.flatMap((result) => result.data || []), ...rest.flatMap((result) => result.data || [])];
   } catch (e) {
     return NextResponse.json({ error: String(e.message || e) }, { status: 500 });
   }

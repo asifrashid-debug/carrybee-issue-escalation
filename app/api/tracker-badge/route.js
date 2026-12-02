@@ -2,17 +2,12 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabase';
 import { requireUser } from '../../../lib/session';
 import { loadScope } from '../../../lib/visibility';
-import { trackerItems, unseenTrackerCount, viewerKamNames, KAM_BADGE_ROLES, trackerBadgeFilter } from '../../../lib/trackerBadge.mjs';
+import { capSeenMap, trackerItems, unseenTrackerCount, viewerKamNames, KAM_BADGE_ROLES, trackerBadgeFilter, trackerNamePattern } from '../../../lib/trackerBadge.mjs';
+import { TRACKER_ROUTE_OR } from '../../../lib/irEscalation.mjs';
 export const dynamic = 'force-dynamic';
 
 const COLS = 'issue_id,email,channel,kam_name,cm_owner_email,layer1_response,layer2_response,layer3_response';
 const SEEN_BATCH = 200;
-
-// An exact case-insensitive KAM-name match (names are normalized before this query is built).
-function namePattern(name) {
-  const exact = String(name).trim().replace(/[\\"%_*]/g, (ch) => `\\${ch}`);
-  return `"${exact}"`;
-}
 
 function sanitizeSeenMap(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
@@ -22,19 +17,18 @@ function sanitizeSeenMap(value) {
       out[id] = fingerprint;
     }
   }
-  return out;
+  return capSeenMap(out);
 }
 
 function badgeQuery(sb, select, ors, options) {
   return sb.from('escalations').select(select, options)
     .eq('channel', 'MX')
     .eq('is_archived', false)
-    .or(trackerBadgeFilter(ors));
+    .or(trackerBadgeFilter(ors, TRACKER_ROUTE_OR));
 }
 
-// Tracker badge for the signed-in viewer. PostgREST counts all currently matching rows;
-// only rows the viewer previously opened are fetched so changed response fingerprints can
-// become unseen again. This avoids paging through the full matching result set each poll.
+// Tracker badge for the signed-in viewer. PostgREST counts all matching rows; only up
+// to 200 recently seen rows are fetched so changed response fingerprints can re-alert.
 async function handleBadge(req) {
   const { user, response } = await requireUser();
   if (response) return response;
@@ -61,7 +55,7 @@ async function handleBadge(req) {
       ors.push(`cm_owner_email.eq."${safeEmail}"`);
     }
     if (KAM_BADGE_ROLES.includes(viewer.role)) {
-      for (const name of viewerKamNames(viewer)) ors.push(`kam_name.ilike.${namePattern(name)}`);
+      for (const name of viewerKamNames(viewer)) ors.push(`kam_name.ilike.${trackerNamePattern(name)}`);
     }
     if (!ors.length) return NextResponse.json({ count: 0, viewer: user.email });
 
@@ -85,7 +79,6 @@ async function handleBadge(req) {
   }
 }
 
-// Kept for backwards-compatible manual checks; without browser seen state this returns the current total.
 export async function GET(req) {
   return handleBadge(req);
 }

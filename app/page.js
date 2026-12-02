@@ -18,10 +18,10 @@ import { kpiStrip, pie, stackbar } from '../components/cw/chartlib';
 const BRAND = { bee: '#FFCC00', mint: '#00E5A0', flare: '#FF5470', azure: '#37A9FF', violet: '#A78BFA' };
 const ZONE_COLOR = { ISD: BRAND.bee, OSD: BRAND.azure, CTG: BRAND.violet };
 const PRI_COLOR = { P1: BRAND.flare, P2: BRAND.bee, P3: BRAND.mint, P4: '#A3A1A8' };
-const PRI_PILL = { P1: 'p-urg', P2: 'p-crit', P3: 'p-reg', P4: 'p-res' };
 
 import { formatDhaka, hoursSince } from '../lib/time';
 import { pagesAfterFirst } from '../lib/pagination.mjs';
+import { PRI_CLASS as PRI_PILL } from '../lib/trackerPillMaps.mjs';
 
 const PAGE = 20;
 const ZONES = ['ISD', 'OSD', 'CTG'];
