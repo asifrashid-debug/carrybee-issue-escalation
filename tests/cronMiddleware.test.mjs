@@ -21,3 +21,13 @@ test('scheduled drain invocations persist a heartbeat for operations', () => {
   assert.match(src, /status: 'done'/);
   assert.match(src, /status: 'error'/);
 });
+
+test('vercel config uses current GET path schedules instead of legacy cron jobs', () => {
+  const config = JSON.parse(readFileSync(new URL('vercel.json', root), 'utf8'));
+  assert.equal(config.crons, undefined, 'legacy crons must be removed to avoid duplicate runs');
+  assert.equal(config.schedules['daily-report'].path, '/api/cron/daily-report');
+  assert.equal(config.schedules['daily-report'].requestMethod, 'GET');
+  assert.equal(config.schedules['drain-sheet-queue'].path, '/api/cron/drain-sheet-queue');
+  assert.equal(config.schedules['drain-sheet-queue'].schedule, '* * * * *');
+  assert.equal(config.schedules['drain-sheet-queue'].requestMethod, 'GET');
+});
