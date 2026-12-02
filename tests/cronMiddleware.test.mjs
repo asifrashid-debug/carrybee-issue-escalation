@@ -32,6 +32,16 @@ test('scheduled Ops Issues sync persists a heartbeat and allows a full multi-sou
   assert.match(src, /status: report\.errors\.length \? 'error' : 'done'/);
 });
 
+test('scheduled division response mirrors persist a heartbeat and allow all divisions to finish', () => {
+  const src = readFileSync(new URL('app/api/cron/division-response-times/route.js', root), 'utf8');
+  assert.match(src, /maxDuration = 300/);
+  assert.match(src, /x-vercel-cron-schedule/);
+  assert.match(src, /cron:division-response-times:last/);
+  assert.match(src, /status: authorized \? 'started' : 'unauthorized'/);
+  assert.match(src, /status: ok \? 'done' : 'error'/);
+  assert.match(src, /results,/);
+});
+
 test('vercel config registers the division response mirror through supported top-level crons', () => {
   const config = JSON.parse(readFileSync(new URL('vercel.json', root), 'utf8'));
   assert.ok(Array.isArray(config.crons), 'Vercel cron definitions must use the top-level crons array');

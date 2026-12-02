@@ -11,12 +11,31 @@ import { mirrorDivisionResponseWithin } from '../../../../lib/divisionResponseWi
 // Vercel Cron authenticates with CRON_SECRET; manual runs may use DIVISION_SYNC_SECRET.
 // GET ?division=Sylhet&dry=1 previews one division without writing.
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300;
+
+const RUN_KEY = 'cron:division-response-times:last';
+
+async function recordRun(sb, value) {
+  if (!sb) return;
+  const { error } = await sb.from('app_config').upsert(
+    { key: RUN_KEY, value, description: 'Last Vercel Schedule division response time/Response Within mirror invocation' },
+    { onConflict: 'key' },
+  );
+  if (error) console.error('division response mirror heartbeat failed:', error.message);
+}
 
 export async function GET(req) {
   const authorization = req.headers.get('authorization');
   const secrets = [process.env.CRON_SECRET, process.env.DIVISION_SYNC_SECRET].filter(Boolean);
-  if (!secrets.some((secret) => authorization === `Bearer ${secret}`)) {
+  const authorized = secrets.some((secret) => authorization === `Bearer ${secret}`);
+  const schedule = req.headers.get('x-vercel-cron-schedule');
+  const startedAt = new Date().toISOString();
+  let sb = null;
+  if (schedule) {
+    try { sb = supabaseAdmin(); } catch (e) { console.error('division response mirror init failed:', e?.message || e); }
+    await recordRun(sb, { started_at: startedAt, schedule, status: authorized ? 'started' : 'unauthorized' });
+  }
+  if (!authorized) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
   const url = new URL(req.url);
@@ -26,7 +45,7 @@ export async function GET(req) {
   }
   const dryRun = url.searchParams.get('dry') === '1';
   const list = requested ? [requested] : DIVISIONS;
-  const sb = supabaseAdmin();
+  if (!sb) sb = supabaseAdmin();
   const sheets = sheetsClient();
   const nowIso = new Date().toISOString();
   const results = [];
@@ -47,6 +66,16 @@ export async function GET(req) {
     const item = result[key];
     return item && !item.error && !item.failed;
   }));
+  if (schedule) {
+    await recordRun(sb, {
+      started_at: startedAt,
+      finished_at: new Date().toISOString(),
+      schedule,
+      status: ok ? 'done' : 'error',
+      dryRun,
+      results,
+    });
+  }
   return NextResponse.json({ ok, dryRun, results }, { status: ok ? 200 : 500 });
 }
 
