@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { formatDhaka, hoursSince } from '../lib/time';
-import { PriPill, SlaPill, StatusPill, Zc } from './demo';
+import { PriPill, SlaPill, StatusPill, Zc } from './TrackerPills';
 import { canPick } from '../lib/roles';
 import { getMe } from './cw/meClient';
 import { markTrackerSeen } from './useTrackerBadge';

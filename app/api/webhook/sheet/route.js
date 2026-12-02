@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '../../../../lib/supabase';
+import { BACKGROUND_API_TIMEOUT_MS, supabaseAdmin } from '../../../../lib/supabase';
 import { notifyHubResponse } from '../../../../lib/notify';
 import { pushFields } from '../../../../lib/sheets';
 import { SORT_TNL_ROUTES } from '../../../../lib/sortTnlRoutes.mjs';
@@ -13,7 +13,7 @@ const LAYER_FIELDS = ['layer1_response','layer2_response','layer3_response'];
 // final_response is a hub-sheet field (Final Response column). Its rules are in lib/finalResponse.js.
 // Apps Script on-edit trigger posts { issue_id, field, new_value, editor_email, edit_time, secret }
 export async function POST(req) {
-  const sb = supabaseAdmin();
+  const sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS });
   const body = await req.json();
   if (process.env.WEBHOOK_SECRET && body.secret !== process.env.WEBHOOK_SECRET) return NextResponse.json({ error: 'Bad secret' }, { status: 401 });
   const { issue_id, field, new_value, editor_email } = body;
@@ -36,7 +36,7 @@ export async function POST(req) {
     await sb.from('audit_log').insert({ issue_id, field_name: field, old_value: cur[field]?String(cur[field]):null, new_value: `REJECTED: ${String(new_value??'')}`, actor_email: editor_email||'sheet', source: 'sheet' });
     await sb.from('sync_log').insert({ direction:'sheet_to_db', issue_id, status:'failed', error_message: finalBlock.error.slice(0, 300) });
     // Put the sheet cell back to the stored value so the sheet matches the database. A failure is logged only.
-    try { await pushFields(cur, [field], route); } catch (err) {
+    try { await pushFields(cur, [field], route, { timeoutMs: BACKGROUND_API_TIMEOUT_MS }); } catch (err) {
       await sb.from('sync_log').insert({ direction:'db_to_sheet', issue_id, status:'failed', error_message: `Revert of ${field} failed: ${String(err.message || err).slice(0, 250)}` });
     }
     return NextResponse.json({ ok: false, error: finalBlock.error });
@@ -67,7 +67,7 @@ export async function POST(req) {
     try {
       // Layer edits also mirror the timestamp returned by the DB into AK/AL/AM.
       const refreshFields = data.zone === 'OSD' && LAYER_FIELDS.includes(field) ? [`${field}_time`] : [];
-      const r = await pushFields(data, refreshFields, route);
+      const r = await pushFields(data, refreshFields, route, { timeoutMs: BACKGROUND_API_TIMEOUT_MS });
       await sb.from('sync_log').insert({ direction:'db_to_sheet', issue_id, status:'success', payload: { derived: true, trigger: field, action: r.action, row: r.row } });
     } catch (err) {
       await sb.from('sync_log').insert({ direction:'db_to_sheet', issue_id, status:'failed', error_message: `AF-AH refresh after ${field} failed: ${String(err.message || err).slice(0, 300)}` });

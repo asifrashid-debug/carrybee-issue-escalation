@@ -8,7 +8,12 @@ const POLL_MS = 60000;
 
 function readSeen(viewer) {
   try {
-    return parseSeenMap(localStorage.getItem(trackerSeenKey(viewer)));
+    const key = trackerSeenKey(viewer);
+    const raw = localStorage.getItem(key);
+    const seen = parseSeenMap(raw);
+    const pruned = JSON.stringify(seen);
+    if (raw !== pruned) localStorage.setItem(key, pruned);
+    return seen;
   } catch (e) {
     return {};
   }
@@ -19,7 +24,7 @@ export function markTrackerSeen(viewerEmail, esc) {
   if (!viewerEmail || !esc?.issue_id || !hasLayerResponse(esc)) return;
   try {
     const key = trackerSeenKey(viewerEmail);
-    const next = withSeen(parseSeenMap(localStorage.getItem(key)), esc.issue_id, layerFingerprint(esc));
+    const next = withSeen(readSeen(viewerEmail), esc.issue_id, layerFingerprint(esc));
     localStorage.setItem(key, JSON.stringify(next));
   } catch (e) {
     return; // storage unavailable: the issue stays counted

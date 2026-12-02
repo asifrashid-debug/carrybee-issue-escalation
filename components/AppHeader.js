@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { navFor } from '../lib/access';
 import { buildSideNav } from '../lib/navGroups.mjs';
@@ -27,11 +27,12 @@ export default function AppHeader() {
   // Drawer: collapsed to an icon rail on desktop (saved in localStorage 'cb-drawer'); overlay open on phones.
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const links = useMemo(() => me ? navFor(me.role) : [], [me?.role]);
   // New Ops Issues for this viewer (Raised and not yet seen). Only for users who can open the Ops-KAM tab.
-  const opsEnabled = !!me && navFor(me.role).some((l) => l.tab === 'kam_issues');
+  const opsEnabled = !!me && links.some((l) => l.tab === 'kam_issues');
   const opsCount = useOpsBadge(opsEnabled);
   // Tracker badge: MX issues named to this viewer with a Layer 1/2/3 response. Its own rule and seen list.
-  const trackerEnabled = !!me && navFor(me.role).some((l) => l.tab === 'tracker');
+  const trackerEnabled = !!me && links.some((l) => l.tab === 'tracker');
   const trackerCount = useTrackerBadge(trackerEnabled, me?.email);
 
   useEffect(() => {
@@ -86,16 +87,15 @@ export default function AppHeader() {
     window.location.href = '/login';
   }
 
-  if (path === '/login') return null;
-
-  const links = me ? navFor(me.role) : [];
   const name = me ? (me.display_name || me.email) : '';
-  const groups = buildSideNav(links);
-  const activeTab = (() => {
+  const groups = useMemo(() => buildSideNav(links), [links]);
+  const activeTab = useMemo(() => {
     if (path === '/') return 'tracker';
     const hit = links.find((l) => l.href !== '/' && (path === l.href || path.startsWith(l.href + '/')));
     return hit ? hit.tab : null;
-  })();
+  }, [path, links]);
+
+  if (path === '/login') return null;
 
   return (
     <>

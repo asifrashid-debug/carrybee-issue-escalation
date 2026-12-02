@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { syncDivision } from '../../../../lib/divisionSync';
 import { pullDivision } from '../../../../lib/divisionPull';
 import { DIVISIONS } from '../../../../lib/divisionRows.mjs';
+import { BACKGROUND_API_TIMEOUT_MS } from '../../../../lib/fetchTimeout.mjs';
 
 // Division sheets <-> DB, every 5 minutes (cron line in docs/division-sync.md; not added to vercel.json here).
 // Each division: pull (sheet responses -> DB), then push (new DB issues -> sheet).
@@ -30,10 +31,10 @@ async function handle(req) {
   for (const division of list) {
     const r = { division };
     if (mode !== 'push') {
-      try { r.pull = await pullDivision(division, { dryRun }); } catch (e) { r.pull = { error: e.message }; }
+      try { r.pull = await pullDivision(division, { dryRun, timeoutMs: BACKGROUND_API_TIMEOUT_MS }); } catch (e) { r.pull = { error: e.message }; }
     }
     if (mode !== 'pull') {
-      try { r.push = await syncDivision(division, { dryRun }); } catch (e) { r.push = { error: e.message }; }
+      try { r.push = await syncDivision(division, { dryRun, timeoutMs: BACKGROUND_API_TIMEOUT_MS }); } catch (e) { r.push = { error: e.message }; }
     }
     results.push(r);
   }

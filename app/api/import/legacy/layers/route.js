@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '../../../../../lib/supabase';
+import { BACKGROUND_API_TIMEOUT_MS, supabaseAdmin } from '../../../../../lib/supabase';
 import { LEGACY_ID_RE, planLayerFill } from '../../../../../lib/legacyImport';
 import { fillLayerCells } from '../../../../../lib/sheets';
 
@@ -20,7 +20,7 @@ export async function POST(req) {
   const rows = Array.isArray(body.rows) ? body.rows : [];
   if (rows.length > MAX_ROWS) return NextResponse.json({ error: `Max ${MAX_ROWS} rows per request` }, { status: 400 });
   const dryRun = body.dryRun === true;
-  const sb = supabaseAdmin();
+  const sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS });
 
   const ids = rows.map((r) => String(r.id || '').trim()).filter((id) => LEGACY_ID_RE.test(id));
   const { data: dbRows, error } = ids.length
@@ -66,7 +66,7 @@ export async function POST(req) {
   const sheetReport = { written: 0, skipped: 0, mismatch: [] };
   for (const [zone, items] of byZone) {
     try {
-      const res = await fillLayerCells(zone, items);
+      const res = await fillLayerCells(zone, items, { timeoutMs: BACKGROUND_API_TIMEOUT_MS });
       sheetReport.written += res.written.length;
       sheetReport.skipped += res.skipped.length;
       sheetReport.mismatch.push(...res.mismatch);

@@ -1,132 +1,93 @@
-# CarryBee Issue Escalation Tracker — Performance Report: What Was Done
+# CarryBee performance work — status and validation notes
 
-**Date:** 2 December 2026
+**Updated:** 2 December 2026
 **Branch:** `arena/2c92348c-carrybee-issue-escalation`
-**Pull requests:** [#59](https://github.com/asifrashid-debug/carrybee-issue-escalation/pull/59) (merged) and [#60](https://github.com/asifrashid-debug/carrybee-issue-escalation/pull/60) (open)
-**Companion document:** [performance-audit-plan.md](./performance-audit-plan.md) — the detailed 31-item applicability matrix and phased implementation plan.
+**Pull request:** [#62](https://github.com/asifrashid-debug/carrybee-issue-escalation/pull/62)
 
----
+Measurements below come from local development/profiling environments, not production Vercel or production database timings. Treat performance results as local evidence only.
 
-## 1. In one paragraph
+## Current implementation and scope
 
-I audited the whole application for speed, built a local test environment that mirrors production closely enough to measure real numbers, and recorded a baseline for every main page and API. The app is healthy — all 926 tests pass and the production build is clean — but there are clear, fixable bottlenecks: a large JavaScript library is loaded on every page even where it is barely used, the issue list downloads far more data than the screen needs, one badge counter reads the whole matching table before counting, analytics pages fetch data in slow sequential steps, and the database is missing indexes for the queries the app runs most. This report explains exactly what I checked, what the numbers say, and what I propose to fix first. **No code has been changed yet** — this is the evidence base, and the fixes come next, one at a time, after you approve the plan.
+- Tracker badge keeps the DB-side candidate count plus exact fallback for up to 500 candidates, wildcard KAM-name matching, the shared tracker route predicate, and a newest-200 seen map. Same-fixture tests cover whitespace-only response text, multi-word KAM names, aliases, and changed fingerprints. Real-data validation is still pending.
+- The escalation list projection is defined in `lib/escalationCardColumns.mjs` and tested against card/CSV/IR consumers; drawers load detail-only fields from the per-issue endpoint.
+- Route and IR analytics request exact counts only after a full first page and bound later reads to four concurrent requests.
+- Login has a route-specific neutral loading state.
+- Shared tracker/demo pill maps preserve the original priority-pill mapping: P1 → Urgent (`p-urg`), P2 → Critical (`p-crit`), P3 → Regular (`p-reg`), P4 → existing `p-res` class. No priority-pill semantics were intentionally changed.
+- Logo CSS preserves intrinsic ratios. The bundle budget checker is run in CI after the production build; it is **not** part of `npm run build`.
+- `/api/web-vitals` reports approved first-party metrics. Migration `038_analytics_route_indexes.sql` is present but unapplied; do not apply it without authorization.
+- User-facing outbound calls default to 15 seconds (`OUTBOUND_API_TIMEOUT_MS`); background cron, import, sheet-sync, and Drive/Gmail attachment work defaults to 60 seconds (`BACKGROUND_API_TIMEOUT_MS`). Both are environment-configurable. Middleware role lookup failures return 503.
+- Service worker policy is cache-first for `/_next/static/` without background refetch; non-fingerprinted cached resources revalidate, and old `cb-static-*` caches are removed at activation.
+- `VirtualizedList` and `@tanstack/react-virtual` are removed. `CopyButton`, `EscalateButton`, `RetrySheetButton`, and `HiveStatus` are statically imported. Memoization is retained. Queue charts have been restored inline after the measured split showed no CLS benefit; the comparison is documented in [performance-profile.md](./performance-profile.md).
 
-## 2. What I reviewed
+## Queue chart CLS comparison and TBT investigation
 
-- **Stack:** Next.js 16.4.6 (App Router), React 19.3.1, Supabase/PostgREST, hosted on Vercel (Singapore region) with a Cloudflare/OpenNext configuration. Integrations: Google Sheets, Gmail, Drive, nodemailer, Web Push.
-- **Every major area:** tracker list and filters, analytics, IR, Central Sort, TNL, Ops-KAM, masters, exports, notifications, badges, bulk feedback, SLA logic, cron jobs (division sync, daily report, queue drain), and the Google Sheets sync queue.
-- **Infrastructure:** confirmed there is no Redis or dedicated worker. A Supabase-backed sheet queue with leases, retries and a cron drain already exists, so adding another queue would be wasteful.
-- **Health check:** installed dependencies fresh, ran the full test suite (**926/926 passed**), and ran a production build (TypeScript + static generation clean; only the pre-existing `middleware` → `proxy` warning).
+Three Lighthouse runs per version measured CLS at **0.198 in every run**, both with inline charts and with the split `QueueCharts` component. There is no measured CLS improvement. LCP and TBT varied in both directions; no reliable win was demonstrated.
 
-## 3. How I measured (so the numbers are trustworthy)
+The bundle analyzer is enabled with `ANALYZE=true`; reports are under `.next/analyze/`. A Chrome Performance trace and sampling profile were captured for `/`. Largest client chunks and top sampled scripts/functions are recorded in [performance-profile.md](./performance-profile.md). The sampled work does not account for the approximately 6.1–7.3 second Lighthouse TBT, and the trace did not establish a reliable root cause. **TBT diagnosis and a validated fix remain outstanding.**
 
-- **Local mirror of production:** a Supabase-compatible mock server seeded with deterministic data — **12,000 escalations** and **3,000 Ops Issues** — plus the real production Next.js server. This lets me measure the actual app code end-to-end without touching your live database.
-- **Browser speed:** Lighthouse with mobile emulation (the same tool Google uses for Core Web Vitals), run against the production build, logged in, on six routes.
-- **API speed:** timed requests against the production server for the main endpoints, same data every time.
-- **Honest caveat:** local API timings show *relative* cost (which endpoint is slow and why), not your live Vercel + Supabase latency. Real production numbers need the deployed app or a database query plan — I have not touched production.
+## Real-DB badge-filter validation (run in the intended Supabase SQL Editor)
 
-## 4. Baseline results
+Select the populated project whose `public.escalations` table is the one used by the deployed tracker. Do not apply migration 038 as part of this check. Replace the email, display name, and aliases in the `viewer` CTE with the account being validated; the query compares the DB filter's wildcard candidate superset against the exact normalized-name rule and returns the sample row IDs for inspection.
 
-### 4.1 Page speed (Lighthouse, mobile, production build)
+```sql
+WITH viewer AS (
+  SELECT
+    lower(btrim('REPLACE_WITH_VIEWER_EMAIL')) AS email,
+    'REPLACE_WITH_DISPLAY_NAME'::text AS display_name,
+    ARRAY['REPLACE_WITH_ALIAS']::text[] AS aliases,
+    'requester'::text AS role
+),
+names AS (
+  SELECT lower(regexp_replace(btrim(name), '\s+', ' ', 'g')) AS exact_name,
+         '%' || regexp_replace(btrim(name), '\s+', '%', 'g') || '%' AS wildcard_pattern
+  FROM viewer v
+  CROSS JOIN LATERAL unnest(ARRAY[v.display_name] || v.aliases) AS x(name)
+  WHERE btrim(name) <> '' AND lower(btrim(name)) <> 'cm'
+),
+rows AS (
+  SELECT e.*,
+    EXISTS (
+      SELECT 1 FROM names n
+      WHERE lower(regexp_replace(btrim(coalesce(e.kam_name, '')), '\s+', ' ', 'g')) = n.exact_name
+    ) AS exact_kam_match,
+    EXISTS (
+      SELECT 1 FROM names n
+      WHERE e.kam_name ILIKE n.wildcard_pattern
+    ) AS wildcard_kam_match
+  FROM public.escalations e CROSS JOIN viewer v
+  WHERE e.channel = 'MX'
+    AND e.is_archived = false
+    AND (e.route_hub = true OR e.route_ir = true OR e.route_central_sort = true OR e.route_tnl = true)
+    AND (
+      lower(btrim(coalesce(e.email, ''))) = v.email
+      OR lower(btrim(coalesce(e.cm_owner_email, ''))) = v.email
+      OR (v.role IN ('requester', 'team_lead', 'mx') AND EXISTS (
+        SELECT 1 FROM names n WHERE e.kam_name ILIKE n.wildcard_pattern
+      ))
+    )
+    AND (
+      nullif(btrim(coalesce(e.layer1_response, '')), '') IS NOT NULL
+      OR nullif(btrim(coalesce(e.layer2_response, '')), '') IS NOT NULL
+      OR nullif(btrim(coalesce(e.layer3_response, '')), '') IS NOT NULL
+    )
+),
+scored AS (
+  SELECT r.* FROM rows r
+)
+SELECT
+  count(*) AS wildcard_candidate_count,
+  count(*) FILTER (WHERE lower(btrim(coalesce(email, ''))) = (SELECT email FROM viewer)
+                    OR lower(btrim(coalesce(cm_owner_email, ''))) = (SELECT email FROM viewer)
+                    OR ((SELECT role FROM viewer) IN ('requester', 'team_lead', 'mx') AND exact_kam_match)) AS exact_rule_count,
+  count(*) FILTER (WHERE wildcard_kam_match AND NOT exact_kam_match) AS wildcard_only_kam_candidates,
+  array_agg(issue_id ORDER BY issue_id) FILTER (WHERE wildcard_kam_match AND NOT exact_kam_match) AS wildcard_only_issue_ids
+FROM scored;
+```
 
-| Route | Score /100 | First paint | Largest paint | Interaction delay (TBT) | Layout shift (CLS) | Data downloaded |
-|---|---:|---:|---:|---:|---:|---:|
-| `/` (tracker) | 59 | 1.0 s | 3.3 s | 5,540 ms | 0.013 | 418 KiB |
-| `/analytics` | 84 | 1.0 s | 1.0 s | 300 ms | 0.192 | 388 KiB |
-| `/dashboard` | 54 | 1.0 s | 1.0 s | 2,210 ms | 0.355 | 341 KiB |
-| `/ir` | 66 | 1.0 s | 3.3 s | 1,140 ms | 0.096 | 406 KiB |
-| `/kam/issues` | 63 | 1.0 s | 3.3 s | 2,310 ms | 0 | 361 KiB |
-| `/login` | 73–74 | 0.9 s | 0.9 s | 1,640–1,690 ms | 0.038 | 249 KiB |
+`wildcard_candidate_count` should be greater than or equal to `exact_rule_count`; inspect any wildcard-only rows to confirm expected behavior for that viewer's name/aliases. This SQL does not model browser `seen` fingerprints; it validates candidate filtering and exact KAM matching against live rows. If the table/columns are absent, stop and use the correct populated project/schema rather than applying the migration or substituting an empty test database.
 
-Reading guide: a higher score is better. "Interaction delay" is how long the page freezes the browser while loading scripts — the tracker (5.5 s) and dashboard/KAM pages (~2.2–2.3 s) are the worst. Layout shift above 0.1 is noticeable to users (dashboard 0.355, analytics 0.192).
+## Build and tests
 
-### 4.2 JavaScript weight
+Verification after restoring inline charts: `npm test` passed **939/939**, `npm run build` passed, `npm run check:bundle` passed at **1,295.6 KiB raw / 395.9 KiB gzip across 32 chunks** (largest chunk 229.0 KiB), and `git diff --check` passed. The bundle budget check is CI-only, not part of the build.
 
-- Tracker first load: **787,951 bytes** of JavaScript uncompressed (~300 KiB downloaded).
-- Analytics: 792,439 bytes. Dashboard: 768,512 bytes.
-- One **242,825-byte Supabase browser library** is loaded on **every page, including login** — because the header imports it just to render the sign-out button. Lighthouse flags ~60 KiB of it as unused on the login page alone.
-
-### 4.3 API timings (local production server + mock data)
-
-| Endpoint | Time | Response size |
-|---|---:|---:|
-| `/api/analytics` | 510–638 ms | 33 KiB |
-| `/api/escalations` (20 rows) | 73 ms | 41.7 KiB |
-| `/api/escalations` (zone filter) | 36 ms | 41.7 KiB |
-| `/api/escalations` (100 rows, unpicked view) | 65 ms | 205.3 KiB |
-| `/api/ops-issues` (100 rows) | 35 ms | 58.8 KiB |
-| `/api/route-analytics` | 49 ms | 1.9 KiB |
-| `/api/ir/analytics` | 72 ms | 1.6 KiB |
-| `/api/kam/analytics` | 79 ms | 0.8 KiB |
-| `/api/tracker-badge` | **113 ms** | 0 KiB |
-| `/api/notifications` | 15 ms | 0 KiB |
-| `/api/masters` | 27 ms | 26.7 KiB |
-
-## 5. The eight main findings
-
-1. **Supabase library on every page.** `AppHeader` imports the full Supabase browser client only for sign-out. Removing it from the header (sign-out via a small server route or on-click lazy load) eliminates ~243 KB raw / ~63 KiB downloaded from every route. This is the single biggest quick win.
-2. **The issue list over-downloads.** `/api/escalations` asks the database for *every* column (`select('*')`), including long text like issue details and remarks — about **2 KiB per row** — while the card only shows a handful of fields. Asking for just those fields should cut the payload sharply.
-3. **Badge counter reads the whole table.** `/api/tracker-badge` (113 ms, the slowest non-analytics API) fetches every matching row and counts in memory instead of letting the database count.
-4. **Analytics fetch sequentially.** Route and IR analytics page through results 1,000 rows at a time, one request after another. The first page can be fetched, then the rest in parallel — same data, fewer round trips. `/api/analytics` also computes over the full range in memory; pushing aggregation into SQL is a bigger refactor, proposed separately.
-5. **Missing database indexes.** Beyond the base schema there are only six explicit indexes. The queries the app runs most (route flags + visibility + date range + sort; badge filters; SLA due-date filters) have no matching composite/partial indexes. Adding them needs a migration and a production `EXPLAIN` check — I cannot apply anything to your live database from here, and I have not tried.
-6. **Fonts and logos.** Fonts load from Google through a render-blocking stylesheet (extra third-party request on every page). The logo files are 1415×361 pixels but displayed at 20–24 px tall, and both light/dark variants download. Self-hosted fonts and correctly sized images remove both costs.
-7. **Avoidable browser work.** Tracker search fires a request on every keystroke; the two badge counters keep polling every 60 seconds even in hidden tabs. Debouncing search and pausing hidden-tab polling cuts wasted requests.
-8. **No visibility into real-user speed.** There is no Web Vitals reporting, API timing log, or bundle-size budget, so regressions would go unnoticed. Adding lightweight first-party reporting is proposed.
-
-## 6. What is already good (and will be preserved)
-
-- Lazy loading of Google APIs and JSZip; the issue drawer already loads on demand.
-- `/api/me` request deduplication; 30-second analytics micro-cache.
-- Debounced merchant/Ops searches; visibility-aware tracker polling.
-- Bounded notification/health queries; batched Web Push delivery.
-- Leased, retrying, idempotent sheet queue — no new queue needed.
-- Parallel list/count/category lookups in the escalations API.
-- Error boundaries and loading fallbacks already exist.
-
-## 7. What has NOT been done
-
-- No optimization has been implemented yet — nothing is marked `done`.
-- No production database has been queried or changed; no migration applied.
-- No production latency or real-user Web Vitals measured.
-- No new environment variables, services, Redis, queues, CDNs or paid tools added.
-- No before/after comparison exists yet — that comes after implementation, using this baseline.
-
-## 8. Proposed order of work (quick wins first)
-
-**Phase A — low risk, high confidence**
-1. Remove the Supabase browser library from the header (server sign-out route).
-2. Correctly sized logos with explicit dimensions.
-3. Self-hosted fonts (Inter + JetBrains Mono), removing the Google stylesheet.
-4. Debounce tracker search; pause badge polling in hidden tabs.
-5. Delete dead `.orig`/`.rej` patch artifacts.
-
-**Phase B — measured medium wins**
-6. Ask the database for only the columns the list needs.
-7. Narrow the badge query (database-side counting/filtering).
-8. Parallel page reads for route/IR analytics and exports.
-9. Route-level loading skeletons; decouple the drawer from chart code.
-
-**Phase C — needs your input or production access**
-10. Database index migration (needs `EXPLAIN` on a production copy, then you run the migration).
-11. SQL-side analytics aggregation (design review first).
-12. Bulk-feedback write batching (must preserve audit/idempotency — design review first).
-13. Web Vitals/API timing reporting and bundle budgets.
-
-Each item will be its own small commit, with tests, a production build, and a re-run of these same measurements before and after.
-
-## 9. What I need from you
-
-1. **Approve the plan** in `performance-audit-plan.md` (or tell me what to change).
-2. **Confirm the 31-item numbering.** Your original numbered checklist was not in the repository, so the plan reconstructs 31 items from the five categories you described. If you paste the original list, I will remap the numbers.
-3. Later, for the database work: access to run `EXPLAIN` on a production copy, and you (or your Supabase access) to apply the migration.
-
-## 10. Deliverables so far
-
-| Item | Where |
-|---|---|
-| Audit plan + 31-item matrix | `docs/performance-audit-plan.md` — PR #59 (merged) |
-| Work-completed record | `docs/performance-work-completed.md` — PR #60 (open) |
-| This report | `docs/performance-report-what-was-done.md` |
-| Local measurement harness | Not in git (local only, by design) |
-
-**Bottom line:** the app is in good health, and the biggest wins are small, safe changes — one library off every page, smaller list payloads, a smarter badge query, parallel analytics reads, and a handful of database indexes. Say the word and I start with Phase A.
+PR #62 remains open. Migration 038 has not been applied. No merge or database action is authorized by this report.
