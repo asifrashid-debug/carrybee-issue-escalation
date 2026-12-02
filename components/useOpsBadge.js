@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { useVisibleInterval } from './cw/useVisibleInterval';
 import { unseenCount, seenStorageKey, parseSeen, nextSeenIds } from '../lib/opsBadge.mjs';
 
 const EVENT = 'cb-ops-seen';
@@ -49,18 +50,16 @@ export function useOpsBadge(enabled) {
     }
   }, [enabled]);
 
+  useVisibleInterval(load, POLL_MS, enabled);
+
   useEffect(() => {
     if (!enabled) {
       setCount(0);
       return undefined;
     }
     load();
-    const t = setInterval(load, POLL_MS);
     window.addEventListener(EVENT, load);
-    return () => {
-      clearInterval(t);
-      window.removeEventListener(EVENT, load);
-    };
+    return () => window.removeEventListener(EVENT, load);
   }, [enabled, load]);
 
   return count;

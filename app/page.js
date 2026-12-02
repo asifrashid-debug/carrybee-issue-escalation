@@ -1,7 +1,7 @@
 'use client';
 import DateRangeFilter from '../components/cw/DateRangeFilter';
 import { useDateRange } from '../components/cw/useDateRange';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useVisibleInterval } from '../components/cw/useVisibleInterval';
 import { getMe } from '../components/cw/meClient';
@@ -152,6 +152,8 @@ export default function Tracker() {
   const [view, setView] = useState('all');
   const [zone, setZone] = useState('');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const listRequestRef = useRef(null);
   const [prio, setPrio] = useState('');
   const [channel, setChannel] = useState('');
   const [istat, setIstat] = useState('');
@@ -182,14 +184,25 @@ export default function Tracker() {
   const isLead = ['team_lead', 'cm_lead', 'admin'].includes(user.role); // bulk KAM feedback: team leads, CM leads, admin
   const filterCount = [prio, channel, istat, ostat].filter(Boolean).length;
 
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+      setPage(1);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [search]);
+
   const load = useCallback(async () => {
     if (!ready) return;
+    const controller = new AbortController();
+    listRequestRef.current?.abort();
+    listRequestRef.current = controller;
     setLoading(true);
-    const f = { zone, view, search, prio, channel, istat, ostat, page, from: range.from, to: range.to };
+    const f = { zone, view, search: debouncedSearch, prio, channel, istat, ostat, page, from: range.from, to: range.to };
     try {
       if (view === 'board') {
         const res = await Promise.all(COLUMNS.map((c) =>
-          fetch(`/api/escalations?${buildQuery({ zone, from: range.from, to: range.to }, { ...c.params, pageSize: 6 })}`, { cache: 'no-store' }).then((r) => r.json())));
+          fetch(`/api/escalations?${buildQuery({ zone, from: range.from, to: range.to }, { ...c.params, pageSize: 6 })}`, { cache: 'no-store', signal: controller.signal }).then((r) => r.json())));
         const failed = res.find((r) => r.error);
         if (failed) throw new Error(failed.error);
         const b = {};
@@ -197,7 +210,7 @@ export default function Tracker() {
         setBoard(b);
         setResolvedWeek(b.done?.count ?? null);
       } else {
-        const j = await fetch(`/api/escalations?${buildQuery(f)}`, { cache: 'no-store' }).then((r) => r.json());
+        const j = await fetch(`/api/escalations?${buildQuery(f)}`, { cache: 'no-store', signal: controller.signal }).then((r) => r.json());
         if (j.error) throw new Error(j.error);
         setList({ rows: j.data || [], count: j.count || 0 });
         // Resolved-this-week count for the KPI card comes back with the list (same scope), one request not two
@@ -206,11 +219,14 @@ export default function Tracker() {
       setError(null);
       setUpdated(new Date());
     } catch (e) {
-      setError(String(e.message || e));
+      if (!controller.signal.aborted) setError(String(e.message || e));
     } finally {
-      setLoading(false);
+      if (listRequestRef.current === controller) {
+        listRequestRef.current = null;
+        setLoading(false);
+      }
     }
-  }, [zone, view, search, prio, channel, istat, ostat, page, ready, range.from, range.to]);
+  }, [zone, view, debouncedSearch, prio, channel, istat, ostat, page, ready, range.from, range.to]);
 
   useEffect(() => {
     getMe().then(setMe).catch(() => {});
@@ -218,7 +234,10 @@ export default function Tracker() {
     if (o) setOpenId(o);
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    return () => listRequestRef.current?.abort();
+  }, [load]);
   // Counts for the My and Feedback failures chips: count-only requests (pageSize 1), same 30s refresh.
   const loadCounts = useCallback(async () => {
     if (!ready) return;
@@ -236,7 +255,7 @@ export default function Tracker() {
   // One timer for the list (or board) and the chip counts, every 60s while the tab is visible (it was two 30s timers).
   // The tab coming back into view after a long gap still refreshes straight away.
   useVisibleInterval(() => { load(); loadCounts(); }, 60000);
-  useEffect(() => { setPage(1); }, [search, prio, channel, istat, ostat, zone, view]);
+  useEffect(() => { setPage(1); }, [debouncedSearch, prio, channel, istat, ostat, zone, view]);
   useEffect(() => { setSelected(new Set()); setReview(null); }, [zone, view, page, search, prio, channel, istat, ostat]);
 
   // Views bar: zone chips set the zone; the other views set the view. Zone and view stay in step.
@@ -390,7 +409,7 @@ export default function Tracker() {
           <DateRangeFilter />
           <label className="search">
             <span aria-hidden="true">⌕</span>
-            <input type="search" placeholder="Search issue ID, consignment or merchant" aria-label="Search issues" value={search} onChange={(e) => setSearch(e.target.value)} style={{ border: 0, background: 'transparent', outline: 'none', flex: 1, minWidth: 0, font: 'inherit', color: 'inherit' }} />
+            <input type="search" placeholder="Search issue ID, consignment or merchant" aria-label="Search issues" value={search} onChange={(e) => { listRequestRef.current?.abort(); setSearch(e.target.value); }} style={{ border: 0, background: 'transparent', outline: 'none', flex: 1, minWidth: 0, font: 'inherit', color: 'inherit' }} />
           </label>
           <button type="button" className="btn" aria-expanded={panel === 'filters'} onClick={() => setPanel(panel === 'filters' ? null : 'filters')}>
             Filters{filterCount ? ` (${filterCount})` : ''}

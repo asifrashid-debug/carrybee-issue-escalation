@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { useVisibleInterval } from './cw/useVisibleInterval';
 import { unseenTrackerItems, parseSeenMap, trackerSeenKey, withSeen, layerFingerprint, hasLayerResponse } from '../lib/trackerBadge.mjs';
 
 const EVENT = 'cb-tracker-seen';
@@ -43,18 +44,16 @@ export function useTrackerBadge(enabled) {
     }
   }, [enabled]);
 
+  useVisibleInterval(load, POLL_MS, enabled);
+
   useEffect(() => {
     if (!enabled) {
       setCount(0);
       return undefined;
     }
     load();
-    const t = setInterval(load, POLL_MS);
     window.addEventListener(EVENT, load);
-    return () => {
-      clearInterval(t);
-      window.removeEventListener(EVENT, load);
-    };
+    return () => window.removeEventListener(EVENT, load);
   }, [enabled, load]);
 
   return count;
