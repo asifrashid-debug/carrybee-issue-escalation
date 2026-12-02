@@ -1,0 +1,41 @@
+# Sheet queue cron (DB → OSD master and other sheets)
+
+The OSD spreadsheet is the master projection of Supabase for OSD issues and responses. New issues are queued in `sync_log` by the escalation API; division response webhooks update the DB and push the changed fields to OSD directly.
+
+The browser may call `POST /api/sync/drain` after a submit, but that is not a reliable worker: the browser can close, the request can fail, or a backlog can remain after the original submitter leaves. Vercel Cron therefore calls:
+
+- `GET /api/cron/drain-sheet-queue`
+- every minute (`* * * * *` in `vercel.json`)
+- authenticated with `Authorization: Bearer $CRON_SECRET`
+
+The cron drain:
+
+1. Finds sheets with `queued` jobs or stale `processing` jobs.
+2. Prioritizes OSD, then ISD and CTG.
+3. Drains at most two batches of ten jobs per sheet per run.
+4. Uses the existing per-sheet lease, so the browser drain and cron cannot write the same sheet concurrently.
+5. Leaves remaining work queued for the next minute.
+
+## Verify
+
+In Supabase:
+
+```sql
+select spreadsheet_id, status, count(*)
+from sync_log
+where direction = 'db_to_sheet'
+  and status in ('queued', 'processing')
+group by spreadsheet_id, status
+order by spreadsheet_id, status;
+```
+
+The OSD master should contain the newest OSD Issue IDs from `escalations`. A healthy queue has no old `queued` rows; transient `queued` rows are normal while a cron batch is working.
+
+## Manual invocation
+
+Use the same `CRON_SECRET` configured in Vercel. Do not paste the secret into logs, tickets, or chat.
+
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" \
+  https://carrybee-escalation-tracker.vercel.app/api/cron/drain-sheet-queue
+```
