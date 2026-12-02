@@ -115,6 +115,10 @@ curl -H "Authorization: Bearer $DIVISION_SYNC_SECRET" "https://<app-domain>/api/
 ```
 Not added here: Vercel trigger changes are made by the project owner. Hobby plans limit cron frequency, so check the plan first.
 
+## Response mirror cron heartbeat
+
+Scheduled `/api/cron/division-response-times` runs record their start and finish in `app_config` under `cron:division-response-times:last`. The heartbeat includes the spreadsheet ID used for every division plus the AK:AM and U comparison/write/verification totals, so a missing environment variable, Sheets error, or failed read-back is visible without exposing sheet contents. The route allows 300 seconds so all eight divisions can complete in one invocation.
+
 ## Known gaps
 1. **Conflicts can wait.** A sheet edit blocked by a conflict is not retried automatically. The DB value stays and the sheet keeps the typed value until someone fixes it. Watch the `conflicts` output.
 2. **Non-layer conflicts remain protected.** `/api/divisions/refresh` propagates audited OSD changes to Q/R/S, but Final Response, Ops Status, Remarks, Validation, Category and other non-blank differences are still reported and left alone.
