@@ -30,3 +30,12 @@ test('Ops-KAM uses only the shared card styling, not legacy card effects', () =>
   assert.match(src, /<IssueCard\b/);
   assert.doesNotMatch(src, /ops-card|ops-enter/);
 });
+
+test('cards without a leading checkbox use the full card width', () => {
+  const css = read('app/issue-cards.css');
+  const rules = css.match(/(?:^|\n)\s*\.icard-no-leading\{[^}]+\}/g) || [];
+  assert.ok(rules.length >= 2, 'desktop and mobile no-leading rules should exist');
+  for (const rule of rules) {
+    assert.match(rule, /grid-template-columns:minmax\(0,1fr\)/);
+  }
+});
