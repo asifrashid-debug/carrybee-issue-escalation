@@ -123,6 +123,17 @@ test('planRefreshRows: only the division rows, and updates carry row version and
   ]);
 });
 
+test('planRefreshRows returns DB response timestamps for AK:AM on every matched row', () => {
+  const id = 'OLD-OSD-E074322655';
+  const db = dbRow({ layer1_response_time: '2026-11-22T06:00:00Z',
+    layer2_response_time: '2026-11-22T07:00:00Z', layer3_response_time: '2026-11-22T08:00:00Z' });
+  const out = planRefreshRows([{ row: 2, values: sheetRow({ 16: 'Return' }) }], new Map([[id, db]]),
+    { division: DIV, hubs: HUBS, snapshotStamp: 'S', derive: () => ['Pending', 'Pending', 'escalation needed'] });
+  assert.deepEqual(out.derived[0].layer_times, [
+    '22-Nov-2026 12:00 PM', '22-Nov-2026 01:00 PM', '22-Nov-2026 02:00 PM',
+  ]);
+});
+
 test('planRefreshRows: blank Division is reported as a metadata skip, never refreshed', () => {
   const id = 'OLD-OSD-E074322655';
   const out = planRefreshRows([{ row: 2, values: sheetRow({ 25: '' }) }],

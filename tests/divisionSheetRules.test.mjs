@@ -7,7 +7,7 @@ import { derivedCells } from '../lib/derivedCells.mjs';
 import { derivedCells as sheetsDerivedCells } from '../lib/sheets.js';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
-const blankRow = () => new Array(32).fill('');
+const blankRow = () => new Array(39).fill('');
 
 // Final Response rule (mirrors OSD: lib/finalResponse.js)
 test('Completed without Final Response is blocked and reverted to the stored status', () => {
@@ -88,14 +88,16 @@ test('Y is written from the DB first-response time only when the sheet cell is b
 });
 
 // AD:AI write plan
-test('applyWrites writes Y when blank, AD:AE as RAW and AF:AI as USER_ENTERED', () => {
-  const updated = { issue_response_datetime: '2026-11-30T06:00:00Z', completed_at: null };
+test('applyWrites writes Y, AD:AE and AF:AI, plus DB response times AK:AM', () => {
+  const updated = { issue_response_datetime: '2026-11-30T06:00:00Z', completed_at: null,
+    layer1_response_time: '2026-11-30T06:00:00Z', layer2_response_time: '2026-11-30T07:00:00Z', layer3_response_time: null };
   const derived = ['Within SLA', 'Pending', 'escalation needed'];
   const w = applyWrites(7, { sheetValues: blankRow(), updated, derived, version: 4, stamp: '30-Nov-2026 06:00 PM' });
-  assert.deepEqual(w.map((x) => x.range), ["'Active'!Y7", "'Active'!AD7:AE7", "'Active'!AF7:AI7"]);
-  assert.deepEqual(w.map((x) => x.option), ['USER_ENTERED', 'RAW', 'USER_ENTERED']);
+  assert.deepEqual(w.map((x) => x.range), ["'Active'!Y7", "'Active'!AD7:AE7", "'Active'!AF7:AI7", "'Active'!AK7:AM7"]);
+  assert.deepEqual(w.map((x) => x.option), ['USER_ENTERED', 'RAW', 'USER_ENTERED', 'USER_ENTERED']);
   assert.deepEqual(w[1].values, [['4', '30-Nov-2026 06:00 PM']]);
   assert.deepEqual(w[2].values, [['', 'Within SLA', 'Pending', 'escalation needed']]);
+  assert.deepEqual(w[3].values, [['30-Nov-2026 12:00 PM', '30-Nov-2026 01:00 PM', '']]);
 });
 
 test('batchByOption sends one batchUpdate per valueInputOption, with the same data', () => {
@@ -105,7 +107,7 @@ test('batchByOption sends one batchUpdate per valueInputOption, with the same da
   const reqs = batchByOption('SID', w);
   assert.deepEqual(reqs.map((r) => r.requestBody.valueInputOption), ['USER_ENTERED', 'RAW']);
   assert.equal(reqs[0].spreadsheetId, 'SID');
-  assert.deepEqual(reqs[0].requestBody.data.map((d) => d.range), ["'Active'!Y7", "'Active'!AF7:AI7"]);
+  assert.deepEqual(reqs[0].requestBody.data.map((d) => d.range), ["'Active'!Y7", "'Active'!AF7:AI7", "'Active'!AK7:AM7"]);
   assert.deepEqual(reqs[1].requestBody.data.map((d) => d.range), ["'Active'!AD7:AE7"]);
 });
 
@@ -113,14 +115,14 @@ test('applyWrites leaves Y alone when the sheet already has a value', () => {
   const sheet = blankRow(); sheet[24] = 'typed by someone';
   const w = applyWrites(7, { sheetValues: sheet, updated: { issue_response_datetime: '2026-11-30T06:00:00Z' },
     derived: ['Pending', 'Pending', 'escalation needed'], version: 1, stamp: 's' });
-  assert.deepEqual(w.map((x) => x.range), ["'Active'!AD7:AE7", "'Active'!AF7:AI7"]);
+  assert.deepEqual(w.map((x) => x.range), ["'Active'!AD7:AE7", "'Active'!AF7:AI7", "'Active'!AK7:AM7"]);
 });
 
 // AE is the conflict baseline: a row with unresolved conflicts keeps its old AE so it stays visibly conflicted.
 test('applyWrites writes AD alone when the AE baseline must stay stale', () => {
   const w = applyWrites(7, { sheetValues: blankRow(), updated: { issue_response_datetime: null },
     derived: ['Pending', 'Pending', 'escalation needed'], version: 9, stamp: '30-Nov-2026 06:00 PM', advanceAe: false });
-  assert.deepEqual(w.map((x) => x.range), ["'Active'!AD7", "'Active'!AF7:AI7"]);
+  assert.deepEqual(w.map((x) => x.range), ["'Active'!AD7", "'Active'!AF7:AI7", "'Active'!AK7:AM7"]);
   assert.deepEqual(w[0].values, [['9']]);
   assert.equal(w[0].option, 'RAW');
 });

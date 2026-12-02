@@ -20,11 +20,16 @@
  *      DIVISION below or add a DIVISION script property.
  *   3. Project Settings > Script Properties > add  DIVISION_SYNC_SECRET = <DIVISION_SYNC_SECRET from Vercel>
  *   4. Run checkDivisionSetup() and confirm which division it detected.
- *   5. Run installDivisionSync() once and authorise it.
- *   6. Run installDivisionRefresh() once to schedule the guarded refresh every 15 minutes. It is
+ *   5. Run installDivisionSync() once and authorise it. This installs the Active webhook trigger,
+ *      Ops Issues raise-time trigger, all three timers, and owner-only column protections.
+ *   6. Run formatOpsIssueTimestamps() once to change existing Ops Issues B cells from
+ *      date-only to date + time. It does not alter the stored values.
+ *   7. Run installDivisionRefresh() once to schedule the guarded refresh every 15 minutes. It is
  *      idempotent and will not create a duplicate timer.
  *   7. Run installDivisionOpsEdit() once for the Ops Issues write-back. Do Sylhet first and check
  *      Apps Script > Executions before installing it on the other seven sheets.
+ *   8. On an existing install, run installDivisionProtections() once to apply only the protection
+ *      rules without reinstalling triggers.
  *
  * To test against a Vercel Preview deployment instead of production, set two script properties on that one
  * sheet: API_URL = the preview URL (covers every call, webhooks included) and VERCEL_BYPASS = the project's
@@ -33,8 +38,12 @@
 
 var API = 'https://carrybee-escalation-tracker.vercel.app';
 var SHEET_TAB = 'Active';
+var OPS_ISSUES_SHEET = 'Ops Issues';
 var HEADER_ROW = 1;
 var ACTIVE_WIDTH = 39;          // A:AM
+var OPS_COL = { RAISE: 2, CONSIGNMENT: 3, MERCHANT: 4, STATUS: 10, PICK_DONE: 17, RESOLVED: 18 };
+var OPS_LAST_COL = 18;
+var OPS_TIME_FORMAT = 'dd-MMM-yyyy hh:mm AM/PM';
 var SECRET_PROP = 'DIVISION_SYNC_SECRET';
 var REFRESH_API_PROP = 'REFRESH_API'; // optional Preview URL; refresh and audit calls use it
 var API_PROP = 'API_URL'; // optional Preview URL for EVERY call, including the two on-edit webhooks
@@ -45,11 +54,33 @@ var DIVISION = 'Sylhet';        // fallback only, used when no division is found
 var PULL_MINUTES = 15;          // time-driven cadence for DB -> sheet
 var MAX_ATTEMPTS = 3;
 
+// Owner-only protected columns. External editors keep access only to Active Q:T and AA:AB,
+// and Ops Issues C:H. The owner and owner-run sync scripts can still write every cell.
+var DIVISION_PROTECTION_PREFIX = 'Division sync protected columns';
+var DIVISION_PROTECTED_RANGES = {
+  Active: ['A:P', 'U:Z', 'AC:AM'],
+  'Ops Issues': ['A:B', 'I:R']
+};
+
 // Every division this sync covers. Used to read the division off the spreadsheet name.
 var DIVISIONS = ['Sylhet', 'Rangpur', 'Rajshahi', 'Mymensingh', 'Khulna', 'Meghna', 'Barishal', 'Dhaka'];
 
-// Writable columns (1-based A1) on Active: Q,R,S,T (responses), V,W (ISSUE STATUS, Remarks),
-// AA,AB,AC (Ops Status, Validation, Issue Category (Ops Type)). Everything else is read-only.
+// Approved Ops Issues dropdowns (columns E and F). Keep in sync with data/ops_categories.json.
+var OPS_CATEGORIES = ['Entry Issue', 'Forcefully Taken', 'Pickup Issue', 'Product Issue', 'Return Issue', 'Unprofessional Behave'];
+var OPS_CATEGORY_SUBCATEGORIES = {
+  'Entry Issue': ['Delay Entry', 'No Entry'],
+  'Forcefully Taken': ['Product Issue', 'Merchant misbehaved with customer'],
+  'Pickup Issue': ['Pickup Delay', 'Merchant not providing approval', 'Merchant not responding to calls'],
+  'Product Issue': ['Unethical Product', 'Illegal Product', 'Bulk Parcel'],
+  'Return Issue': ['Fake Customer', 'Wrong address', 'Customer Unreachable', 'QC done for return', 'Product Issue'],
+  'Unprofessional Behave': ['Misbehave from merchant', 'Misbehave from POC', 'Unethical request by merchant']
+};
+var OPS_CATEGORY_LISTS_SHEET = 'Ops Category Lists';
+var OPS_SUBCATEGORY_FORMULA = '=IFERROR(INDIRECT("OPS_SUB_"&SUBSTITUTE(UPPER(INDEX($E:$E,ROW()))," ","_")),INDIRECT("OPS_SUB_EMPTY"))';
+
+// Owner edits that trigger sheet -> DB sync on Active: Q,R,S,T (responses), V,W (ISSUE STATUS,
+// Remarks), AA,AB,AC (Ops Status, Validation, Issue Category). Protected columns remain
+// owner-editable; external editors are blocked by the owner-only protected ranges below.
 var EDIT_COLS = [17, 18, 19, 20, 22, 23, 27, 28, 29];
 
 // Ops Issues tab (A:M): J Issue Status, K Validation, L KAM Feedback, M Team Lead Feedback are writable.
@@ -179,6 +210,89 @@ function changedCols_(range, editCols) {
   return out;
 }
 
+function filledValue_(v) {
+  return v !== undefined && v !== null && String(v).trim() !== '';
+}
+
+/**
+ * Pure Ops Issues timestamp rule. rowVals is indexed by 1-based column number.
+ * B is the only authoritative sheet timestamp; Q:R helpers are deprecated and
+ * must never be created. Existing helper values, if any, are preserved.
+ */
+function divisionOpsStampsForRow_(rowVals, now) {
+  var out = {};
+  if (!filledValue_(rowVals[OPS_COL.RAISE]) &&
+      (filledValue_(rowVals[OPS_COL.CONSIGNMENT]) || filledValue_(rowVals[OPS_COL.MERCHANT]))) {
+    out[OPS_COL.RAISE] = now;
+  }
+  return out;
+}
+
+/**
+ * Deprecated compatibility shim retained for older callers. It returns only
+ * missing Q:R helper timestamps implied by status; it never changes B or an
+ * existing Q:R value. The active on-edit trigger does not call this shim, and
+ * division SLA values now come from the DB in N:P.
+ */
+function divisionOpsLegacyStampsForRow_(rowVals, now) {
+  var out = {};
+  var raiseNow = filledValue_(rowVals[OPS_COL.RAISE]) ? rowVals[OPS_COL.RAISE] : now;
+  var status = filledValue_(rowVals[OPS_COL.STATUS]) ? String(rowVals[OPS_COL.STATUS]).trim() : '';
+  if (raiseNow && status !== '' && status !== 'Raised') {
+    if (!filledValue_(rowVals[OPS_COL.PICK_DONE])) out[OPS_COL.PICK_DONE] = now;
+    if ((status === 'Resolved' || status === 'Not Resolved') && !filledValue_(rowVals[OPS_COL.RESOLVED])) {
+      out[OPS_COL.RESOLVED] = now;
+    }
+  }
+  return out;
+}
+
+/** Installable on-edit trigger for Ops Issues timestamps on division sheets. */
+function divisionOpsIssuesOnEdit(e) {
+  if (!e || !e.range) return;
+  var sheet = e.range.getSheet();
+  if (sheet.getName() !== OPS_ISSUES_SHEET) return;
+  var r0 = e.range.getRow();
+  var r1 = e.range.getLastRow();
+  if (r0 < 2) return;
+  var cLo = e.range.getColumn();
+  var cHi = e.range.getLastColumn();
+  var relevant = [OPS_COL.CONSIGNMENT, OPS_COL.MERCHANT, OPS_COL.STATUS];
+  var touches = relevant.some(function (c) { return c >= cLo && c <= cHi; });
+  if (!touches) return;
+
+  var now = new Date();
+  var n = r1 - r0 + 1;
+  var data = sheet.getRange(r0, 1, n, OPS_LAST_COL).getValues();
+  for (var i = 0; i < n; i++) {
+    var rowVals = {};
+    for (var c = 1; c <= OPS_LAST_COL; c++) rowVals[c] = data[i][c - 1];
+    var stamps = divisionOpsStampsForRow_(rowVals, now);
+    Object.keys(stamps).forEach(function (c) {
+      var cell = sheet.getRange(r0 + i, Number(c));
+      cell.setValue(stamps[c]);
+      cell.setNumberFormat(OPS_TIME_FORMAT);
+    });
+    // Also normalise an existing raise time on the edited row; older division
+    // sheets used a date-only format even when the value contained a time.
+    if (filledValue_(rowVals[OPS_COL.RAISE])) {
+      sheet.getRange(r0 + i, OPS_COL.RAISE).setNumberFormat(OPS_TIME_FORMAT);
+    }
+    // Status edits still only repair a missing B timestamp. Q:R are deprecated
+    // and are never created, cleared, or normalized by this trigger.
+  }
+}
+
+/** One-time repair: show existing B values as date + time, without changing them. */
+function formatOpsIssueTimestamps() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(OPS_ISSUES_SHEET);
+  if (!sheet) throw new Error(OPS_ISSUES_SHEET + ' tab not found');
+  var rows = Math.max(1, sheet.getMaxRows() - 1);
+  sheet.getRange(2, OPS_COL.RAISE, rows, 1).setNumberFormat(OPS_TIME_FORMAT);
+  Logger.log('Formatted Ops Issues B as date + time through row ' + sheet.getMaxRows());
+}
+
 /** POST one Active row to the app, with retry. The whole row is sent so a multi-cell paste is one request. */
 function sendRow(issueId, row, values, secret, changed) {
   var payload = { secret: secret, division: division_().division, row: row, values: values };
@@ -267,7 +381,7 @@ function syncDivisionFromDb() {
   appendRows(sheet, lastRow, rows, 'Active');
 }
 
-/** Same as syncDivisionFromDb() for the Ops Issues tab (A:L). */
+/** Same as syncDivisionFromDb() for the Ops Issues tab (A:P, with static N:P values). */
 function syncDivisionOpsFromDb() {
   var secret = secret_();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -680,8 +794,8 @@ function refreshDivisionFromDb() {
       }
     });
 
-    // Derived cells, as on OSD: Y (first response) only where blank; AG:AI (Issue Pick, Issue Resolution,
-    // Overall Validation) are server-owned, so they are overwritten with the server's values.
+    // DB-owned cells: Y only where blank; AG:AI are derived SLA values; AK:AM mirror
+    // the per-layer response timestamps stored on escalations.
     var derivedRows = 0;
     (json.derived || []).forEach(function (d) {
       if (!d || !d.row) return;
@@ -691,6 +805,9 @@ function refreshDivisionFromDb() {
       }
       if (d.cells && d.cells.length === 3) {
         ctx.sheet.getRange(d.row, 33, 1, 3).setValues([d.cells]);
+      }
+      if (d.layer_times && d.layer_times.length === 3) {
+        ctx.sheet.getRange(d.row, 37, 1, 3).setValues([d.layer_times]);
       }
       derivedRows++;
     });
@@ -709,21 +826,219 @@ function refreshDivisionFromDb() {
 
 // ---------------------------------------------------------------- install / check
 
-/** Run once per sheet. Idempotently installs on-edit, feed, ops and guarded-refresh timers. */
+function opsCategoryListValues_() {
+  var max = 0;
+  OPS_CATEGORIES.forEach(function (category) {
+    max = Math.max(max, OPS_CATEGORY_SUBCATEGORIES[category].length);
+  });
+  var rows = [OPS_CATEGORIES.slice()];
+  for (var i = 0; i < max; i++) {
+    rows.push(OPS_CATEGORIES.map(function (category) {
+      return OPS_CATEGORY_SUBCATEGORIES[category][i] || '';
+    }));
+  }
+  return rows;
+}
+
+function opsSubcategoryRangeName_(category) {
+  return 'OPS_SUB_' + category.toUpperCase().replace(/ /g, '_');
+}
+
+function opsNamedRangeDefinitions_() {
+  var definitions = OPS_CATEGORIES.map(function (category, columnIndex) {
+    return {
+      name: opsSubcategoryRangeName_(category),
+      startRowIndex: 1,
+      endRowIndex: OPS_CATEGORY_SUBCATEGORIES[category].length + 1,
+      startColumnIndex: columnIndex,
+      endColumnIndex: columnIndex + 1
+    };
+  });
+  definitions.push({
+    name: 'OPS_SUB_EMPTY', startRowIndex: 0, endRowIndex: 1,
+    startColumnIndex: OPS_CATEGORIES.length, endColumnIndex: OPS_CATEGORIES.length + 1
+  });
+  return definitions;
+}
+
+/**
+ * Apply the approved Ops Issues category/sub-category dropdowns to E:F, rows 2-5000.
+ * Requires the Google Sheets API advanced service (Services > Sheets API), because
+ * SpreadsheetApp's DataValidationBuilder cannot express a formula-based list.
+ */
+function installOpsCategoryDropdowns() {
+  if (typeof Sheets === 'undefined') {
+    throw new Error('Enable the Google Sheets API advanced service (Services > Sheets API), then run this again.');
+  }
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName('Ops Issues');
+  if (!sheet) throw new Error('Ops Issues tab not found');
+  var lastRow = Math.max(5000, sheet.getMaxRows());
+  if (sheet.getMaxRows() < lastRow) sheet.insertRowsAfter(sheet.getMaxRows(), lastRow - sheet.getMaxRows());
+
+  var helper = ss.getSheetByName(OPS_CATEGORY_LISTS_SHEET);
+  if (!helper) helper = ss.insertSheet(OPS_CATEGORY_LISTS_SHEET);
+  var values = opsCategoryListValues_();
+  if (helper.getMaxRows() < values.length) helper.insertRowsAfter(helper.getMaxRows(), values.length - helper.getMaxRows());
+  if (!helper.isSheetHidden()) helper.hideSheet();
+  helper.getRange(1, 1, values.length, values[0].length).setValues(values);
+  helper.getRange(1, OPS_CATEGORIES.length + 1).clearContent(); // G1: empty/unknown-category fallback
+
+  var existingNamedRanges = ss.getNamedRanges();
+  opsNamedRangeDefinitions_().forEach(function (definition) {
+    var range = helper.getRange(
+      definition.startRowIndex + 1,
+      definition.startColumnIndex + 1,
+      definition.endRowIndex - definition.startRowIndex,
+      definition.endColumnIndex - definition.startColumnIndex
+    );
+    var existing = null;
+    for (var i = 0; i < existingNamedRanges.length; i++) {
+      if (existingNamedRanges[i].getName() === definition.name) { existing = existingNamedRanges[i]; break; }
+    }
+    if (existing) existing.setRange(range);
+    else ss.setNamedRange(definition.name, range);
+  });
+
+  var sheetId = sheet.getSheetId();
+  var categoryRule = {
+    condition: {
+      type: 'ONE_OF_LIST',
+      values: OPS_CATEGORIES.map(function (value) { return { userEnteredValue: value }; })
+    },
+    inputMessage: 'Select an approved Ops issue category.',
+    showCustomUi: true,
+    strict: true
+  };
+  var subcategoryRule = {
+    condition: { type: 'ONE_OF_RANGE', values: [{ userEnteredValue: OPS_SUBCATEGORY_FORMULA }] },
+    inputMessage: 'Select a category in column E, then choose one of its sub-categories.',
+    showCustomUi: true,
+    strict: true
+  };
+  Sheets.Spreadsheets.batchUpdate({
+    requests: [
+      {
+        setDataValidation: {
+          range: { sheetId: sheetId, startRowIndex: 1, endRowIndex: lastRow, startColumnIndex: 4, endColumnIndex: 5 },
+          rule: categoryRule
+        }
+      },
+      {
+        setDataValidation: {
+          range: { sheetId: sheetId, startRowIndex: 1, endRowIndex: lastRow, startColumnIndex: 5, endColumnIndex: 6 },
+          rule: subcategoryRule
+        }
+      }
+    ]
+  }, ss.getId());
+  Logger.log('Installed category-dependent Ops Issues dropdowns on E:F, rows 2-' + lastRow);
+}
+
+function divisionProtectionDescription_(tab, a1) {
+  return DIVISION_PROTECTION_PREFIX + ': ' + tab + '!' + a1;
+}
+
+function divisionManagedProtection_(protection) {
+  return String(protection.getDescription() || '').indexOf(DIVISION_PROTECTION_PREFIX) === 0;
+}
+
+/** Keep the sheet owner as the only editor; domain/group/user grants are removed. */
+function ownerOnlyProtection_(protection, ownerEmail) {
+  protection.setWarningOnly(false);
+  protection.setDomainEdit(false);
+  var owner = String(ownerEmail || '').trim().toLowerCase();
+  var editors = protection.getEditors();
+  var hasOwner = false;
+  for (var i = 0; i < editors.length; i++) {
+    var email = String(editors[i].getEmail() || '').trim().toLowerCase();
+    if (owner && email === owner) hasOwner = true;
+    else protection.removeEditor(editors[i]);
+  }
+  if (owner && !hasOwner) protection.addEditor(ownerEmail);
+}
+
+/**
+ * Idempotently install owner-only protections on the columns external editors must not change.
+ * Existing protections created by this function are updated in place; unrelated protections are
+ * left alone. Run as the spreadsheet owner.
+ */
+function installDivisionProtections() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var owner = ss.getOwner();
+  var ownerEmail = owner ? owner.getEmail() : '';
+  if (!ownerEmail) throw new Error('Could not determine the spreadsheet owner');
+
+  var installed = [];
+  var tabs = Object.keys(DIVISION_PROTECTED_RANGES);
+  for (var t = 0; t < tabs.length; t++) {
+    var tab = tabs[t];
+    var sheet = ss.getSheetByName(tab);
+    if (!sheet) throw new Error(tab + ' tab not found');
+    var existing = sheet.getProtections();
+    var ranges = DIVISION_PROTECTED_RANGES[tab];
+    for (var r = 0; r < ranges.length; r++) {
+      var a1 = ranges[r];
+      var description = divisionProtectionDescription_(tab, a1);
+      var matches = existing.filter(function (p) { return p.getDescription() === description; });
+      var exact = existing.filter(function (p) {
+        return p.getRange().getA1Notation() === a1 && matches.indexOf(p) < 0;
+      });
+      if (exact.length) {
+        throw new Error('An unmanaged protection already exists for ' + tab + '!' + a1 + '; rename or remove it before installing division protections');
+      }
+      if (matches.length > 1) {
+        for (var d = 1; d < matches.length; d++) matches[d].remove();
+      }
+      var protection = matches[0];
+      if (!protection) {
+        protection = sheet.getRange(a1).protect();
+        protection.setDescription(description);
+      } else if (protection.getRange().getA1Notation() !== a1) {
+        throw new Error('Managed protection for ' + tab + '!' + a1 + ' has an unexpected range: ' + protection.getRange().getA1Notation());
+      }
+      ownerOnlyProtection_(protection, ownerEmail);
+      installed.push(tab + '!' + a1);
+    }
+  }
+  Logger.log('Owner-only protections installed: ' + installed.join(', '));
+  return installed;
+}
+
+/** Remove only protections created by installDivisionProtections(). */
+function removeDivisionProtections() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var removed = [];
+  [SHEET_TAB, OPS_ISSUES_SHEET].forEach(function (tab) {
+    var sheet = ss.getSheetByName(tab);
+    if (!sheet) return;
+    sheet.getProtections().forEach(function (protection) {
+      if (divisionManagedProtection_(protection)) {
+        removed.push(protection.getRange().getA1Notation());
+        protection.remove();
+      }
+    });
+  });
+  Logger.log('Removed division protections: ' + (removed.join(', ') || 'none'));
+}
+
+/** Run once per sheet. Idempotently installs triggers and owner-only column protections. */
 function installDivisionSync() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var handlers = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); });
   if (handlers.indexOf('onDivisionEdit') < 0) ScriptApp.newTrigger('onDivisionEdit').forSpreadsheet(ss).onEdit().create();
+  if (handlers.indexOf('divisionOpsIssuesOnEdit') < 0) ScriptApp.newTrigger('divisionOpsIssuesOnEdit').forSpreadsheet(ss).onEdit().create();
   ['syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb'].forEach(function (fn) {
     if (handlers.indexOf(fn) < 0) ScriptApp.newTrigger(fn).timeBased().everyMinutes(PULL_MINUTES).create();
   });
-  Logger.log('Installed for ' + division_().division + ' (' + division_().source + '): on-edit + every ' + PULL_MINUTES + ' min (including guarded refresh)');
+  installDivisionProtections();
+  Logger.log('Installed for ' + division_().division + ' (' + division_().source + '): Active + Ops Issues on-edit, every ' + PULL_MINUTES + ' min sync/refresh, owner-only protections');
 }
 
 /** Run once per sheet to undo installDivisionSync(). */
 function removeDivisionSync() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (['onDivisionEdit', 'syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb'].indexOf(t.getHandlerFunction()) >= 0) {
+    if (['onDivisionEdit', 'divisionOpsIssuesOnEdit', 'syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb'].indexOf(t.getHandlerFunction()) >= 0) {
       ScriptApp.deleteTrigger(t);
     }
   });
@@ -795,6 +1110,10 @@ function checkDivisionSetup() {
     var width = sheet.getLastColumn();
     var header = width >= 1 ? String(sheet.getRange(1, 1, 1, Math.min(width, 39)).getValues()[0][0] || '') : '';
     Logger.log(tab + ' tab   : ' + sheet.getLastRow() + ' row(s), ' + width + ' col(s), A1="' + header + '"');
+    var managed = sheet.getProtections().filter(divisionManagedProtection_).map(function (p) {
+      return p.getRange().getA1Notation() + (p.getWarningOnly() ? ' (warning only)' : ' (owner only)');
+    });
+    Logger.log('  protections: ' + (managed.length ? managed.join(', ') : 'NONE - run installDivisionProtections()'));
   });
 
   var handlers = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); });

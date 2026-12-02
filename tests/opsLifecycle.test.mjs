@@ -186,6 +186,54 @@ test('sync: a blank sheet cell is filled from the DB, and a matching cell is lef
   assert.deepEqual(p.sheetCells, {});
 });
 
+test('sync: a division adoption carries its valid status and validation without resetting to Raised', () => {
+  const p = planSyncLifecycle({
+    dbRow: { issue_status: 'Raised', validation: null, created_at: T0.toISOString() },
+    sheet: { issue_status: 'Not Resolved', validation: 'Invalid' },
+    now: at(HOUR),
+    adoptSheetLifecycle: true,
+  });
+  assert.equal(p.adopt, true);
+  assert.equal(p.status, 'Not Resolved');
+  assert.equal(p.validation, 'Invalid');
+  assert.equal(p.backfill.closed_at, at(HOUR).toISOString());
+  assert.equal(p.backfill.picked_at, at(HOUR).toISOString());
+  assert.deepEqual(p.sheetCells, {});
+});
+
+test('sync: In Progress adoption backfills its implied pick timestamp', () => {
+  const p = planSyncLifecycle({
+    dbRow: { issue_status: 'Picked', validation: null, created_at: T0.toISOString(), picked_at: null, closed_at: null },
+    sheet: { issue_status: 'In Progress', validation: '' },
+    now: at(HOUR),
+    adoptSheetLifecycle: true,
+  });
+  assert.equal(p.status, 'In Progress');
+  assert.deepEqual(p.backfill, { picked_at: at(HOUR).toISOString() });
+});
+
+test('sync: adoption keeps existing lifecycle timestamps', () => {
+  const p = planSyncLifecycle({
+    dbRow: { issue_status: 'Raised', created_at: T0.toISOString(), picked_at: at(MIN).toISOString(), closed_at: at(2 * HOUR).toISOString() },
+    sheet: { issue_status: 'Not Resolved', validation: '' },
+    now: at(3 * HOUR),
+    adoptSheetLifecycle: true,
+  });
+  assert.deepEqual(p.backfill, {});
+});
+
+test('sync: adoption ignores an unknown sheet status and keeps the DB value', () => {
+  const p = planSyncLifecycle({
+    dbRow: { issue_status: 'Picked', validation: 'Valid', created_at: T0.toISOString() },
+    sheet: { issue_status: 'something else', validation: '' },
+    now: at(HOUR),
+    adoptSheetLifecycle: true,
+  });
+  assert.equal(p.adopt, undefined);
+  assert.equal(p.status, 'Picked');
+  assert.equal(p.validation, 'Valid');
+});
+
 test('sync: an old row with no status is backfilled with windows from its created_at', () => {
   const p = planSyncLifecycle({
     dbRow: { issue_status: null, validation: null, created_at: T0.toISOString() },

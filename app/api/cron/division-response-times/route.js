@@ -1,0 +1,82 @@
+import { NextResponse } from 'next/server';
+import { supabaseAdmin } from '../../../../lib/supabase';
+import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
+import { DIVISIONS, divisionSheetId } from '../../../../lib/divisionRows.mjs';
+import { mirrorDivisionResponseTimes } from '../../../../lib/divisionResponseTimeMirror.mjs';
+import { mirrorDivisionResponseWithin } from '../../../../lib/divisionResponseWithinMirror.mjs';
+
+// Authoritative Active!AK:AM and Active!U mirrors. Runs independently of each
+// spreadsheet's bound Apps Script version, so an old bound script cannot leave
+// the sheets stale. U is calculated by the DB RPC get_escalation_response_within.
+// Vercel Cron authenticates with CRON_SECRET; manual runs may use DIVISION_SYNC_SECRET.
+// GET ?division=Sylhet&dry=1 previews one division without writing.
+export const dynamic = 'force-dynamic';
+export const maxDuration = 300;
+
+const RUN_KEY = 'cron:division-response-times:last';
+
+async function recordRun(sb, value) {
+  if (!sb) return;
+  const { error } = await sb.from('app_config').upsert(
+    { key: RUN_KEY, value, description: 'Last Vercel Schedule division response time/Response Within mirror invocation' },
+    { onConflict: 'key' },
+  );
+  if (error) console.error('division response mirror heartbeat failed:', error.message);
+}
+
+export async function GET(req) {
+  const authorization = req.headers.get('authorization');
+  const secrets = [process.env.CRON_SECRET, process.env.DIVISION_SYNC_SECRET].filter(Boolean);
+  const authorized = secrets.some((secret) => authorization === `Bearer ${secret}`);
+  const schedule = req.headers.get('x-vercel-cron-schedule');
+  const startedAt = new Date().toISOString();
+  let sb = null;
+  if (schedule) {
+    try { sb = supabaseAdmin(); } catch (e) { console.error('division response mirror init failed:', e?.message || e); }
+    await recordRun(sb, { started_at: startedAt, schedule, status: authorized ? 'started' : 'unauthorized' });
+  }
+  if (!authorized) {
+    return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+  }
+  const url = new URL(req.url);
+  const requested = String(url.searchParams.get('division') || '').trim();
+  if (requested && !DIVISIONS.includes(requested)) {
+    return NextResponse.json({ error: `unknown division ${requested}` }, { status: 400 });
+  }
+  const dryRun = url.searchParams.get('dry') === '1';
+  const list = requested ? [requested] : DIVISIONS;
+  if (!sb) sb = supabaseAdmin();
+  const sheets = sheetsClient();
+  const nowIso = new Date().toISOString();
+  const results = [];
+  for (const division of list) {
+    const spreadsheetId = divisionSheetId(division);
+    const [times, within] = await Promise.allSettled([
+      withRetry(() => mirrorDivisionResponseTimes(sb, sheets, { division, spreadsheetId, dryRun })),
+      withRetry(() => mirrorDivisionResponseWithin(sb, sheets, { division, spreadsheetId, dryRun, nowIso })),
+    ]);
+    results.push({
+      division,
+      dryRun,
+      response_times: times.status === 'fulfilled' ? times.value : { error: String(times.reason?.message || times.reason) },
+      response_within: within.status === 'fulfilled' ? within.value : { error: String(within.reason?.message || within.reason) },
+    });
+  }
+  const ok = results.every((result) => ['response_times', 'response_within'].every((key) => {
+    const item = result[key];
+    return item && !item.error && !item.failed;
+  }));
+  if (schedule) {
+    await recordRun(sb, {
+      started_at: startedAt,
+      finished_at: new Date().toISOString(),
+      schedule,
+      status: ok ? 'done' : 'error',
+      dryRun,
+      results,
+    });
+  }
+  return NextResponse.json({ ok, dryRun, results }, { status: ok ? 200 : 500 });
+}
+
+export const POST = GET;

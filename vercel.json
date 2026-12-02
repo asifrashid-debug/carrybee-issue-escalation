@@ -13,6 +13,17 @@
       "schedule": "* * * * *",
       "requestMethod": "GET",
       "jitter": 1
+    },
+    "ops-issues-sync": {
+      "path": "/api/cron/ops-issues-sync",
+      "schedule": "*/5 * * * *",
+      "requestMethod": "GET"
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/division-response-times",
+      "schedule": "*/15 * * * *"
+    }
+  ]
 }

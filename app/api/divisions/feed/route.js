@@ -1,18 +1,21 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../lib/supabase';
 import {
-  DIVISIONS, hubsForDivision, activeCells, opsCells,
+  DIVISIONS, hubsForDivision, activeCells, opsProjectionCells,
 } from '../../../../lib/divisionRows.mjs';
 
-// Read-only feed: "which rows are missing from this division's sheet?"
+// Feed: "which rows are missing from this division's sheet?"
 // Called by apps-script/division-sync.gs on a time-driven trigger, which then appends them itself with
 // SpreadsheetApp (no OAuth service account, no Sheets API quota, no Vercel cron).
+// Missing Ops rows are marked in the DB as forward-projected so future syncs
+// may refresh their static N:P values; historical rows already on the sheet
+// are never marked or backfilled by this endpoint.
 //
 // GET  /api/divisions/feed?division=Sylhet&tab=active&have=ID1,ID2   (have = ids already on the sheet)
 // POST /api/divisions/feed  { division, tab, have: [...] }
 //
 // Auth: Authorization: Bearer $DIVISION_SYNC_SECRET, or { secret } in the POST body (matches apps-script/division-sync.gs).
-// Writes nothing. Returns rows pre-built in the sheet layout, so the row logic stays in tested JS.
+// Returns rows pre-built in the sheet layout, so the row logic stays in tested JS.
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +57,7 @@ async function feed(division, tab, have) {
   }
 
   const haveSet = new Set((have || []).map((x) => String(x).trim()).filter(Boolean));
+  const nowIso = new Date().toISOString();
   const rows = [];
 
   if (tab === 'active') {
@@ -65,7 +69,6 @@ async function feed(division, tab, have) {
         .order('submitted_at', { ascending: true }).order('issue_id', { ascending: true }));
       escs.push(...page);
     }
-    const nowIso = new Date().toISOString();
     for (const e of escs) {
       if (!haveSet.has(e.issue_id)) rows.push(activeCells(e, division, nowIso));
     }
@@ -77,8 +80,17 @@ async function feed(division, tab, have) {
         .in('hub_name', slice).order('issue_id', { ascending: true }));
       ops.push(...page);
     }
-    for (const o of ops) {
-      if (!haveSet.has(o.issue_id)) rows.push(opsCells(o));
+    const missingOps = ops.filter((o) => !haveSet.has(o.issue_id));
+    if (missingOps.length) {
+      const { error } = await sb.from('ops_issues')
+        .update({ sla_projection_enabled_at: nowIso })
+        .is('sla_projection_enabled_at', null)
+        .in('issue_id', missingOps.map((o) => o.issue_id));
+      if (error) throw new Error(error.message);
+    }
+    for (const o of missingOps) {
+      // A:P: M is Team Lead Feedback; N:P are static DB-calculated values.
+      rows.push(opsProjectionCells(o, nowIso));
     }
   }
 

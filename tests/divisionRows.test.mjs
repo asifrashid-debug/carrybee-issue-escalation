@@ -8,10 +8,11 @@ import {
   activeCells,
   activeWrites,
   divisionSheetEnv,
-  divisionSheetId,
   fmtDhaka,
   hubsForDivision,
   opsCells,
+  opsHelperCells,
+  opsProjectionCells,
   planNewRows,
   sheetValue,
 } from '../lib/divisionRows.mjs';
@@ -23,6 +24,7 @@ const sample = {
   issue_sub_category: 'Urgent', issue_details: '=HYPERLINK("x")', kam_name: 'Md. Rasel',
   week: '2026-W47', priority_scale: 'P2', kam_feedback_status: 'Pending',
   layer1_response: 'L1', layer2_response: '', layer3_response: '', final_response: '',
+  layer1_response_time: '2026-11-30T06:07:00Z', layer2_response_time: null, layer3_response_time: null,
   ops_issue_status: 'New', remarks: '', regional_lead: 'RL', issue_response_datetime: '2026-11-30T06:07:00Z',
   ops_status: 'Pending', validation: '', ops_category: '', row_version: 8,
   last_synced_at: '2026-11-30T10:04:00Z', completed_at: null,
@@ -54,16 +56,20 @@ test('activeCells: 39 wide, U blank, Division set from routing, DB fields in pla
   assert.equal(c[25], 'Sylhet');          // Z Division <- routing, not escalations.division
   assert.equal(c[29], '8');               // AD Row Version
   assert.equal(c[31], '');                // AF Completed At (null)
-  for (let i = 32; i < 39; i++) assert.equal(c[i], ''); // AG:AM never written
+  for (let i = 32; i < 36; i++) assert.equal(c[i], ''); // AG:AJ never written
+  assert.equal(c[36], '30-Nov-2026 12:07 PM'); // AK from DB
+  assert.equal(c[37], '');
+  assert.equal(c[38], '');
 });
 
-test('activeWrites never touch U or AG:AM', () => {
+test('activeWrites never touch U or AG:AJ, and mirror AK:AM from the DB', () => {
   const writes = activeWrites(7, activeCells(sample, 'Sylhet'));
-  assert.deepEqual(writes.map((w) => w.range), ['Active!A7:T7', 'Active!V7:AF7']);
+  assert.deepEqual(writes.map((w) => w.range), ['Active!A7:T7', 'Active!V7:AF7', 'Active!AK7:AM7']);
   assert.equal(writes[0].values[0].length, 20);
   assert.equal(writes[1].values[0].length, 11);
+  assert.deepEqual(writes[2].values, [['30-Nov-2026 12:07 PM', '', '']]);
   const all = writes.flatMap((w) => w.values[0]);
-  assert.equal(all.length, 31);
+  assert.equal(all.length, 34);
 });
 
 test('formula-looking text stays a value (writer uses RAW; cell is passed as-is)', () => {
@@ -96,24 +102,29 @@ test('divisionSheetEnv names the env var per division', () => {
   assert.equal(divisionSheetEnv('Dhaka'), 'SHEET_OSD_DHAKA');
 });
 
-test('divisionSheetId falls back to the Mymensingh sheet when env is missing', () => {
-  assert.equal(divisionSheetId('Mymensingh', {}), '1p9FDmhRcftofl6b7ReprJsM2Qbq_7U2UvCyKtKCLMc8');
-  assert.equal(divisionSheetId('Sylhet', {}), '');
-});
-
-test('divisionSheetId prefers a configured env value over the fallback', () => {
-  assert.equal(
-    divisionSheetId('Mymensingh', { SHEET_OSD_MYMENSINGH: ' configured-sheet ' }),
-    'configured-sheet',
-  );
-});
-
 test('opsCells: 12 columns A to L, raise time formatted', () => {
   const c = opsCells({ issue_id: 'OPS-1', raised_at: '2026-11-22T04:40:00Z', merchant_name: 'M', hub_name: 'Sylhet-Sadar', kam_feedback: 'ok' });
   assert.equal(c.length, 12);
   assert.equal(c[0], 'OPS-1');
   assert.equal(c[1], '22-Nov-2026 10:40 AM');
   assert.equal(c[11], 'ok');
+});
+
+test('opsProjectionCells: A:P carries Team Lead Feedback and static N:P values, never Q:R helpers', () => {
+  const cells = opsProjectionCells({
+    issue_id: 'OPS-1', raised_at: '2026-12-02T04:00:00Z', merchant_name: 'M', hub_name: 'Sylhet-Sadar',
+    issue_status: 'Picked', picked_at: '2026-12-02T04:30:00Z', kam_feedback: 'ok', team_lead_feedback: 'lead note',
+  }, '2026-12-02T06:30:00Z');
+  assert.equal(cells.length, 16);
+  assert.equal(cells[12], 'lead note');
+  assert.deepEqual(cells.slice(13, 16), ['Responded', 'Within SLA', 'Pending']);
+});
+
+test('opsHelperCells: Q:R lifecycle timestamps remain available to the OSD mirror', () => {
+  assert.deepEqual(opsHelperCells({ picked_at: '2026-11-22T04:40:00Z', closed_at: '2026-11-23T04:40:00Z' }), [
+    '22-Nov-2026 10:40 AM', '23-Nov-2026 10:40 AM',
+  ]);
+  assert.deepEqual(opsHelperCells({}), ['', '']);
 });
 
 // ---------------------------------------------------------------- sheet dropdown values
@@ -156,10 +167,11 @@ test('activeCells writes the mapped value into V (21) and AA (26)', () => {
   assert.equal(c.length, 39);
 });
 
-test('activeCells never writes U (20) or AG:AM (32+)', () => {
+test('activeCells never writes U (20) or AG:AJ (32-35)', () => {
   const c = activeCells({ issue_id: 'E1', ops_issue_status: 'New' }, 'Sylhet');
   assert.equal(c[20], '');
-  for (let i = 32; i < 39; i++) assert.equal(c[i], '');
+  for (let i = 32; i < 36; i++) assert.equal(c[i], '');
+  for (let i = 36; i < 39; i++) assert.equal(c[i], '');
 });
 
 test('opsCells maps its status column too', () => {

@@ -10,8 +10,21 @@ An OSD escalation belongs to a division when its `concern_hub` is an active OSD 
 
 ## Push: DB -> division sheet
 - Appends issues not yet on the sheet, to `Active` (A:T and V:AF) and to `Ops Issues` (A:L, from `ops_issues`).
-- Never overwrites an existing row. Never writes U (Response Within, a formula) or AG:AM.
+- Never overwrites an existing row. This append path does not write U or AG:AM.
 - Writes RAW, so issue text such as `=...` stays text. Reads back each new row to confirm its position.
+
+## Response Within mirror (DB -> Active!U)
+
+`GET|POST /api/cron/division-response-times` runs every 15 minutes. In addition to the `AK:AM` timestamp mirror, it calls the Postgres RPC `get_escalation_response_within(issue_ids[], now())` and writes the returned text to `Active!U` for every matching row.
+
+The DB calculation uses Asia/Dhaka office hours **12:00 PM–8:00 PM, Sunday through Saturday**, chained Layer 1/2/3 durations of **1/2/2 office hours**, and these display rules:
+
+- no response: active `Layer 1/2/3 - <deadline>`, then `Overdue`;
+- highest answered layer on/before its deadline: `Responded`;
+- highest answered layer after its deadline: `Responded late`;
+- response text without a reliable timestamp: `Responded`.
+
+The mirror writes plain text with `RAW`, replaces stale static values or formulas, skips rows that cannot be tied back to the DB, preserves U when the DB cannot calculate a value, and verifies every written cell. Use `?division=Sylhet&dry=1` to preview one division.
 
 ## Pull: division sheet -> DB (response write-back)
 Editable on the division sheet (Active tab):
@@ -28,7 +41,7 @@ Editable on the division sheet (Active tab):
 | AB Validation | validation |
 | AC Issue Category (Ops Type) | ops_category |
 
-Read-only from the sheet: requester fields (A:P), Division (Z), Row Version (AD), Last Synced At (AE), Response Within (U), AG:AM. Edits to these are ignored.
+Read-only from the sheet: requester fields (A:P), Division (Z), Row Version (AD), Last Synced At (AE), Response Within (U), AG:AM. Edits to these are ignored; U is owned by the DB response-within mirror.
 
 Rules (same as `app/api/webhook/sheet/route.js`):
 - Each applied change: `row_version + 1`, `updated_at` now, `completed_at` when Ops Status is Completed (first time kept, cleared otherwise), `issue_response_datetime` on the first layer response.
@@ -86,7 +99,7 @@ See `docs/division-sync-apps-script.md` for the Preview override and idempotent 
 | Barishal | `SHEET_OSD_BARISHAL` | 1W4I_lqr0IQ8uWjcsdNNxspyWgl1rTAw9dVvQ9nlIlpc |
 | Dhaka | `SHEET_OSD_DHAKA` | 1Kf5s3xtZ8dxdBKclbwj9RAISt-q8qiSF_tbzMwFzWmQ |
 
-A division with no variable set is skipped and reported. Division routes use `DIVISION_SYNC_SECRET`; the daily-report cron keeps `CRON_SECRET`. Other existing vars: `GOOGLE_OAUTH_*`, `SUPABASE_SERVICE_ROLE_KEY`.
+A division with no variable set is skipped and reported. Division routes use `DIVISION_SYNC_SECRET`; the response-time/Response Within cron accepts `CRON_SECRET` or `DIVISION_SYNC_SECRET`; the daily-report cron keeps `CRON_SECRET`. Other existing vars: `GOOGLE_OAUTH_*`, `SUPABASE_SERVICE_ROLE_KEY`.
 
 ## Check before the schedule runs
 ```
@@ -102,10 +115,15 @@ curl -H "Authorization: Bearer $DIVISION_SYNC_SECRET" "https://<app-domain>/api/
 ```
 Not added here: Vercel trigger changes are made by the project owner. Hobby plans limit cron frequency, so check the plan first.
 
+## Response mirror cron heartbeat
+
+Scheduled `/api/cron/division-response-times` runs record their start and finish in `app_config` under `cron:division-response-times:last`. The heartbeat includes the spreadsheet ID used for every division plus the AK:AM and U comparison/write/verification totals, so a missing environment variable, Sheets error, or failed read-back is visible without exposing sheet contents. The route allows 300 seconds so all eight divisions can complete in one invocation.
+
 ## Known gaps
 1. **Conflicts can wait.** A sheet edit blocked by a conflict is not retried automatically. The DB value stays and the sheet keeps the typed value until someone fixes it. Watch the `conflicts` output.
 2. **Non-layer conflicts remain protected.** `/api/divisions/refresh` propagates audited OSD changes to Q/R/S, but Final Response, Ops Status, Remarks, Validation, Category and other non-blank differences are still reported and left alone.
-3. **Column U conflict in the existing zone writer.** `lib/sheets.js` `escToRow` writes `issue_pick_time` into column U (Response Within) for ISD, OSD and CTG. That overwrites the formula. Fix before the zone writer runs on OSD again.
-4. **Sylhet Active AM2** holds a stray timestamp (`30-Nov-2026 4:04 PM`). Clear it before the first run. The writer does not touch AM.
-5. **Ops Issues triggers are installed per sheet by hand.** Until `installDivisionOpsEdit()` has been run on a division sheet, that division's J/K/L/M edits stay on the sheet. Sylhet first, then the other seven.
-6. **`ops_issues.team_lead_feedback`** is added by `supabase/migrations/034_ops_issues_team_lead_feedback.sql`. It was applied by hand to the live project on 1 Dec 2026; the migration is idempotent, so re-running it is a no-op.
+3. **Column U is DB-owned.** Do not replace it with a sheet formula or write `issue_pick_time` into it. The response-within cron is the only writer for division U; the zone writer leaves U untouched.
+4. **Historical timestamp gaps remain.** `AK:AM` only contains timestamps supported by the DB/audit evidence; missing Layer 2/3 times are not fabricated.
+5. **Timestamp mirror verification.** The cron rereads written `AK:AM` and `U` cells and reports any failed rows.
+6. **Ops Issues triggers are installed per sheet by hand.** Until `installDivisionOpsEdit()` has been run on a division sheet, that division's J/K/L/M edits stay on the sheet. Sylhet first, then the other seven.
+7. **`ops_issues.team_lead_feedback`** is added by `supabase/migrations/034_ops_issues_team_lead_feedback.sql`. It was applied by hand to the live project on 1 Dec 2026; the migration is idempotent, so re-running it is a no-op.

@@ -12,16 +12,51 @@ import vm from 'node:vm';
 // guard against that happening again.
 
 const SRC = readFileSync(new URL('../apps-script/division-sync.gs', import.meta.url), 'utf8');
+const PROTECTION_PREFIX = 'Division sync protected columns';
+const EXPECTED_PROTECTIONS = [
+  ['Active', 'A:P'], ['Active', 'U:Z'], ['Active', 'AC:AM'],
+  ['Ops Issues', 'A:B'], ['Ops Issues', 'I:R'],
+];
 
 const ACTIVE_HEADERS = ['Issue ID', 'Timestamp', 'Email Address'];
 
 // A minimal but honest Apps Script double: enough SpreadsheetApp / UrlFetchApp / ScriptApp to run the
 // functions under test, and a record of what was written.
-function load({ name = 'OSD Sylhet', props = {}, docProps = {}, tabs = {}, fetch = null, triggers = [] } = {}) {
+function load({ name = 'OSD Sylhet', props = {}, docProps = {}, tabs = {}, fetch = null, triggers = [], protections: initialProtections = {} } = {}) {
   const logs = [];
-  const calls = { fetch: [], inserted: [], written: [], cellWrites: [], deletedTriggers: [] };
+  const calls = { fetch: [], inserted: [], written: [], cellWrites: [], formats: [], deletedTriggers: [] };
   const created = [];
   const documentProperties = { ...docProps };
+  const protectionCalls = [];
+  const protections = Object.fromEntries(Object.entries(initialProtections).map(([tab, list]) => [tab, [...list]]));
+
+  function protectionOf(sheetName, a1) {
+    const list = protections[sheetName] ||= [];
+    const existing = list.find((p) => p.a1 === a1 || p.getDescription() === divisionProtectionDescription(sheetName, a1));
+    if (existing) return existing;
+    const p = {
+      a1,
+      description: '',
+      warningOnly: true,
+      domainEdit: true,
+      editors: [],
+      removed: false,
+      getRange: () => ({ getA1Notation: () => a1 }),
+      getDescription: () => p.description,
+      setDescription(value) { protectionCalls.push(['setDescription', sheetName, a1, value]); p.description = value; },
+      getWarningOnly: () => p.warningOnly,
+      setWarningOnly(value) { protectionCalls.push(['setWarningOnly', sheetName, a1, value]); p.warningOnly = value; },
+      getDomainEdit: () => p.domainEdit,
+      setDomainEdit(value) { protectionCalls.push(['setDomainEdit', sheetName, a1, value]); p.domainEdit = value; },
+      getEditors: () => p.editors,
+      addEditor(email) { protectionCalls.push(['addEditor', sheetName, a1, email]); p.editors.push(user(email)); },
+      removeEditor(editor) { protectionCalls.push(['removeEditor', sheetName, a1, editor.getEmail()]); p.editors = p.editors.filter((e) => e !== editor); },
+      remove() { protectionCalls.push(['remove', sheetName, a1]); p.removed = true; protections[sheetName] = list.filter((item) => item !== p); },
+    };
+    list.push(p);
+    return p;
+  }
+  const user = (email) => ({ getEmail: () => email });
 
   function range(sheetName, r, c, nr = 1, nc = 1) {
     const cells = (tabs[sheetName] && tabs[sheetName].rows) || [];
@@ -34,6 +69,7 @@ function load({ name = 'OSD Sylhet', props = {}, docProps = {}, tabs = {}, fetch
       getValue() { return (cells[r - 1] || [])[c - 1] ?? ''; },
       getFormula() { return ((tabs[sheetName] && tabs[sheetName].formulas) || [])[r - 1]?.[c - 1] || ''; },
       setValue(value) { calls.cellWrites.push({ sheet: sheetName, row: r, col: c, value }); },
+      setNumberFormat(format) { calls.formats.push({ sheet: sheetName, row: r, col: c, rows: nr, cols: nc, format }); },
       setValues(values) { calls.written.push({ sheet: sheetName, row: r, col: c, rows: nr, cols: nc, values }); },
       getRow() { return r; },
       getColumn() { return c; },
@@ -47,14 +83,23 @@ function load({ name = 'OSD Sylhet', props = {}, docProps = {}, tabs = {}, fetch
       getName: () => sheetName,
       getLastRow: () => t.rows.length,
       getLastColumn: () => (t.rows[0] || []).length,
+      getMaxRows: () => Math.max(1, t.rows.length),
       getRange: (...a) => range(sheetName, ...a),
+      getProtections: () => (protections[sheetName] || []).filter((p) => !p.removed),
       insertRows(at, n) { calls.inserted.push({ sheet: sheetName, at, n }); },
     };
   }
+  const originalRange = range;
+  range = function (sheetName, ...args) {
+    const result = originalRange(sheetName, ...args);
+    result.protect = () => protectionOf(sheetName, args[0]);
+    return result;
+  };
 
   const ss = {
     getName: () => name,
     getId: () => 'ss-test',
+    getOwner: () => user('Owner@Example.com'),
     getSheetByName: (t) => (tabs[t] ? sheetOf(t) : null),
   };
 
@@ -89,7 +134,7 @@ function load({ name = 'OSD Sylhet', props = {}, docProps = {}, tabs = {}, fetch
   };
   vm.createContext(sandbox);
   vm.runInContext(SRC, sandbox, { filename: 'division-sync.gs' });
-  return { ctx: sandbox, logs, calls, created, ss, sheetOf };
+  return { ctx: sandbox, logs, calls, created, ss, sheetOf, protectionCalls };
 }
 
 const okJson = (obj) => ({ getResponseCode: () => 200, getContentText: () => JSON.stringify(obj) });
@@ -99,19 +144,21 @@ const http = (code, obj = {}) => ({ getResponseCode: () => code, getContentText:
 // row back off it with getRange(). getLastColumn() is what a paste across several cells reports; the
 // script turns the edited span into the 0-based `changed` indexes it sends to the app.
 const editEvent = (sheet, col, row, lastCol = col) => ({
-  range: { getSheet: () => sheet, getColumn: () => col, getRow: () => row, getLastColumn: () => lastCol },
+  range: { getSheet: () => sheet, getColumn: () => col, getRow: () => row, getLastRow: () => row, getLastColumn: () => lastCol },
 });
 
 // ---------------------------------------------------------------- the guard
 
 test('the script defines its functions (an unterminated header comment would swallow the file)', () => {
   const { ctx } = load();
-  for (const fn of ['onDivisionEdit', 'onDivisionOpsEdit', 'sendRow', 'sendOpsRow', 'postToApp_',
+  for (const fn of ['onDivisionEdit', 'onDivisionOpsEdit', 'divisionOpsStampsForRow_', 'divisionOpsLegacyStampsForRow_',
+    'divisionOpsIssuesOnEdit', 'formatOpsIssueTimestamps', 'sendRow', 'sendOpsRow', 'postToApp_',
     'changedCols_', 'rejectedText_', 'installDivisionOpsEdit', 'removeDivisionOpsEdit',
     'syncDivisionFromDb', 'syncDivisionOpsFromDb',
     'fetchMissing', 'appendRows', 'refreshContext_', 'fetchRefresh_', 'previewDivisionRefresh',
     'refreshBlankDivisionRows_', 'logRefreshBlankDivisionRows_',
     'refreshDivisionFromDb', 'installDivisionSync', 'removeDivisionSync', 'installDivisionRefresh',
+    'installDivisionProtections', 'removeDivisionProtections',
     'removeDivisionRefresh', 'checkDivisionSetup', 'division_', 'secret_', 'api_', 'refreshApi_', 'authHeaders_']) {
     assert.equal(typeof ctx[fn], 'function', `${fn} is not defined - the file may be all comment`);
   }
@@ -213,6 +260,89 @@ test('a network throw is retried, not swallowed', () => {
   ctx.onDivisionEdit(editEvent(sheetOf('Active'), 17, 2));
   assert.equal(calls.fetch.length, 3);
   assert.ok(logs.some((l) => /FAILED/.test(l)));
+});
+
+// ---------------------------------------------------------------- Ops Issues timestamps
+
+test('Ops Issues stamps B when merchant or consignment is entered and never writes Q/R helpers', () => {
+  const { ctx } = load();
+  const now = new Date('2026-12-02T08:00:00Z');
+  const row = [];
+  row[3] = 'Shop';
+  const stamps = ctx.divisionOpsStampsForRow_(row, now);
+  assert.deepEqual(Object.keys(stamps), ['2']);
+  assert.equal(stamps[2], now);
+
+  row[2] = 'Shop';
+  row[10] = 'Picked';
+  assert.equal(Object.keys(ctx.divisionOpsStampsForRow_(row, now)).length, 0, 'raise time is stamped once');
+
+  row[17] = now;
+  row[10] = 'Not Resolved';
+  assert.equal(Object.keys(ctx.divisionOpsStampsForRow_(row, now)).length, 0, 'status changes do not create helper timestamps');
+});
+
+test('legacy Apps Script shim still fills missing Q/R without changing B or existing helpers', () => {
+  const { ctx } = load();
+  const now = new Date('2026-12-02T08:00:00Z');
+  const raisedAt = new Date('2026-12-02T07:00:00Z');
+  const row = [];
+  row[2] = raisedAt;
+  row[10] = 'Not Resolved';
+  const stamps = ctx.divisionOpsLegacyStampsForRow_(row, now);
+  assert.deepEqual(Object.keys(stamps).sort(), ['17', '18']);
+  assert.equal(stamps[17], now);
+  assert.equal(stamps[18], now);
+  assert.equal(row[2], raisedAt);
+
+  const pickedAt = new Date('2026-12-02T07:30:00Z');
+  row[17] = pickedAt;
+  const existing = ctx.divisionOpsLegacyStampsForRow_(row, now);
+  assert.deepEqual(Object.keys(existing), ['18']);
+  assert.equal(row[17], pickedAt);
+
+  row[10] = 'Raised';
+  assert.equal(Object.keys(ctx.divisionOpsLegacyStampsForRow_(row, now)).length, 0);
+});
+
+test('Ops Issues on-edit writes date-time values and normalises an existing B cell', () => {
+  const row = new Array(18).fill('');
+  row[3] = 'Shop';
+  row[1] = '02-Dec-2026';
+  const { ctx, calls, sheetOf } = load({ tabs: { 'Ops Issues': { rows: [['Issue ID'], row] } } });
+  ctx.divisionOpsIssuesOnEdit(editEvent(sheetOf('Ops Issues'), 4, 2));
+  assert.equal(calls.cellWrites.length, 0, 'existing B value is preserved');
+  assert.ok(calls.formats.some((f) => f.sheet === 'Ops Issues' && f.col === 2 && f.format === 'dd-MMM-yyyy hh:mm AM/PM'));
+});
+
+test('Ops Issues on-edit stamps a blank B cell with date-time format', () => {
+  const row = new Array(18).fill('');
+  row[3] = 'Shop';
+  const { ctx, calls, sheetOf } = load({ tabs: { 'Ops Issues': { rows: [['Issue ID'], row] } } });
+  ctx.divisionOpsIssuesOnEdit(editEvent(sheetOf('Ops Issues'), 4, 2));
+  assert.equal(calls.cellWrites.length, 1);
+  assert.equal(calls.cellWrites[0].col, 2);
+  assert.equal(Object.prototype.toString.call(calls.cellWrites[0].value), '[object Date]');
+  assert.equal(calls.formats[0].format, 'dd-MMM-yyyy hh:mm AM/PM');
+});
+
+test('Ops Issues status edits never create or normalize Q/R helper timestamps', () => {
+  const row = new Array(18).fill('');
+  row[1] = '02-Dec-2026 03:00 PM';
+  row[10] = 'Picked';
+  const { ctx, calls, sheetOf } = load({ tabs: { 'Ops Issues': { rows: [['Issue ID'], row] } } });
+  ctx.divisionOpsIssuesOnEdit(editEvent(sheetOf('Ops Issues'), 10, 2));
+  assert.equal(calls.cellWrites.length, 0);
+  assert.deepEqual(calls.formats.map((f) => [f.col, f.cols]), [[2, 1]]);
+});
+
+test('formatOpsIssueTimestamps reformats B without changing values or touching Q/R', () => {
+  const { ctx, calls } = load({ tabs: { 'Ops Issues': { rows: [['Issue ID'], ['OPS-1']] } } });
+  ctx.formatOpsIssueTimestamps();
+  assert.deepEqual(calls.formats.map((f) => [f.col, f.cols, f.format]), [
+    [2, 1, 'dd-MMM-yyyy hh:mm AM/PM'],
+  ]);
+  assert.equal(calls.cellWrites.length, 0);
 });
 
 // ---------------------------------------------------------------- DB -> sheet
@@ -375,6 +505,22 @@ test('refreshDivisionFromDb fills a blank cell and stamps AD/AE', () => {
   ]);
   assert.equal(out.filledCells, 1);
   assert.equal(out.stampedRows, 1);
+});
+
+test('refresh writes DB response timestamps to AK:AM even when no editable cell needs filling', () => {
+  const plan = refreshPlan({ cells: [] });
+  plan.derived = [{ row: 2, issue_id: 'OSD-1', y: '', cells: ['Pending', 'Pending', 'escalation needed'],
+    layer_times: ['22-Nov-2026 12:00 PM', '22-Nov-2026 01:00 PM', ''] }];
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 16: 'Return' })] } },
+    props: { DIVISION_SYNC_SECRET: 's' }, fetch: () => okJson(plan),
+  });
+  const out = ctx.refreshDivisionFromDb();
+  assert.equal(JSON.stringify(calls.written.find((w) => w.col === 37)), JSON.stringify({
+    sheet: 'Active', row: 2, col: 37, rows: 1, cols: 3,
+    values: [['22-Nov-2026 12:00 PM', '22-Nov-2026 01:00 PM', '']],
+  }));
+  assert.equal(out.filledCells, 0);
 });
 
 test('refresh never overwrites a non-blank cell and does not stamp a blocked row', () => {
@@ -544,22 +690,103 @@ test('legacy Cloudflare refresh override is ignored in favor of Vercel', () => {
 
 // ---------------------------------------------------------------- install / check
 
-test('installDivisionSync creates the on-edit trigger and all three timers', () => {
-  const { ctx, created } = load();
+test('installDivisionSync creates Active + Ops on-edit triggers and all three timers', () => {
+  const { ctx, created, protectionCalls } = load({ tabs: { Active: { rows: [ACTIVE_HEADERS] }, 'Ops Issues': { rows: [['Issue ID']] } } });
   ctx.installDivisionSync();
-  assert.equal(created.filter((c) => c[0] === 'onEdit').length, 1);
+  assert.deepEqual(created.filter((c) => c[0] === 'onEdit').map((c) => c[1]).sort(), ['divisionOpsIssuesOnEdit', 'onDivisionEdit']);
   const timers = created.filter((c) => c[0] === 'time');
   assert.equal(timers.length, 3);
   assert.deepEqual(timers.map((t) => t[1]).sort(), ['refreshDivisionFromDb', 'syncDivisionFromDb', 'syncDivisionOpsFromDb']);
   assert.ok(timers.every((t) => t[2] === 15));
+  assert.equal(protectionCalls.filter((c) => c[0] === 'setDescription').length, 5);
 });
 
 test('installDivisionSync does not duplicate existing triggers', () => {
-  const triggers = ['onDivisionEdit', 'syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb']
+  const triggers = ['onDivisionEdit', 'divisionOpsIssuesOnEdit', 'syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb']
     .map((fn) => ({ getHandlerFunction: () => fn }));
-  const { ctx, created } = load({ triggers });
+  const { ctx, created } = load({
+    triggers, tabs: { Active: { rows: [ACTIVE_HEADERS] }, 'Ops Issues': { rows: [['Issue ID']] } },
+  });
   ctx.installDivisionSync();
   assert.deepEqual(created, []);
+});
+
+function divisionProtectionDescription(tab, a1) {
+  return `${PROTECTION_PREFIX}: ${tab}!${a1}`;
+}
+
+function protectionDouble(a1, state = {}) {
+  return {
+    getRange: () => ({ getA1Notation: () => a1 }),
+    getDescription: () => state.description ?? '',
+    setDescription(value) { state.description = value; },
+    getWarningOnly: () => state.warningOnly ?? false,
+    setWarningOnly(value) { state.warningOnly = value; },
+    getDomainEdit: () => state.domainEdit ?? false,
+    setDomainEdit(value) { state.domainEdit = value; },
+    getEditors: () => state.editors ?? [],
+    addEditor(email) { state.editors = [...(state.editors || []), { getEmail: () => email }]; },
+    removeEditor(editor) { state.editors = (state.editors || []).filter((e) => e !== editor); },
+    remove() { state.removed = true; },
+  };
+}
+
+test('installDivisionProtections creates exactly the five requested owner-only ranges', () => {
+  const { ctx, protectionCalls } = load({ tabs: { Active: { rows: [ACTIVE_HEADERS] }, 'Ops Issues': { rows: [['Issue ID']] } } });
+  assert.deepEqual(Array.from(ctx.installDivisionProtections()), EXPECTED_PROTECTIONS.map(([tab, a1]) => `${tab}!${a1}`));
+  assert.deepEqual(protectionCalls.filter((c) => c[0] === 'setDescription').map((c) => c[3]).sort(), EXPECTED_PROTECTIONS.map(([tab, a1]) => `${PROTECTION_PREFIX}: ${tab}!${a1}`).sort());
+  for (const [tab, a1] of EXPECTED_PROTECTIONS) {
+    assert.ok(protectionCalls.some((c) => c[0] === 'setWarningOnly' && c[1] === tab && c[2] === a1 && c[3] === false));
+    assert.ok(protectionCalls.some((c) => c[0] === 'setDomainEdit' && c[1] === tab && c[2] === a1 && c[3] === false));
+  }
+});
+
+test('installDivisionProtections is idempotent and leaves unrelated protections alone', () => {
+  const unrelatedState = { description: 'Team protection' };
+  const managedState = {
+    description: `${PROTECTION_PREFIX}: Active!A:P`, warningOnly: true, domainEdit: true,
+    editors: [{ getEmail: () => 'outsider@example.com' }],
+  };
+  const { ctx, protectionCalls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS] }, 'Ops Issues': { rows: [['Issue ID']] } },
+    protections: { Active: [protectionDouble('Q:T', unrelatedState), protectionDouble('A:P', managedState)] },
+  });
+  ctx.installDivisionProtections();
+  ctx.installDivisionProtections();
+  assert.equal(protectionCalls.filter((c) => c[0] === 'setDescription').length, 4);
+  assert.equal(unrelatedState.description, 'Team protection');
+  assert.equal(unrelatedState.warningOnly, undefined);
+  assert.equal(unrelatedState.domainEdit, undefined);
+  assert.equal(managedState.warningOnly, false);
+  assert.equal(managedState.domainEdit, false);
+  assert.deepEqual(managedState.editors.map((e) => e.getEmail()), ['Owner@Example.com']);
+});
+
+test('installDivisionProtections rejects an unmanaged protection on a requested range', () => {
+  const { ctx, protectionCalls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS] }, 'Ops Issues': { rows: [['Issue ID']] } },
+    protections: { 'Ops Issues': [protectionDouble('I:R', { description: 'Existing team rule' })] },
+  });
+  assert.throws(() => ctx.installDivisionProtections(), /unmanaged protection already exists for Ops Issues!I:R/);
+  assert.ok(protectionCalls.every((c) => c[0] !== 'remove'));
+});
+
+test('removeDivisionProtections removes only managed protections', () => {
+  const managedState = { description: `${PROTECTION_PREFIX}: Active!A:P` };
+  const unrelatedState = { description: 'Team protection' };
+  const { ctx } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS] }, 'Ops Issues': { rows: [['Issue ID']] } },
+    protections: { Active: [protectionDouble('A:P', managedState), protectionDouble('Q:T', unrelatedState)] },
+  });
+  ctx.removeDivisionProtections();
+  assert.equal(managedState.removed, true);
+  assert.equal(unrelatedState.removed, undefined);
+});
+
+test('installDivisionSync installs protections as well as triggers', () => {
+  const { ctx, protectionCalls } = load({ tabs: { Active: { rows: [ACTIVE_HEADERS] }, 'Ops Issues': { rows: [['Issue ID']] } } });
+  ctx.installDivisionSync();
+  assert.equal(protectionCalls.filter((c) => c[0] === 'setDescription').length, 5);
 });
 
 test('checkDivisionSetup reports the division and where it came from', () => {
@@ -572,6 +799,7 @@ test('checkDivisionSetup reports the division and where it came from', () => {
   assert.ok(logs.some((l) => /spreadsheet name "OSD Meghna"/.test(l)));
   assert.ok(logs.some((l) => /Secret      : set \(8 chars\)/.test(l)));
   assert.ok(logs.some((l) => /Triggers    : NONE/.test(l)));
+  assert.ok(logs.some((l) => /protections: NONE - run installDivisionProtections\(\)/.test(l)));
 });
 
 test('checkDivisionSetup warns when the detected division is not one of the 8', () => {

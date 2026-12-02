@@ -7,7 +7,7 @@ import { applyAction, applyValidation } from '../../../../lib/opsLifecycle.mjs';
 import { saveKamFeedback, applyLifecycle, applyValidationChange, OpsError } from '../../../../lib/opsIssueSync';
 export const dynamic = 'force-dynamic';
 
-const ISSUE_COLS = 'issue_id,kam_name,issue_status,validation,validated_at,validated_by,raised_at,pick_due_at,picked_at,picked_by,in_progress_at,resolve_due_at,closed_at,closed_by,sheet_spreadsheet_id,sheet_row_number';
+const ISSUE_COLS = 'issue_id,kam_name,issue_status,validation,validated_at,validated_by,raised_at,pick_due_at,picked_at,picked_by,in_progress_at,resolve_due_at,closed_at,closed_by,sheet_spreadsheet_id,sheet_row_number,sla_projection_enabled_at';
 
 const fail = (status, error) => NextResponse.json({ error }, { status });
 
