@@ -6,7 +6,7 @@ import { drainQueuedSheets } from '../../../../lib/sheetQueueCron.mjs';
 // Vercel Cron sends Authorization: Bearer $CRON_SECRET. This is the reliable
 // DB -> sheet worker for the OSD master (and the other hub/route sheets).
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 const RUN_KEY = 'cron:drain-sheet-queue:last';
 

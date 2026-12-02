@@ -15,6 +15,7 @@ test('cron routes bypass session middleware before the Supabase auth client is c
 
 test('scheduled drain invocations persist a heartbeat for operations', () => {
   const src = readFileSync(new URL('app/api/cron/drain-sheet-queue/route.js', root), 'utf8');
+  assert.match(src, /maxDuration = 300/);
   assert.match(src, /x-vercel-cron-schedule/);
   assert.match(src, /cron:drain-sheet-queue:last/);
   assert.match(src, /status: authorized \? 'started' : 'unauthorized'/);
