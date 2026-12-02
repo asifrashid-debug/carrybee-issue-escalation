@@ -13,6 +13,23 @@ import { lockedBox, routesForCategory, zoneSlaDays, NO_ROUTES } from '../lib/cat
 
 const CM = 'CM';
 
+// How many times the browser asks the server to continue a drain (each call writes up to 10 queued sheet rows).
+const DRAIN_CALLS = 5;
+
+// Writes the queued sheet rows after a submit. Runs in the background: the submit answer never waits for the sheet.
+// The server answers { busy, more, done, failed }; `more` means the per-call limit was hit, so drain again.
+// A busy sheet or a network failure ends the loop: the rows stay queued and the next submit (or /api/sync/drain) picks them up.
+async function drainSheets(zone) {
+  for (let i = 0; i < DRAIN_CALLS; i++) {
+    try {
+      const res = await fetch('/api/sync/drain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ zone }) });
+      if (!res.ok) return;
+      const r = await res.json().catch(() => ({}));
+      if (!r.more) return;
+    } catch { return; }
+  }
+}
+
 // Routing boxes at the start (and after a submit). MX starts with HUB ticked, which is where MX issues always went before.
 const startRoutes = (kam) => ({ hub: !kam, ir: false, central_sort: false, tnl: false });
 
@@ -202,6 +219,7 @@ export default function EscalationForm({ channel }) {
     const j = await res.json().catch(() => ({})); setBusy(false);
     if (!res.ok) { setErr(j.error || 'Submit failed'); return; }
     setMsg({ id: j.data.issue_id, warn: j.duplicate_warning, kam: j.data.kam_name, zone: j.data.zone, at: j.data.submitted_at });
+    drainSheets(j.data.zone);
     setForm((f) => ({ ...f, consignment_id: '', merchant_name: '', concern_hub: '', issue_category: '', issue_sub_category: '', issue_details: '', kam_name: '' }));
     setBiz(null);
     setHubAuto(null); setHubLookup({ state: 'idle', message: '' });
@@ -223,7 +241,7 @@ export default function EscalationForm({ channel }) {
       <div>
         <div className="kicker">{`Form · ${channel}`}</div>
         <h1>{isKam ? 'New KAM escalation' : 'New MX escalation'}</h1>
-        <p className="sub">{`Saved to the database first. The sheet push is queued, and the issue appears in the tracker within 5 seconds. Channel is fixed to ${channel}.`}</p>
+        <p className="sub">{`Saved to the database first. The sheet push is queued and written in the background. Channel is fixed to ${channel}.`}</p>
       </div>
     </div>
     <div className="kform-layout">
@@ -352,7 +370,7 @@ export default function EscalationForm({ channel }) {
         <ol className="kside-steps">
           <li><b>Saved first.</b> The escalation is written to the database before anything else.</li>
           <li><b>Sheet push queued.</b> The zone sheet is updated in the background.</li>
-          <li><b>Visible in the tracker</b> within about 5 seconds, with its Issue ID.</li>
+          <li><b>Visible in the tracker</b> right away, with its Issue ID.</li>
         </ol>
       </div>
       <div className="kside-card">

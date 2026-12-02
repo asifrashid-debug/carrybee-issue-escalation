@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabase';
-import { pushToSheet } from '../../../lib/sheets';
+import { sheetIdForZone } from '../../../lib/sheets';
+import { irSheetId } from '../../../lib/irSheet';
+import { sortTnlSheetId } from '../../../lib/sortTnlRoutes.mjs';
+import { enqueueHubWrite, enqueueIrWrite, enqueueRouteWrite } from '../../../lib/sheetQueue.mjs';
 import { isoWeek } from '../../../lib/time';
 import { loadScope, scopeFilter } from '../../../lib/visibility';
 import { requireUser } from '../../../lib/session';
@@ -14,7 +17,6 @@ import { notifyNewCmIssue } from '../../../lib/notify';
 import { nextCmOwner } from '../../../lib/cmAssign';
 import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteListFilter } from '../../../lib/irEscalation.mjs';
 import { routesForCategory, zoneSlaDays } from '../../../lib/categoryRouting.mjs';
-import { queueIrSync, queueRouteSync } from '../../../lib/escalationSync';
 import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -40,18 +42,6 @@ async function stampEscalations(sb, rows, now) {
 async function audit(sb, issue_id, field, oldV, newV, actor, source) {
   await sb.from('audit_log').insert({ issue_id, field_name: field, old_value: oldV ? String(oldV) : null, new_value: newV ? String(newV) : null, actor_email: actor, source });
 }
-async function queueSync(sb, esc, direction='db_to_sheet') {
-  const { data, error } = await sb.from('sync_log').insert({ direction, issue_id: esc.issue_id, spreadsheet_id: null, status: 'queued', payload: esc }).select().single();
-  if (error) return;
-  try {
-    const r = await pushToSheet(esc);
-    await sb.from('sync_log').update({ status: 'success', updated_at: new Date().toISOString() }).eq('id', data.id);
-    await sb.from('escalations').update({ last_synced_at: new Date().toISOString(), sheet_row_number: r.row }).eq('issue_id', esc.issue_id);
-  } catch (e) {
-    await sb.from('sync_log').update({ status: 'failed', error_message: String(e.message||e), retries: 1, updated_at: new Date().toISOString() }).eq('id', data.id);
-  }
-}
-
 
 export async function GET(req) {
   const auth = await requireUser(); if (auth.response) return auth.response; const session = auth.user;
@@ -232,10 +222,10 @@ export async function POST(req) {
   const { data, error } = await sb.from('escalations').insert(row).select().single();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   await audit(sb, data.issue_id, 'create', null, data.issue_id, session.email, 'form');
-  if (data.route_hub) await queueSync(sb, data);
-  if (data.route_ir) await queueIrSync(sb, data);
-  if (data.route_central_sort) await queueRouteSync(sb, data, 'central_sort');
-  if (data.route_tnl) await queueRouteSync(sb, data, 'tnl');
+  if (data.route_hub) await enqueueHubWrite(sb, data, sheetIdForZone(data.zone));
+  if (data.route_ir) await enqueueIrWrite(sb, data, irSheetId());
+  if (data.route_central_sort) await enqueueRouteWrite(sb, data, 'central_sort', sortTnlSheetId('central_sort'));
+  if (data.route_tnl) await enqueueRouteWrite(sb, data, 'tnl', sortTnlSheetId('tnl'));
   // Bell + sound for CM members and CM leads when the issue is CM-assigned. Never blocks the response.
   await notifyNewCmIssue(sb, data);
   return NextResponse.json({ data, duplicate_warning }, { status: 201 });

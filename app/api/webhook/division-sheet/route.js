@@ -12,9 +12,10 @@ import { guardFinalResponse, applyWrites, revertWrite, batchByOption } from '../
 // Division sheet -> DB, fired by the Apps Script on-edit trigger in apps-script/division-sync.gs.
 // This is the event-driven half of the division sync; /api/sync/divisions is the polling half.
 //
-// POST { secret, division, row, values: [39 cells of the Active row] }
+// POST { secret, division, row, values: [39 cells of the Active row], changed: [0-based indexes the edit touched] }
 // The script sends the whole row (not just the edited cell) so a multi-cell paste is planned in one pass,
-// by the same planPullRow() the polling path uses.
+// by the same planPullRow() the polling path uses. `changed` narrows that pass to the cells this edit touched,
+// and makes an edited response column (Q/R/S/T/AA/AB) win over a newer DB value.
 //
 // Auth: Authorization: Bearer $DIVISION_SYNC_SECRET, or { secret } in the body (matches apps-script/division-sync.gs).
 // Writes: escalations (guarded), audit_log, sync_log, notifications. Then back to the sheet:
@@ -39,6 +40,9 @@ export async function POST(req) {
   const division = String(body.division || '').trim();
   const sheetRow = Number(body.row) || 0;
   const values = Array.isArray(body.values) ? body.values.map((v) => (v === null || v === undefined ? '' : v)) : null;
+  // The 0-based column indexes the sheet edit touched, sent by apps-script/division-sync.gs. With them, only those
+  // cells are written back and an edited response column wins over a newer DB value (lib/divisionPull.mjs).
+  const changedIdx = Array.isArray(body.changed) ? body.changed.map(Number).filter(Number.isFinite) : null;
 
   if (!DIVISIONS.includes(division)) return bad(`unknown division ${division}`);
   if (!sheetRow) return bad('row (1-based sheet row) required');
@@ -72,7 +76,7 @@ export async function POST(req) {
     } catch { /* conservative fallback in planPullRow */ }
   }
 
-  const plan = planPullRow(values, dbRow, { division, hubs, dbChangedFields });
+  const plan = planPullRow(values, dbRow, { division, hubs, dbChangedFields, changedIdx });
   if (plan.action === 'skip') {
     return NextResponse.json({ ok: true, division, row: sheetRow, issue_id: issueId, skipped: plan.reason });
   }

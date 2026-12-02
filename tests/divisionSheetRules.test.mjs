@@ -188,5 +188,8 @@ test('division webhook keeps the AE baseline stale while a row has unresolved co
   assert.match(src, /advanceAe: plan\.conflicts\.length === 0/);
   assert.doesNotMatch(src, /stampData/, 'the AD/AE stamp is built by applyWrites, not inline in the route');
   assert.match(src, /loadIssueFieldChanges\(/);
-  assert.match(src, /planPullRow\(values, dbRow, \{ division, hubs, dbChangedFields \}\)/);
+  // Both conflict inputs must reach the planner: the audit history (field-level newest-wins) and the
+  // indexes the sheet edit touched (split rule: an edited response column wins over a newer DB value).
+  assert.match(src, /planPullRow\(values, dbRow, \{ division, hubs, dbChangedFields, changedIdx \}\)/);
+  assert.match(src, /Array\.isArray\(body\.changed\)/, 'the touched columns come from the Apps Script trigger');
 });
