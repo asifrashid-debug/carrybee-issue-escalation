@@ -18,6 +18,8 @@ The cron drain:
 
 `/api/cron/*` bypasses session middleware before the Supabase auth client is created; each route still enforces its own bearer secret. Scheduled drain invocations also write a heartbeat to `app_config` at `cron:drain-sheet-queue:last`, including `started`, `unauthorized`, `done`, or `error` status.
 
+The `sync_log_status_check` constraint must allow `processing`; migration `034_allow_processing_sheet_queue.sql` adds that state while retaining the legacy `sending` value.
+
 ## Verify
 
 In Supabase:
