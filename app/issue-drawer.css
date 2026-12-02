@@ -191,41 +191,47 @@ html[data-theme=dark] .id-field .inp{background:#0E0F12;border-color:#2A2E36;col
 
 @media (max-width:640px){
   .id-scrim{display:none!important}
-  .id-drawer{left:0;right:0;width:100%;border-left:0;box-shadow:none;padding-top:env(safe-area-inset-top)}
-  .id-topbar{padding:10px 16px 0;gap:8px}
+  /* On small screens the drawer is the scroll container. A fixed header plus a
+     fixed footer used to leave the tab content with almost no usable height. */
+  .id-drawer{left:0;right:0;bottom:auto;width:100%;height:100vh;height:100dvh;border-left:0;box-shadow:none;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .id-drawer-head{display:contents}
+  .id-topbar{padding:calc(8px + env(safe-area-inset-top)) 14px 0;gap:8px}
   .id-topbar-main{gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
   .id-topbar-main::-webkit-scrollbar{display:none}
   .id-topbar-main>*{flex:0 0 auto}
+  .id-issue-id{padding:6px 8px;font-size:12px}
+  .id-status-pill{height:26px;padding:0 8px;font-size:12px}
   .id-close{width:44px;height:44px;font-size:24px}
-  .id-hero{padding:10px 16px 0}
-  .id-hero h2{font-size:25px}
-  .id-hero-sub{font-size:15px}
-  .id-hero-meta{font-size:13px}
-  .id-stepper{margin:18px 16px 0}
-  .id-stepper li{font-size:11.5px;letter-spacing:.02em}
-  .id-sla-strip{margin:16px 16px 0}
-  .id-sla-item{padding:9px 10px}
-  .id-sla-item .id-label{font-size:12px}
-  .id-sla-item strong{font-size:15px}
-  .id-next{margin:12px 16px 14px;padding:11px 12px;align-items:flex-start}
-  .id-next-icon{width:22px;height:22px}
-  .id-next-copy strong{font-size:16px}
-  .id-next-copy small{font-size:14px}
-  .id-next{flex-wrap:wrap}
-  .id-next-copy{flex:1 1 calc(100% - 40px)}
-  .id-next-action{height:40px;padding:0 12px;margin-left:34px;font-size:14px}
-  .id-next-helper{margin-left:34px}
-  .id-tabs-wrap{padding:0 16px}
-  .id-tabs button{height:48px;padding:0 9px;font-size:15px}
+  .id-hero{padding:8px 14px 0}
+  .id-hero h2{font-size:24px}
+  .id-hero-sub{margin-top:3px;font-size:14px}
+  .id-hero-meta{margin-top:4px;font-size:12.5px}
+  .id-stepper{margin:14px 14px 0}
+  .id-stepper li{gap:5px;font-size:11px;letter-spacing:.02em}
+  .id-sla-strip{margin:12px 14px 0}
+  .id-sla-item{padding:7px 8px}
+  .id-sla-item .id-label{margin-bottom:3px;font-size:10.5px}
+  .id-sla-item strong{font-size:13.5px}
+  .id-next{margin:10px 14px 12px;padding:9px 10px;gap:8px;align-items:flex-start;flex-wrap:wrap}
+  .id-next-icon{width:22px;height:22px;font-size:12px}
+  .id-next-copy{flex:1 1 130px;gap:1px}
+  .id-next-copy .id-label{font-size:10.5px}
+  .id-next-copy strong{font-size:15px}
+  .id-next-copy small{font-size:13px}
+  .id-next-action{max-width:45%;height:40px;padding:0 10px;font-size:14px}
+  .id-next-helper{font-size:12px}
+  .id-tabs-wrap{position:sticky;top:0;z-index:5;padding:0 14px;background:var(--card)}
+  .id-tabs{width:100%}
+  .id-tabs button{flex:1;justify-content:center;height:44px;padding:0 6px;font-size:14px}
   .id-tabs-aside{display:none}
-  .id-content{padding:20px 16px calc(24px + env(safe-area-inset-bottom))}
+  .id-content{flex:none;min-height:0;overflow:visible;padding:18px 14px 22px;scrollbar-gutter:auto}
   .id-layout{gap:20px}
   .id-side-col{grid-template-columns:minmax(0,1fr)}
   .id-section{padding-bottom:18px;margin-bottom:18px}
-  .id-footer{padding:11px 16px calc(11px + env(safe-area-inset-bottom))}
+  .id-footer{position:sticky;bottom:0;z-index:6;margin-top:auto;padding:9px 14px calc(9px + env(safe-area-inset-bottom));background:var(--card);box-shadow:0 -6px 18px -14px rgba(15,23,42,.45)}
   .id-footer-note{display:none}
   .id-footer-actions{width:100%}
-  .id-footer .id-btn{flex:1;min-width:0;height:46px;font-size:15px}
+  .id-footer .id-btn{flex:1;min-width:0;height:44px;font-size:14px}
   .id-footer .id-btn-primary{flex:1.6;min-width:0}
   .id-field .inp{font-size:16px;padding:10px 11px}
   .id-form-actions{flex-direction:column}
