@@ -78,12 +78,28 @@ function Field({ label, children }) {
 }
 
 // Side drawer for one IR issue. The server checks who may change the KAM Status (raiser, team lead, admin).
-function IrDrawer({ issue: d, onClose, onSaved }) {
-  const [status, setStatus] = useState(d.ir_kam_status || '');
+function IrDrawer({ issue: summary, onClose, onSaved }) {
+  const [detail, setDetail] = useState(null);
+  const [status, setStatus] = useState(summary.ir_kam_status || '');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(null);
   const [err, setErr] = useState(null);
   const [mail, setMail] = useState({ state: 'loading', messages: [], note: null, error: null });
+  const d = { ...summary, ...(detail || {}) };
+
+  // Full detail-only fields are loaded from the per-issue endpoint, not copied into every list row.
+  useEffect(() => {
+    let cancelled = false;
+    fetch(`/api/escalations/${encodeURIComponent(summary.issue_id)}`, { cache: 'no-store' })
+      .then(async (r) => {
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || 'Could not load the issue details.');
+        return j.data;
+      })
+      .then((data) => { if (!cancelled) { setDetail(data); setStatus(data.ir_kam_status || ''); } })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [summary.issue_id]);
 
   // Mails with this issue's subject line, from the mailbox (read-only).
   useEffect(() => {
