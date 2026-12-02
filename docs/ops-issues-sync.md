@@ -6,6 +6,8 @@ All eight divisional `Ops Issues` tabs are now sources of `public.ops_issues`, a
 
 The shared row model remains A:L. M (Team Lead Feedback), N:P (Response Within and SLA formulas), and Q:R (helper timestamps) are not part of the DB record. A division Ops append copies an existing N:P formula row to the new row when one is available; existing formula cells are never overwritten. A:L values are written with `RAW`; only copied N:P formulas and generated Q:R helper timestamps use `USER_ENTERED`, so user-owned text beginning with `=` remains text.
 
+Division Ops rows also have a timestamp backstop: when B is blank but C or D is filled, the sync writes the DB `raised_at` (or the new row's lifecycle time). Every division sync applies a date + time number format to B and Q:R, fixing older date-only displays without changing stored values. The Apps Script `divisionOpsIssuesOnEdit` trigger provides the same stamp immediately on manual entry.
+
 Server-side appends cannot fire the Apps Script `onEdit` stampler. Appended rows therefore copy DB `picked_at` and `closed_at` into Q:R when those timestamps exist; the division KAM tracker also gets these helpers when it is projected. A division adopting a non-`Raised` status receives a pick timestamp, and a closed status receives both pick and close timestamps, when missing.
 
 ## Data flow

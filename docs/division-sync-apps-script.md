@@ -7,6 +7,7 @@ Both directions run on Google's own trigger scheduler:
 | Direction | Trigger | What happens |
 |---|---|---|
 | Sheet → DB | `onDivisionEdit(e)` | On-edit trigger POSTs the edited Active row to `/api/webhook/division-sheet`. Sub-second. |
+| Ops Issues | `divisionOpsIssuesOnEdit(e)` | Stamps B when Consignment ID or Merchant Name is first entered; stamps Q/R on status changes; keeps date + time format. |
 | DB → Sheet | `syncDivisionFromDb()` | Time-driven trigger POSTs the sheet's existing Issue IDs to `/api/divisions/feed`, gets back the missing rows, appends them with `SpreadsheetApp`. Every 15 min. |
 | DB → Sheet | `refreshDivisionFromDb()` | Time-driven trigger fills blanks and propagates audited OSD Layer 1/2/3 changes into existing Q/R/S cells. Every 15 min. |
 
@@ -25,7 +26,8 @@ Both directions run on Google's own trigger scheduler:
 2. Paste `apps-script/division-sync.gs`.
 3. **Project Settings → Script Properties → Add property**: `DIVISION_SYNC_SECRET` = the `DIVISION_SYNC_SECRET` value from Vercel.
 4. Run `checkDivisionSetup()` — it prints the detected division **and where it came from**, warns if the division is not one of the 8, and warns if `Active!A1` is not `Issue ID`.
-5. Run `installDivisionSync()` once and authorise it. It installs the on-edit trigger plus the feed, Ops Issues and guarded-refresh timers. It is idempotent, so running it again does not duplicate triggers.
+5. Run `installDivisionSync()` once and authorise it. This installs both the Active webhook trigger and the Ops Issues timestamp trigger.
+6. Run `formatOpsIssueTimestamps()` once. It changes existing Ops Issues B/Q/R cells from date-only to date + time without changing their stored values.
 
 `checkDivisionSetup()` is the thing to run first whenever anything looks wrong. To undo: `removeDivisionSync()`.
 

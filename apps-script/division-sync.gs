@@ -17,8 +17,11 @@
  *      DIVISION below or add a DIVISION script property.
  *   3. Project Settings > Script Properties > add  DIVISION_SYNC_SECRET = <DIVISION_SYNC_SECRET from Vercel>
  *   4. Run checkDivisionSetup() and confirm which division it detected.
- *   5. Run installDivisionSync() once and authorise it.
- *   6. Run installDivisionRefresh() once to schedule the guarded refresh every 15 minutes. It is
+ *   5. Run installDivisionSync() once and authorise it. This installs both the Active webhook
+ *      trigger and the Ops Issues timestamp trigger.
+ *   6. Run formatOpsIssueTimestamps() once to change existing Ops Issues B/Q/R cells from
+ *      date-only to date + time. It does not alter the stored values.
+ *   7. Run installDivisionRefresh() once to schedule the guarded refresh every 15 minutes. It is
  *      idempotent and will not create a duplicate timer.
  */
 
@@ -26,6 +29,10 @@ var API = 'https://carrybee-escalation-tracker.vercel.app';
 var SHEET_TAB = 'Active';
 var HEADER_ROW = 1;
 var ACTIVE_WIDTH = 39;          // A:AM
+var OPS_ISSUES_SHEET = 'Ops Issues';
+var OPS_COL = { RAISE: 2, CONSIGNMENT: 3, MERCHANT: 4, STATUS: 10, PICK_DONE: 17, RESOLVED: 18 };
+var OPS_LAST_COL = 18;
+var OPS_TIME_FORMAT = 'dd-MMM-yyyy hh:mm AM/PM';
 var SECRET_PROP = 'DIVISION_SYNC_SECRET';
 var REFRESH_API_PROP = 'REFRESH_API'; // optional Preview URL; refresh and audit calls use it
 var REFRESH_RECEIPTS_PREFIX = 'DIVISION_REFRESH_RECEIPTS_'; // pending OSD -> sheet audit receipts (no secret)
@@ -107,6 +114,70 @@ function onDivisionEdit(e) {
   if (!issueId) return;
 
   sendRow(issueId, row, values, secret);
+}
+
+/** Pure Ops Issues timestamp rules. rowVals is indexed by 1-based column number. */
+function divisionOpsStampsForRow_(rowVals, now) {
+  var out = {};
+  var filled = function (v) { return v !== undefined && v !== null && String(v).trim() !== ''; };
+  var raiseEmpty = !filled(rowVals[OPS_COL.RAISE]);
+  if (raiseEmpty && (filled(rowVals[OPS_COL.CONSIGNMENT]) || filled(rowVals[OPS_COL.MERCHANT]))) {
+    out[OPS_COL.RAISE] = now;
+  }
+  var raiseNow = raiseEmpty ? out[OPS_COL.RAISE] : rowVals[OPS_COL.RAISE];
+  var status = filled(rowVals[OPS_COL.STATUS]) ? String(rowVals[OPS_COL.STATUS]).trim() : '';
+  if (raiseNow && status !== '' && status !== 'Raised') {
+    if (!filled(rowVals[OPS_COL.PICK_DONE])) out[OPS_COL.PICK_DONE] = now;
+    if ((status === 'Resolved' || status === 'Not Resolved') && !filled(rowVals[OPS_COL.RESOLVED])) {
+      out[OPS_COL.RESOLVED] = now;
+    }
+  }
+  return out;
+}
+
+/** Installable on-edit trigger for Ops Issues timestamps on division sheets. */
+function divisionOpsIssuesOnEdit(e) {
+  if (!e || !e.range) return;
+  var sheet = e.range.getSheet();
+  if (sheet.getName() !== OPS_ISSUES_SHEET) return;
+  var r0 = e.range.getRow();
+  var r1 = e.range.getLastRow();
+  if (r0 < 2) return;
+  var cLo = e.range.getColumn();
+  var cHi = e.range.getLastColumn();
+  var relevant = [OPS_COL.CONSIGNMENT, OPS_COL.MERCHANT, OPS_COL.STATUS];
+  var touches = relevant.some(function (c) { return c >= cLo && c <= cHi; });
+  if (!touches) return;
+
+  var now = new Date();
+  var n = r1 - r0 + 1;
+  var data = sheet.getRange(r0, 1, n, OPS_LAST_COL).getValues();
+  for (var i = 0; i < n; i++) {
+    var rowVals = {};
+    for (var c = 1; c <= OPS_LAST_COL; c++) rowVals[c] = data[i][c - 1];
+    var stamps = divisionOpsStampsForRow_(rowVals, now);
+    Object.keys(stamps).forEach(function (c) {
+      var cell = sheet.getRange(r0 + i, Number(c));
+      cell.setValue(stamps[c]);
+      cell.setNumberFormat(OPS_TIME_FORMAT);
+    });
+    // Also normalise an existing raise time on the edited row; older division
+    // sheets used a date-only format even when the value contained a time.
+    if (rowVals[OPS_COL.RAISE] !== undefined && rowVals[OPS_COL.RAISE] !== null && String(rowVals[OPS_COL.RAISE]).trim() !== '') {
+      sheet.getRange(r0 + i, OPS_COL.RAISE).setNumberFormat(OPS_TIME_FORMAT);
+    }
+  }
+}
+
+/** One-time repair: show existing B/Q/R values as date + time, without changing them. */
+function formatOpsIssueTimestamps() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName(OPS_ISSUES_SHEET);
+  if (!sheet) throw new Error(OPS_ISSUES_SHEET + ' tab not found');
+  var rows = Math.max(1, sheet.getMaxRows() - 1);
+  sheet.getRange(2, OPS_COL.RAISE, rows, 1).setNumberFormat(OPS_TIME_FORMAT);
+  sheet.getRange(2, OPS_COL.PICK_DONE, rows, 2).setNumberFormat(OPS_TIME_FORMAT);
+  Logger.log('Formatted Ops Issues B/Q/R as date + time through row ' + sheet.getMaxRows());
 }
 
 /** POST one Active row to the app, with retry. The whole row is sent so a multi-cell paste is one request. */
@@ -614,16 +685,17 @@ function installDivisionSync() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var handlers = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); });
   if (handlers.indexOf('onDivisionEdit') < 0) ScriptApp.newTrigger('onDivisionEdit').forSpreadsheet(ss).onEdit().create();
+  if (handlers.indexOf('divisionOpsIssuesOnEdit') < 0) ScriptApp.newTrigger('divisionOpsIssuesOnEdit').forSpreadsheet(ss).onEdit().create();
   ['syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb'].forEach(function (fn) {
     if (handlers.indexOf(fn) < 0) ScriptApp.newTrigger(fn).timeBased().everyMinutes(PULL_MINUTES).create();
   });
-  Logger.log('Installed for ' + division_().division + ' (' + division_().source + '): on-edit + every ' + PULL_MINUTES + ' min (including guarded refresh)');
+  Logger.log('Installed for ' + division_().division + ' (' + division_().source + '): Active + Ops Issues on-edit, every ' + PULL_MINUTES + ' min sync/refresh');
 }
 
 /** Run once per sheet to undo installDivisionSync(). */
 function removeDivisionSync() {
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    if (['onDivisionEdit', 'syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb'].indexOf(t.getHandlerFunction()) >= 0) {
+    if (['onDivisionEdit', 'divisionOpsIssuesOnEdit', 'syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb'].indexOf(t.getHandlerFunction()) >= 0) {
       ScriptApp.deleteTrigger(t);
     }
   });

@@ -19,7 +19,7 @@ const ACTIVE_HEADERS = ['Issue ID', 'Timestamp', 'Email Address'];
 // functions under test, and a record of what was written.
 function load({ name = 'OSD Sylhet', props = {}, docProps = {}, tabs = {}, fetch = null, triggers = [] } = {}) {
   const logs = [];
-  const calls = { fetch: [], inserted: [], written: [], cellWrites: [], deletedTriggers: [] };
+  const calls = { fetch: [], inserted: [], written: [], cellWrites: [], formats: [], deletedTriggers: [] };
   const created = [];
   const documentProperties = { ...docProps };
 
@@ -34,6 +34,7 @@ function load({ name = 'OSD Sylhet', props = {}, docProps = {}, tabs = {}, fetch
       getValue() { return (cells[r - 1] || [])[c - 1] ?? ''; },
       getFormula() { return ((tabs[sheetName] && tabs[sheetName].formulas) || [])[r - 1]?.[c - 1] || ''; },
       setValue(value) { calls.cellWrites.push({ sheet: sheetName, row: r, col: c, value }); },
+      setNumberFormat(format) { calls.formats.push({ sheet: sheetName, row: r, col: c, rows: nr, cols: nc, format }); },
       setValues(values) { calls.written.push({ sheet: sheetName, row: r, col: c, rows: nr, cols: nc, values }); },
       getRow() { return r; },
       getColumn() { return c; },
@@ -47,6 +48,7 @@ function load({ name = 'OSD Sylhet', props = {}, docProps = {}, tabs = {}, fetch
       getName: () => sheetName,
       getLastRow: () => t.rows.length,
       getLastColumn: () => (t.rows[0] || []).length,
+      getMaxRows: () => Math.max(1, t.rows.length),
       getRange: (...a) => range(sheetName, ...a),
       insertRows(at, n) { calls.inserted.push({ sheet: sheetName, at, n }); },
     };
@@ -97,13 +99,16 @@ const http = (code, obj = {}) => ({ getResponseCode: () => code, getContentText:
 
 // An on-edit event. The range's sheet must be the real stub, because onDivisionEdit reads the whole
 // row back off it with getRange().
-const editEvent = (sheet, col, row) => ({ range: { getSheet: () => sheet, getColumn: () => col, getRow: () => row } });
+const editEvent = (sheet, col, row, lastRow = row, lastCol = col) => ({
+  range: { getSheet: () => sheet, getColumn: () => col, getRow: () => row, getLastRow: () => lastRow, getLastColumn: () => lastCol },
+});
 
 // ---------------------------------------------------------------- the guard
 
 test('the script defines its functions (an unterminated header comment would swallow the file)', () => {
   const { ctx } = load();
-  for (const fn of ['onDivisionEdit', 'sendRow', 'syncDivisionFromDb', 'syncDivisionOpsFromDb',
+  for (const fn of ['onDivisionEdit', 'divisionOpsStampsForRow_', 'divisionOpsIssuesOnEdit', 'formatOpsIssueTimestamps',
+    'sendRow', 'syncDivisionFromDb', 'syncDivisionOpsFromDb',
     'fetchMissing', 'appendRows', 'refreshContext_', 'fetchRefresh_', 'previewDivisionRefresh',
     'refreshBlankDivisionRows_', 'logRefreshBlankDivisionRows_',
     'refreshDivisionFromDb', 'installDivisionSync', 'removeDivisionSync', 'installDivisionRefresh',
@@ -208,6 +213,61 @@ test('a network throw is retried, not swallowed', () => {
   ctx.onDivisionEdit(editEvent(sheetOf('Active'), 17, 2));
   assert.equal(calls.fetch.length, 3);
   assert.ok(logs.some((l) => /FAILED/.test(l)));
+});
+
+// ---------------------------------------------------------------- Ops Issues timestamps
+
+test('Ops Issues stamps B when merchant or consignment is entered, and Q/R on status changes', () => {
+  const { ctx } = load();
+  const now = new Date('2026-12-02T08:00:00Z');
+  const row = [];
+  row[3] = 'Shop';
+  const stamps = ctx.divisionOpsStampsForRow_(row, now);
+  assert.deepEqual(Object.keys(stamps), ['2']);
+  assert.equal(stamps[2], now);
+
+  row[2] = 'Shop';
+  row[10] = 'Picked';
+  const picked = ctx.divisionOpsStampsForRow_(row, now);
+  assert.equal(picked[2], undefined, 'raise time is stamped once');
+  assert.equal(picked[17], now);
+
+  row[17] = now;
+  row[10] = 'Not Resolved';
+  const closed = ctx.divisionOpsStampsForRow_(row, now);
+  assert.equal(closed[17], undefined, 'pick helper is stamped once');
+  assert.equal(closed[18], now);
+});
+
+test('Ops Issues on-edit writes date-time values and normalises an existing B cell', () => {
+  const row = new Array(18).fill('');
+  row[3] = 'Shop';
+  row[1] = '02-Dec-2026';
+  const { ctx, calls, sheetOf } = load({ tabs: { 'Ops Issues': { rows: [['Issue ID'], row] } } });
+  ctx.divisionOpsIssuesOnEdit(editEvent(sheetOf('Ops Issues'), 4, 2));
+  assert.equal(calls.cellWrites.length, 0, 'existing B value is preserved');
+  assert.ok(calls.formats.some((f) => f.sheet === 'Ops Issues' && f.col === 2 && f.format === 'dd-MMM-yyyy hh:mm AM/PM'));
+});
+
+test('Ops Issues on-edit stamps a blank B cell with date-time format', () => {
+  const row = new Array(18).fill('');
+  row[3] = 'Shop';
+  const { ctx, calls, sheetOf } = load({ tabs: { 'Ops Issues': { rows: [['Issue ID'], row] } } });
+  ctx.divisionOpsIssuesOnEdit(editEvent(sheetOf('Ops Issues'), 4, 2));
+  assert.equal(calls.cellWrites.length, 1);
+  assert.equal(calls.cellWrites[0].col, 2);
+  assert.equal(Object.prototype.toString.call(calls.cellWrites[0].value), '[object Date]');
+  assert.equal(calls.formats[0].format, 'dd-MMM-yyyy hh:mm AM/PM');
+});
+
+test('formatOpsIssueTimestamps reformats B/Q/R without changing values', () => {
+  const { ctx, calls } = load({ tabs: { 'Ops Issues': { rows: [['Issue ID'], ['OPS-1']] } } });
+  ctx.formatOpsIssueTimestamps();
+  assert.deepEqual(calls.formats.map((f) => [f.col, f.cols, f.format]), [
+    [2, 1, 'dd-MMM-yyyy hh:mm AM/PM'],
+    [17, 2, 'dd-MMM-yyyy hh:mm AM/PM'],
+  ]);
+  assert.equal(calls.cellWrites.length, 0);
 });
 
 // ---------------------------------------------------------------- DB -> sheet
@@ -539,10 +599,10 @@ test('legacy Cloudflare refresh override is ignored in favor of Vercel', () => {
 
 // ---------------------------------------------------------------- install / check
 
-test('installDivisionSync creates the on-edit trigger and all three timers', () => {
+test('installDivisionSync creates Active + Ops on-edit triggers and all three timers', () => {
   const { ctx, created } = load();
   ctx.installDivisionSync();
-  assert.equal(created.filter((c) => c[0] === 'onEdit').length, 1);
+  assert.deepEqual(created.filter((c) => c[0] === 'onEdit').map((c) => c[1]).sort(), ['divisionOpsIssuesOnEdit', 'onDivisionEdit']);
   const timers = created.filter((c) => c[0] === 'time');
   assert.equal(timers.length, 3);
   assert.deepEqual(timers.map((t) => t[1]).sort(), ['refreshDivisionFromDb', 'syncDivisionFromDb', 'syncDivisionOpsFromDb']);
@@ -550,7 +610,7 @@ test('installDivisionSync creates the on-edit trigger and all three timers', () 
 });
 
 test('installDivisionSync does not duplicate existing triggers', () => {
-  const triggers = ['onDivisionEdit', 'syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb']
+  const triggers = ['onDivisionEdit', 'divisionOpsIssuesOnEdit', 'syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb']
     .map((fn) => ({ getHandlerFunction: () => fn }));
   const { ctx, created } = load({ triggers });
   ctx.installDivisionSync();
