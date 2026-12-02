@@ -23,7 +23,7 @@
   "crons": [
     {
       "path": "/api/cron/division-response-times",
-      "schedule": "* * * * *"
+      "schedule": "*/15 * * * *"
     }
   ]
 }
