@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../lib/supabase';
 import {
-  DIVISIONS, hubsForDivision, activeCells, opsCells,
+  DIVISIONS, hubsForDivision, activeCells, opsProjectionCells,
 } from '../../../../lib/divisionRows.mjs';
 
 // Read-only feed: "which rows are missing from this division's sheet?"
@@ -11,7 +11,7 @@ import {
 // GET  /api/divisions/feed?division=Sylhet&tab=active&have=ID1,ID2   (have = ids already on the sheet)
 // POST /api/divisions/feed  { division, tab, have: [...] }
 //
-// Auth: Authorization: Bearer $DIVISION_SYNC_SECRET, or { secret } in the POST body (matches apps-script/division-sync.gs).
+// Auth: Authorization: Bearer $CRON_SECRET, or { secret } in the POST body (matches apps-script/Code.gs).
 // Writes nothing. Returns rows pre-built in the sheet layout, so the row logic stays in tested JS.
 
 export const dynamic = 'force-dynamic';
@@ -54,6 +54,7 @@ async function feed(division, tab, have) {
   }
 
   const haveSet = new Set((have || []).map((x) => String(x).trim()).filter(Boolean));
+  const nowIso = new Date().toISOString();
   const rows = [];
 
   if (tab === 'active') {
@@ -65,7 +66,6 @@ async function feed(division, tab, have) {
         .order('submitted_at', { ascending: true }).order('issue_id', { ascending: true }));
       escs.push(...page);
     }
-    const nowIso = new Date().toISOString();
     for (const e of escs) {
       if (!haveSet.has(e.issue_id)) rows.push(activeCells(e, division, nowIso));
     }
@@ -78,7 +78,8 @@ async function feed(division, tab, have) {
       ops.push(...page);
     }
     for (const o of ops) {
-      if (!haveSet.has(o.issue_id)) rows.push(opsCells(o));
+      // A:P: M is Team Lead Feedback; N:P are static DB-calculated values.
+      if (!haveSet.has(o.issue_id)) rows.push(opsProjectionCells(o, nowIso));
     }
   }
 
@@ -97,7 +98,7 @@ function parse(req, body) {
 }
 
 export async function GET(req) {
-  const secret = process.env.DIVISION_SYNC_SECRET;
+  const secret = process.env.CRON_SECRET;
   if (!authOk(req, null, secret)) return bad('unauthorized', 401);
   const { division, tab, have } = parse(req, null);
   if (!DIVISIONS.includes(division)) return bad(`unknown division ${division}`);
@@ -106,7 +107,7 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
-  const secret = process.env.DIVISION_SYNC_SECRET;
+  const secret = process.env.CRON_SECRET;
   let body = null;
   try { body = await req.json(); } catch { return bad('invalid json'); }
   if (!authOk(req, body, secret)) return bad('unauthorized', 401);

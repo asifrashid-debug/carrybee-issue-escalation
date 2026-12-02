@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  OPS_HEADERS, OPS_FIELDS, COL, L, OPS_LAST_COL, KAM_FEEDBACK_MAX, colLetter,
+  OPS_HEADERS, OPS_DIVISION_HEADERS, OPS_FIELDS, COL, L, OPS_LAST_COL, KAM_FEEDBACK_MAX, colLetter,
   buildKamIndex, lookupKam, parseOpsRow, planOpsRow, toDbRecord,
   visibleOpsIssues, canEditKamFeedback, cleanKamFeedback, withHubZone,
   OPS_HUB_ZONES, OPS_DIVISION_SOURCES, OPS_TRACKER_TABS, OPS_TRACKER_SHEET_IDS, OPS_SOURCE_KEYS,
@@ -37,6 +37,12 @@ test('sheet layout: 12 headers A to L; Issue Raise Time sits in B; HUB Name sits
   assert.equal(COL.hub_name, 7);
   assert.equal(COL.kam_feedback, 11);
   assert.equal(colLetter(0), 'A');
+  assert.equal(OPS_LAST_COL, 'L');
+});
+
+test('division header model adds Team Lead Feedback at M without changing the A:L write model', () => {
+  assert.deepEqual(OPS_DIVISION_HEADERS, [...OPS_HEADERS, 'Team Lead Feedback']);
+  assert.equal(OPS_DIVISION_HEADERS.length, 13);
   assert.equal(OPS_LAST_COL, 'L');
 });
 
@@ -111,8 +117,10 @@ test('parseOpsRow reads cells by column and treats missing cells as blank', () =
   assert.equal(o.hub_feedback, 'hub note');
   assert.equal(o.hub_name, 'Comilla-Sadar');
   assert.equal(o.kam_feedback, '');
+  assert.equal(o.team_lead_feedback, '');
   // A short row (cells missing at the end) is also blank for those cells.
   assert.equal(parseOpsRow(['CB-2', '', '', 'Pathao']).kam_feedback, '');
+  assert.equal(parseOpsRow(['CB-2', '', '', 'Pathao', '', '', '', '', '', '', '', '', 'lead note']).team_lead_feedback, 'lead note');
 });
 
 test('planOpsRow skips a row with nothing in it (Issue ID alone does not count)', () => {

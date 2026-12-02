@@ -18,8 +18,8 @@
  *   3. Project Settings > Script Properties > add  DIVISION_SYNC_SECRET = <DIVISION_SYNC_SECRET from Vercel>
  *   4. Run checkDivisionSetup() and confirm which division it detected.
  *   5. Run installDivisionSync() once and authorise it. This installs both the Active webhook
- *      trigger and the Ops Issues timestamp trigger.
- *   6. Run formatOpsIssueTimestamps() once to change existing Ops Issues B/Q/R cells from
+ *      trigger and the Ops Issues raise-time trigger.
+ *   6. Run formatOpsIssueTimestamps() once to change existing Ops Issues B cells from
  *      date-only to date + time. It does not alter the stored values.
  *   7. Run installDivisionRefresh() once to schedule the guarded refresh every 15 minutes. It is
  *      idempotent and will not create a duplicate timer.
@@ -27,11 +27,11 @@
 
 var API = 'https://carrybee-escalation-tracker.vercel.app';
 var SHEET_TAB = 'Active';
+var OPS_ISSUES_SHEET = 'Ops Issues';
 var HEADER_ROW = 1;
 var ACTIVE_WIDTH = 39;          // A:AM
-var OPS_ISSUES_SHEET = 'Ops Issues';
-var OPS_COL = { RAISE: 2, CONSIGNMENT: 3, MERCHANT: 4, STATUS: 10, PICK_DONE: 17, RESOLVED: 18 };
-var OPS_LAST_COL = 18;
+var OPS_COL = { RAISE: 2, CONSIGNMENT: 3, MERCHANT: 4 };
+var OPS_LAST_COL = 4;
 var OPS_TIME_FORMAT = 'dd-MMM-yyyy hh:mm AM/PM';
 var SECRET_PROP = 'DIVISION_SYNC_SECRET';
 var REFRESH_API_PROP = 'REFRESH_API'; // optional Preview URL; refresh and audit calls use it
@@ -44,6 +44,19 @@ var MAX_ATTEMPTS = 3;
 
 // Every division this sync covers. Used to read the division off the spreadsheet name.
 var DIVISIONS = ['Sylhet', 'Rangpur', 'Rajshahi', 'Mymensingh', 'Khulna', 'Meghna', 'Barishal', 'Dhaka'];
+
+// Approved Ops Issues dropdowns (columns E and F). Keep in sync with data/ops_categories.json.
+var OPS_CATEGORIES = ['Entry Issue', 'Forcefully Taken', 'Pickup Issue', 'Product Issue', 'Return Issue', 'Unprofessional Behave'];
+var OPS_CATEGORY_SUBCATEGORIES = {
+  'Entry Issue': ['Delay Entry', 'No Entry'],
+  'Forcefully Taken': ['Product Issue', 'Merchant misbehaved with customer'],
+  'Pickup Issue': ['Pickup Delay', 'Merchant not providing approval', 'Merchant not responding to calls'],
+  'Product Issue': ['Unethical Product', 'Illegal Product', 'Bulk Parcel'],
+  'Return Issue': ['Fake Customer', 'Wrong address', 'Customer Unreachable', 'QC done for return', 'Product Issue'],
+  'Unprofessional Behave': ['Misbehave from merchant', 'Misbehave from POC', 'Unethical request by merchant']
+};
+var OPS_CATEGORY_LISTS_SHEET = 'Ops Category Lists';
+var OPS_SUBCATEGORY_FORMULA = '=IFERROR(INDIRECT("OPS_SUB_"&SUBSTITUTE(UPPER(INDEX($E:$E,ROW()))," ","_")),INDIRECT("OPS_SUB_EMPTY"))';
 
 // Writable columns (1-based A1) on Active: Q,R,S,T (responses), V,W (ISSUE STATUS, Remarks),
 // AA,AB,AC (Ops Status, Validation, Issue Category (Ops Type)). Everything else is read-only.
@@ -116,21 +129,13 @@ function onDivisionEdit(e) {
   sendRow(issueId, row, values, secret);
 }
 
-/** Pure Ops Issues timestamp rules. rowVals is indexed by 1-based column number. */
+/** Pure Ops Issues raise-time rule. rowVals is indexed by 1-based column number. */
 function divisionOpsStampsForRow_(rowVals, now) {
   var out = {};
   var filled = function (v) { return v !== undefined && v !== null && String(v).trim() !== ''; };
-  var raiseEmpty = !filled(rowVals[OPS_COL.RAISE]);
-  if (raiseEmpty && (filled(rowVals[OPS_COL.CONSIGNMENT]) || filled(rowVals[OPS_COL.MERCHANT]))) {
+  if (!filled(rowVals[OPS_COL.RAISE]) &&
+      (filled(rowVals[OPS_COL.CONSIGNMENT]) || filled(rowVals[OPS_COL.MERCHANT]))) {
     out[OPS_COL.RAISE] = now;
-  }
-  var raiseNow = raiseEmpty ? out[OPS_COL.RAISE] : rowVals[OPS_COL.RAISE];
-  var status = filled(rowVals[OPS_COL.STATUS]) ? String(rowVals[OPS_COL.STATUS]).trim() : '';
-  if (raiseNow && status !== '' && status !== 'Raised') {
-    if (!filled(rowVals[OPS_COL.PICK_DONE])) out[OPS_COL.PICK_DONE] = now;
-    if ((status === 'Resolved' || status === 'Not Resolved') && !filled(rowVals[OPS_COL.RESOLVED])) {
-      out[OPS_COL.RESOLVED] = now;
-    }
   }
   return out;
 }
@@ -145,7 +150,7 @@ function divisionOpsIssuesOnEdit(e) {
   if (r0 < 2) return;
   var cLo = e.range.getColumn();
   var cHi = e.range.getLastColumn();
-  var relevant = [OPS_COL.CONSIGNMENT, OPS_COL.MERCHANT, OPS_COL.STATUS];
+  var relevant = [OPS_COL.CONSIGNMENT, OPS_COL.MERCHANT];
   var touches = relevant.some(function (c) { return c >= cLo && c <= cHi; });
   if (!touches) return;
 
@@ -169,15 +174,14 @@ function divisionOpsIssuesOnEdit(e) {
   }
 }
 
-/** One-time repair: show existing B/Q/R values as date + time, without changing them. */
+/** One-time repair: show existing B values as date + time, without changing them. */
 function formatOpsIssueTimestamps() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(OPS_ISSUES_SHEET);
   if (!sheet) throw new Error(OPS_ISSUES_SHEET + ' tab not found');
   var rows = Math.max(1, sheet.getMaxRows() - 1);
   sheet.getRange(2, OPS_COL.RAISE, rows, 1).setNumberFormat(OPS_TIME_FORMAT);
-  sheet.getRange(2, OPS_COL.PICK_DONE, rows, 2).setNumberFormat(OPS_TIME_FORMAT);
-  Logger.log('Formatted Ops Issues B/Q/R as date + time through row ' + sheet.getMaxRows());
+  Logger.log('Formatted Ops Issues B as date + time through row ' + sheet.getMaxRows());
 }
 
 /** POST one Active row to the app, with retry. The whole row is sent so a multi-cell paste is one request. */
@@ -238,7 +242,7 @@ function syncDivisionFromDb() {
   appendRows(sheet, lastRow, rows, 'Active');
 }
 
-/** Same as syncDivisionFromDb() for the Ops Issues tab (A:L). */
+/** Same as syncDivisionFromDb() for the Ops Issues tab (A:P, with static N:P values). */
 function syncDivisionOpsFromDb() {
   var secret = secret_();
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -679,6 +683,115 @@ function refreshDivisionFromDb() {
 }
 
 // ---------------------------------------------------------------- install / check
+
+function opsCategoryListValues_() {
+  var max = 0;
+  OPS_CATEGORIES.forEach(function (category) {
+    max = Math.max(max, OPS_CATEGORY_SUBCATEGORIES[category].length);
+  });
+  var rows = [OPS_CATEGORIES.slice()];
+  for (var i = 0; i < max; i++) {
+    rows.push(OPS_CATEGORIES.map(function (category) {
+      return OPS_CATEGORY_SUBCATEGORIES[category][i] || '';
+    }));
+  }
+  return rows;
+}
+
+function opsSubcategoryRangeName_(category) {
+  return 'OPS_SUB_' + category.toUpperCase().replace(/ /g, '_');
+}
+
+function opsNamedRangeDefinitions_() {
+  var definitions = OPS_CATEGORIES.map(function (category, columnIndex) {
+    return {
+      name: opsSubcategoryRangeName_(category),
+      startRowIndex: 1,
+      endRowIndex: OPS_CATEGORY_SUBCATEGORIES[category].length + 1,
+      startColumnIndex: columnIndex,
+      endColumnIndex: columnIndex + 1
+    };
+  });
+  definitions.push({
+    name: 'OPS_SUB_EMPTY', startRowIndex: 0, endRowIndex: 1,
+    startColumnIndex: OPS_CATEGORIES.length, endColumnIndex: OPS_CATEGORIES.length + 1
+  });
+  return definitions;
+}
+
+/**
+ * Apply the approved Ops Issues category/sub-category dropdowns to E:F, rows 2-5000.
+ * Requires the Google Sheets API advanced service (Services > Sheets API), because
+ * SpreadsheetApp's DataValidationBuilder cannot express a formula-based list.
+ */
+function installOpsCategoryDropdowns() {
+  if (typeof Sheets === 'undefined') {
+    throw new Error('Enable the Google Sheets API advanced service (Services > Sheets API), then run this again.');
+  }
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ss.getSheetByName('Ops Issues');
+  if (!sheet) throw new Error('Ops Issues tab not found');
+  var lastRow = Math.max(5000, sheet.getMaxRows());
+  if (sheet.getMaxRows() < lastRow) sheet.insertRowsAfter(sheet.getMaxRows(), lastRow - sheet.getMaxRows());
+
+  var helper = ss.getSheetByName(OPS_CATEGORY_LISTS_SHEET);
+  if (!helper) helper = ss.insertSheet(OPS_CATEGORY_LISTS_SHEET);
+  var values = opsCategoryListValues_();
+  if (helper.getMaxRows() < values.length) helper.insertRowsAfter(helper.getMaxRows(), values.length - helper.getMaxRows());
+  if (!helper.isSheetHidden()) helper.hideSheet();
+  helper.getRange(1, 1, values.length, values[0].length).setValues(values);
+  helper.getRange(1, OPS_CATEGORIES.length + 1).clearContent(); // G1: empty/unknown-category fallback
+
+  var existingNamedRanges = ss.getNamedRanges();
+  opsNamedRangeDefinitions_().forEach(function (definition) {
+    var range = helper.getRange(
+      definition.startRowIndex + 1,
+      definition.startColumnIndex + 1,
+      definition.endRowIndex - definition.startRowIndex,
+      definition.endColumnIndex - definition.startColumnIndex
+    );
+    var existing = null;
+    for (var i = 0; i < existingNamedRanges.length; i++) {
+      if (existingNamedRanges[i].getName() === definition.name) { existing = existingNamedRanges[i]; break; }
+    }
+    if (existing) existing.setRange(range);
+    else ss.setNamedRange(definition.name, range);
+  });
+
+  var sheetId = sheet.getSheetId();
+  var categoryRule = {
+    condition: {
+      type: 'ONE_OF_LIST',
+      values: OPS_CATEGORIES.map(function (value) { return { userEnteredValue: value }; })
+    },
+    inputMessage: 'Select an approved Ops issue category.',
+    showCustomUi: true,
+    strict: true
+  };
+  var subcategoryRule = {
+    condition: { type: 'ONE_OF_RANGE', values: [{ userEnteredValue: OPS_SUBCATEGORY_FORMULA }] },
+    inputMessage: 'Select a category in column E, then choose one of its sub-categories.',
+    showCustomUi: true,
+    strict: true
+  };
+  Sheets.Spreadsheets.batchUpdate({
+    requests: [
+      {
+        setDataValidation: {
+          range: { sheetId: sheetId, startRowIndex: 1, endRowIndex: lastRow, startColumnIndex: 4, endColumnIndex: 5 },
+          rule: categoryRule
+        }
+      },
+      {
+        setDataValidation: {
+          range: { sheetId: sheetId, startRowIndex: 1, endRowIndex: lastRow, startColumnIndex: 5, endColumnIndex: 6 },
+          rule: subcategoryRule
+        }
+      }
+    ]
+  }, ss.getId());
+  Logger.log('Installed category-dependent Ops Issues dropdowns on E:F, rows 2-' + lastRow);
+}
 
 /** Run once per sheet. Idempotently installs on-edit, feed, ops and guarded-refresh timers. */
 function installDivisionSync() {

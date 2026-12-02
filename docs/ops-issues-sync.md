@@ -4,11 +4,11 @@
 
 All eight divisional `Ops Issues` tabs are now sources of `public.ops_issues`, alongside ISD, CTG, OSD, and the three KAM tracker tabs. This is separate from the division `Active` response pull in `docs/division-sync.md`.
 
-The shared row model remains A:L. M (Team Lead Feedback), N:P (Response Within and SLA formulas), and Q:R (helper timestamps) are not part of the DB record. A division Ops append copies an existing N:P formula row to the new row when one is available; existing formula cells are never overwritten. A:L values are written with `RAW`; only copied N:P formulas and generated Q:R helper timestamps use `USER_ENTERED`, so user-owned text beginning with `=` remains text.
+The shared ingestion model remains A:L. On division sheets, M (`Team Lead Feedback`) is also read into `public.ops_issues.team_lead_feedback`. N:P (`Response Within`, `Issue Pick SLA`, `Issue Resolution SLA`) are calculated from the DB lifecycle record, stored in `response_within`, `issue_pick_sla` and `issue_resolution_sla`, and written to the sheet as static text values. The calculation mirrors the former sheet formulas, including Dhaka office-hours deadlines, but uses `raised_at`, `picked_at`, `closed_at`, status, KAM feedback and Team Lead Feedback from the DB. Division Q:R helper timestamps are not read, backfilled or written.
 
-Division Ops rows also have a timestamp backstop: when B is blank but C or D is filled, the sync writes the DB `raised_at` (or the new row's lifecycle time). Every division sync applies a date + time number format to B and Q:R, fixing older date-only displays without changing stored values. The Apps Script `divisionOpsIssuesOnEdit` trigger provides the same stamp immediately on manual entry.
+Division Ops rows retain a raise-time backstop: when B is blank but C or D is filled, the sync writes the DB `raised_at` (or the new row's lifecycle time). Every division sync applies a date + time number format to B. The Apps Script `divisionOpsIssuesOnEdit` trigger provides the same B stamp immediately on manual entry; it does not create Q:R helpers.
 
-Server-side appends cannot fire the Apps Script `onEdit` stampler. Appended rows therefore copy DB `picked_at` and `closed_at` into Q:R when those timestamps exist; the division KAM tracker also gets these helpers when it is projected. A division adopting a non-`Raised` status receives a pick timestamp, and a closed status receives both pick and close timestamps, when missing.
+New division rows appended through either the Apps Script feed or `lib/divisionSync.js` receive A:P in one `RAW` write: A:L issue fields, M Team Lead Feedback, and N:P calculated values. Existing division N:P formulas are replaced by the calculated text on the next sync. The OSD master mirror keeps its separate formula/helper behavior.
 
 ## Data flow
 
@@ -42,7 +42,7 @@ curl -X POST "https://<app-domain>/api/sync/ops-issues" \
   -d '{"zones":["DIVISION_SYLHET"],"dry":true}'
 ```
 
-The response includes per-source counts (`rows`, `raised`, `adopted`, `mirrorRows`, `kamFilled`, `upserted`, `notified`) plus `osdMirror` (`appended`, `updated`, `unchanged`, `duplicates`, `written`). Any per-source failure is reported in `errors`; a scheduled run with errors returns HTTP 207 and records heartbeat status `error` without stopping the other sources.
+The response includes per-source counts (`rows`, `raised`, `adopted`, `mirrorRows`, `slaWriteBacks`, `kamFilled`, `upserted`, `notified`) plus `osdMirror` (`appended`, `updated`, `unchanged`, `duplicates`, `written`). Any per-source failure is reported in `errors`; a scheduled run with errors returns HTTP 207 and records heartbeat status `error` without stopping the other sources.
 
 ## Column H dropdown
 
@@ -66,7 +66,7 @@ The script reads Supabase through `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVI
 ## Tests
 
 ```bash
-node --test tests/opsIssues.test.mjs tests/opsLifecycle.test.mjs \
+node --test tests/opsIssues.test.mjs tests/opsLifecycle.test.mjs tests/opsSla.test.mjs tests/opsIssueSync.test.mjs \
   tests/opsMirror.test.mjs tests/opsFormulaRows.test.mjs \
   tests/opsHubDropdowns.test.mjs tests/cronMiddleware.test.mjs
 ```

@@ -32,15 +32,12 @@ test('a row with neither consignment nor merchant is not stamped', () => {
   }), '');
 });
 
-test('timestamp formatting covers B and Q:R with a date-time pattern', () => {
+test('timestamp formatting covers B only with a date-time pattern', () => {
   const requests = opsTimestampFormatRequests(123, 5000);
   assert.equal(OPS_TIMESTAMP_FORMAT, 'dd-mmm-yyyy hh:mm am/pm');
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 1);
   assert.deepEqual(requests[0].repeatCell.range, {
     sheetId: 123, startRowIndex: 1, endRowIndex: 5000, startColumnIndex: 1, endColumnIndex: 2,
-  });
-  assert.deepEqual(requests[1].repeatCell.range, {
-    sheetId: 123, startRowIndex: 1, endRowIndex: 5000, startColumnIndex: 16, endColumnIndex: 18,
   });
   assert.equal(requests[0].repeatCell.cell.userEnteredFormat.numberFormat.type, 'DATE_TIME');
 });

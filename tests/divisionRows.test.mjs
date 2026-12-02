@@ -8,11 +8,11 @@ import {
   activeCells,
   activeWrites,
   divisionSheetEnv,
-  divisionSheetId,
   fmtDhaka,
   hubsForDivision,
   opsCells,
   opsHelperCells,
+  opsProjectionCells,
   planNewRows,
   sheetValue,
 } from '../lib/divisionRows.mjs';
@@ -97,18 +97,6 @@ test('divisionSheetEnv names the env var per division', () => {
   assert.equal(divisionSheetEnv('Dhaka'), 'SHEET_OSD_DHAKA');
 });
 
-test('divisionSheetId falls back to the Mymensingh sheet when env is missing', () => {
-  assert.equal(divisionSheetId('Mymensingh', {}), '1p9FDmhRcftofl6b7ReprJsM2Qbq_7U2UvCyKtKCLMc8');
-  assert.equal(divisionSheetId('Sylhet', {}), '');
-});
-
-test('divisionSheetId prefers a configured env value over the fallback', () => {
-  assert.equal(
-    divisionSheetId('Mymensingh', { SHEET_OSD_MYMENSINGH: ' configured-sheet ' }),
-    'configured-sheet',
-  );
-});
-
 test('opsCells: 12 columns A to L, raise time formatted', () => {
   const c = opsCells({ issue_id: 'OPS-1', raised_at: '2026-11-22T04:40:00Z', merchant_name: 'M', hub_name: 'Sylhet-Sadar', kam_feedback: 'ok' });
   assert.equal(c.length, 12);
@@ -117,8 +105,17 @@ test('opsCells: 12 columns A to L, raise time formatted', () => {
   assert.equal(c[11], 'ok');
 });
 
+test('opsProjectionCells: A:P carries Team Lead Feedback and static N:P values, never Q:R helpers', () => {
+  const cells = opsProjectionCells({
+    issue_id: 'OPS-1', raised_at: '2026-12-02T04:00:00Z', merchant_name: 'M', hub_name: 'Sylhet-Sadar',
+    issue_status: 'Picked', picked_at: '2026-12-02T04:30:00Z', kam_feedback: 'ok', team_lead_feedback: 'lead note',
+  }, '2026-12-02T06:30:00Z');
+  assert.equal(cells.length, 16);
+  assert.equal(cells[12], 'lead note');
+  assert.deepEqual(cells.slice(13, 16), ['Responded', 'Within SLA', 'Pending']);
+});
 
-test('opsHelperCells: Q:R lifecycle timestamps in Dhaka sheet format', () => {
+test('opsHelperCells: Q:R lifecycle timestamps remain available to the OSD mirror', () => {
   assert.deepEqual(opsHelperCells({ picked_at: '2026-11-22T04:40:00Z', closed_at: '2026-11-23T04:40:00Z' }), [
     '22-Nov-2026 10:40 AM', '23-Nov-2026 10:40 AM',
   ]);

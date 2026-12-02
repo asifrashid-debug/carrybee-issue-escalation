@@ -217,7 +217,7 @@ test('a network throw is retried, not swallowed', () => {
 
 // ---------------------------------------------------------------- Ops Issues timestamps
 
-test('Ops Issues stamps B when merchant or consignment is entered, and Q/R on status changes', () => {
+test('Ops Issues stamps B when merchant or consignment is entered and never writes Q/R helpers', () => {
   const { ctx } = load();
   const now = new Date('2026-12-02T08:00:00Z');
   const row = [];
@@ -228,15 +228,11 @@ test('Ops Issues stamps B when merchant or consignment is entered, and Q/R on st
 
   row[2] = 'Shop';
   row[10] = 'Picked';
-  const picked = ctx.divisionOpsStampsForRow_(row, now);
-  assert.equal(picked[2], undefined, 'raise time is stamped once');
-  assert.equal(picked[17], now);
+  assert.equal(Object.keys(ctx.divisionOpsStampsForRow_(row, now)).length, 0, 'raise time is stamped once');
 
   row[17] = now;
   row[10] = 'Not Resolved';
-  const closed = ctx.divisionOpsStampsForRow_(row, now);
-  assert.equal(closed[17], undefined, 'pick helper is stamped once');
-  assert.equal(closed[18], now);
+  assert.equal(Object.keys(ctx.divisionOpsStampsForRow_(row, now)).length, 0, 'status changes do not create helper timestamps');
 });
 
 test('Ops Issues on-edit writes date-time values and normalises an existing B cell', () => {
@@ -260,12 +256,11 @@ test('Ops Issues on-edit stamps a blank B cell with date-time format', () => {
   assert.equal(calls.formats[0].format, 'dd-MMM-yyyy hh:mm AM/PM');
 });
 
-test('formatOpsIssueTimestamps reformats B/Q/R without changing values', () => {
+test('formatOpsIssueTimestamps reformats B without changing values or touching Q/R', () => {
   const { ctx, calls } = load({ tabs: { 'Ops Issues': { rows: [['Issue ID'], ['OPS-1']] } } });
   ctx.formatOpsIssueTimestamps();
   assert.deepEqual(calls.formats.map((f) => [f.col, f.cols, f.format]), [
     [2, 1, 'dd-MMM-yyyy hh:mm AM/PM'],
-    [17, 2, 'dd-MMM-yyyy hh:mm AM/PM'],
   ]);
   assert.equal(calls.cellWrites.length, 0);
 });
