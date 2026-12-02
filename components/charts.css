@@ -4,10 +4,10 @@ html[data-theme="dark"] .dchart { --grid: #1C1F25; --track: #22252C; --chart-bg:
 
 .dchart .chart { width: 100%; height: auto; display: block; overflow: visible; }
 .dchart .chart .gl { stroke: var(--grid); stroke-width: 1; }
-.dchart .chart .ax { font: 500 10.5px var(--font-sans, Inter, system-ui, sans-serif); fill: var(--mut); }
-.dchart .chart .val { font: 600 11px var(--font-sans, Inter, system-ui, sans-serif); fill: var(--text); }
+.dchart .chart .ax { font: 500 10.5px var(--font-sans, ui-sans-serif, system-ui, sans-serif); fill: var(--mut); }
+.dchart .chart .val { font: 600 11px var(--font-sans, ui-sans-serif, system-ui, sans-serif); fill: var(--text); }
 .dchart .chart .base { stroke: var(--line); stroke-width: 1; }
-.dchart .chart .gv { font: 700 26px var(--font-sans, Inter, system-ui, sans-serif); fill: var(--text); }
+.dchart .chart .gv { font: 700 26px var(--font-sans, ui-sans-serif, system-ui, sans-serif); fill: var(--text); }
 .dchart .chart .dot-ring { stroke: var(--chart-bg); }
 
 .dchart .dlegend { display: flex; flex-wrap: wrap; gap: 12px; font-size: 12px; color: var(--mut); }
@@ -25,7 +25,7 @@ html[data-theme="dark"] .dchart { --grid: #1C1F25; --track: #22252C; --chart-bg:
 .dchart .donut svg { display: block; }
 .dchart .donut .donut-track { stroke: var(--track); }
 .dchart .donut .dc { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-.dchart .donut .dc b { font: 700 24px var(--font-sans, Inter, system-ui, sans-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.dchart .donut .dc b { font: 700 24px var(--font-sans, ui-sans-serif, system-ui, sans-serif); letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
 .dchart .donut .dc span { font-size: 11px; color: var(--mut); }
 
 .dchart .gauge-track { stroke: rgba(128, 128, 128, .14); }

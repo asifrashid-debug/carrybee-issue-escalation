@@ -10,7 +10,7 @@ import { canOpenTab, tabForPath, tabsFor } from './lib/access';
 //   /api/divisions/refresh         blank-cell refresh planner (DIVISION_SYNC_SECRET)
 //   /api/webhook/division-sheet    the Apps Script sheet -> DB write-back (DIVISION_SYNC_SECRET)
 // /api/sync/* is deliberately NOT public as a prefix: health, ops-issues and reconcile are called with a session.
-const PUBLIC_PREFIXES = ['/login', '/api/auth/', '/api/webhook/sheet', '/api/webhook/sheet-mirror', '/api/webhook/division-sheet', '/api/mx/', '/api/import/legacy', '/api/cron/', '/api/sync/divisions', '/api/divisions/feed', '/api/divisions/refresh', '/_next/', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/favicon.ico', '/manifest.webmanifest', '/sw.js', '/icons/'];
+const PUBLIC_PREFIXES = ['/login', '/api/auth/', '/api/webhook/sheet', '/api/webhook/sheet-mirror', '/api/webhook/division-sheet', '/api/mx/', '/api/import/legacy', '/api/cron/', '/api/sync/divisions', '/api/divisions/feed', '/api/divisions/refresh', '/_next/', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/logo-light-sm.webp', '/logo-dark-sm.webp', '/favicon.ico', '/manifest.webmanifest', '/sw.js', '/icons/'];
 // Signed-in users of any role may call these (the header reads /api/me to build the nav).
 const ANY_ROLE_API = ['/api/me'];
 
@@ -39,7 +39,7 @@ export async function middleware(req) {
   // entirely so a scheduler request can never be redirected or rejected by middleware.
   if (pathname.startsWith('/api/cron/')) return NextResponse.next();
   // Static files need no session check: skip the auth call for them.
-  if (pathname.startsWith('/icons/') || ['/favicon.ico', '/manifest.webmanifest', '/sw.js', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png'].includes(pathname)) return NextResponse.next();
+  if (pathname.startsWith('/icons/') || ['/favicon.ico', '/manifest.webmanifest', '/sw.js', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/logo-light-sm.webp', '/logo-dark-sm.webp'].includes(pathname)) return NextResponse.next();
   const res = NextResponse.next({ request: req });
   const supabase = createServerClient(process.env.NEXT_PUBLIC_SUPABASE_URL, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY), {
     cookies: {

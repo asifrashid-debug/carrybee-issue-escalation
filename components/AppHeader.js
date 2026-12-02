@@ -2,7 +2,6 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { createBrowserClient } from '@supabase/ssr';
 
 import { navFor } from '../lib/access';
 import { buildSideNav } from '../lib/navGroups.mjs';
@@ -19,7 +18,7 @@ function initials(name) {
 }
 
 // Demo header: logo left, icon buttons and initials-only sign-out on the right, sidebar on the left (groups open a flyout).
-// Logic is unchanged: theme is saved in localStorage 'cb-theme' (light is the default), sign-out goes through Supabase.
+// Logic is unchanged: theme is saved in localStorage 'cb-theme' (light is the default); sign-out uses the server route.
 export default function AppHeader() {
   const path = usePathname() || '/';
   const [theme, setTheme] = useState('light');
@@ -33,7 +32,7 @@ export default function AppHeader() {
   const opsCount = useOpsBadge(opsEnabled);
   // Tracker badge: MX issues named to this viewer with a Layer 1/2/3 response. Its own rule and seen list.
   const trackerEnabled = !!me && navFor(me.role).some((l) => l.tab === 'tracker');
-  const trackerCount = useTrackerBadge(trackerEnabled);
+  const trackerCount = useTrackerBadge(trackerEnabled, me?.email);
 
   useEffect(() => {
     if (path === '/login') return undefined; // signed-out page: no /api/me call (it would return 401)
@@ -81,8 +80,9 @@ export default function AppHeader() {
   }
 
   async function signOut() {
-    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY));
-    await sb.auth.signOut();
+    try {
+      await fetch('/api/auth/signout', { method: 'POST' });
+    } catch (e) { /* still leave the app; the server route clears the session cookies */ }
     window.location.href = '/login';
   }
 
@@ -106,7 +106,7 @@ export default function AppHeader() {
           </button>
           <div className="brand">
             <Link href="/dashboard" aria-label="CarryBee home">
-              <img className="logo" src={theme === 'dark' ? '/logo-dark.png' : '/logo-light.png'} alt="CarryBee" />
+              <img className="logo" src={theme === 'dark' ? '/logo-dark-sm.webp' : '/logo-light-sm.webp'} alt="CarryBee" width="204" height="52" fetchPriority="high" />
             </Link>
           </div>
           <div className="tools">

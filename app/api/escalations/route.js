@@ -21,6 +21,22 @@ import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
 
 export const dynamic = 'force-dynamic';
 
+// Fields needed to render tracker/team cards, their SLA state, and the existing CSV export.
+// Detail-only fields stay on GET /api/escalations/[id] and are fetched when an issue is opened.
+const CARD_COLUMNS = [
+  'issue_id', 'submitted_at', 'email', 'consignment_id', 'merchant_name', 'channel', 'zone', 'concern_hub',
+  'issue_status', 'ops_issue_status', 'ops_status', 'issue_category', 'issue_sub_category', 'priority_scale',
+  'kam_feedback_status', 'feedback_due_at', 'feedback_justifications', 'feedback_escalated_at',
+  'issue_response_datetime', 'business_pick_time', 'cm_assigned', 'pick_due_at', 'pick_missed',
+  'pick_justifications', 'pick_justify_due_at', 'pick_escalated_at',
+  'layer1_response', 'layer2_response', 'layer3_response', 'escalated_to',
+  'ir_sheet_row', 'central_sort_sheet_row', 'tnl_sheet_row',
+];
+const IR_CARD_COLUMNS = [
+  'mail_subject', 'drive_link', 'ir_kam_status', 'ir_status', 'ir_assigned_member',
+  'ir_feedback', 'ir_lead_feedback', 'ir_picked_at', 'ir_resolved_at', 'ir_resolve_sla_days',
+];
+
 // Pick failure: first time an issue is seen as escalated for the CM lead, stamp it and audit once.
 async function stampPickFailures(sb, rows, now) {
   const todo = rows.filter((r) => r.pick_phase === 'escalated' && !r.pick_escalated_at);
@@ -50,14 +66,15 @@ export async function GET(req) {
   const page = Math.max(1, parseInt(searchParams.get('page')||'1'));
   const pageSize = Math.min(100, parseInt(searchParams.get('pageSize')||'25'));
   const from = (page-1)*pageSize, to = from+pageSize-1;
-  let q = sb.from('escalations').select('*', { count: 'exact' }).order('created_at', { ascending: false }).range(from, to);
+  const isIr = searchParams.get('route') === 'ir';
+  const columns = isIr ? [...CARD_COLUMNS, ...IR_CARD_COLUMNS].join(',') : CARD_COLUMNS.join(',');
+  let q = sb.from('escalations').select(columns, { count: 'exact' }).order('created_at', { ascending: false }).range(from, to);
   const eq = (k, col) => { const v = searchParams.get(k); if (v) q = q.eq(col, v); };
   eq('zone','zone'); eq('channel','channel'); eq('issue_status','issue_status'); eq('ops_issue_status','ops_issue_status');
   eq('ops_status','ops_status'); eq('validation','validation'); eq('priority_scale','priority_scale'); eq('week','week');
   eq('concern_hub','concern_hub'); eq('regional_lead','regional_lead'); eq('division','division');
   eq('issue_category','issue_category'); eq('issue_sub_category','issue_sub_category');
   // IR tab: only escalations ticked for IR, with the IR pick and resolve SLA cells added to each row
-  const isIr = searchParams.get('route') === 'ir';
   // Route tabs: only issues ticked for that route. Tracker (no route): issues ticked for HUB, IR, Central Sort or TNL.
   q = applyRouteListFilter(q, searchParams.get('route'));
   // Escalated filter: only issues escalated to IR, Central Sort or TNL. Escalated issues also stay in the main tracker,

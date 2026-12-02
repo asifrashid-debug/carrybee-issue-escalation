@@ -2,53 +2,94 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabase';
 import { requireUser } from '../../../lib/session';
 import { loadScope } from '../../../lib/visibility';
-import { fetchAll } from '../../../lib/opsIssueSync';
-import { trackerItems, viewerKamNames, KAM_BADGE_ROLES, trackerRowsFilter } from '../../../lib/trackerBadge.mjs';
-import { TRACKER_ROUTE_OR } from '../../../lib/irEscalation.mjs';
+import { trackerItems, unseenTrackerCount, viewerKamNames, KAM_BADGE_ROLES, trackerBadgeFilter } from '../../../lib/trackerBadge.mjs';
 export const dynamic = 'force-dynamic';
 
 const COLS = 'issue_id,email,channel,kam_name,cm_owner_email,layer1_response,layer2_response,layer3_response';
+const SEEN_BATCH = 200;
 
-// PostgREST pattern for a KAM name: words joined by *, quoted, with the reserved characters removed.
+// An exact case-insensitive KAM-name match (names are normalized before this query is built).
 function namePattern(name) {
-  const words = String(name).trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/[",()\\%_*]/g, ''));
-  return `"*${words.filter(Boolean).join('*')}*"`;
+  const exact = String(name).trim().replace(/[\\"%_*]/g, (ch) => `\\${ch}`);
+  return `"${exact}"`;
 }
 
-// Tracker badge for the signed-in viewer: MX-channel issues they are named on that have a Layer 1/2/3 response.
-// The database narrows the rows (own email, CM owner, KAM names). lib/trackerBadge.mjs applies the exact rule.
-// Returns the items with their layer-response fingerprints. The browser decides which ones are still unseen.
-export async function GET() {
+function sanitizeSeenMap(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const out = {};
+  for (const [id, fingerprint] of Object.entries(value)) {
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(id) && typeof fingerprint === 'string' && /^[a-f0-9]{1,8}$/i.test(fingerprint)) {
+      out[id] = fingerprint;
+    }
+  }
+  return out;
+}
+
+function badgeQuery(sb, select, ors, options) {
+  return sb.from('escalations').select(select, options)
+    .eq('channel', 'MX')
+    .eq('is_archived', false)
+    .or(trackerBadgeFilter(ors));
+}
+
+// Tracker badge for the signed-in viewer. PostgREST counts all currently matching rows;
+// only rows the viewer previously opened are fetched so changed response fingerprints can
+// become unseen again. This avoids paging through the full matching result set each poll.
+async function handleBadge(req) {
   const { user, response } = await requireUser();
   if (response) return response;
+
+  let seen = {};
+  if (req.method === 'POST') {
+    try {
+      const body = await req.json();
+      seen = sanitizeSeenMap(body?.seen);
+    } catch {
+      return NextResponse.json({ error: 'Request body must be valid JSON.' }, { status: 400 });
+    }
+  }
+
   const sb = supabaseAdmin();
-  let items;
   try {
     const scope = await loadScope(sb, user);
     const viewer = scope?.user || user;
     const email = String(user.email || '').trim();
     const ors = [];
     if (email) {
-      ors.push(`email.eq."${email.replace(/"/g, '')}"`);
-      ors.push(`cm_owner_email.eq."${email.replace(/"/g, '')}"`);
+      const safeEmail = email.replace(/["\\]/g, '');
+      ors.push(`email.eq."${safeEmail}"`);
+      ors.push(`cm_owner_email.eq."${safeEmail}"`);
     }
     if (KAM_BADGE_ROLES.includes(viewer.role)) {
-      for (const n of viewerKamNames(viewer)) ors.push(`kam_name.ilike.${namePattern(n)}`);
+      for (const name of viewerKamNames(viewer)) ors.push(`kam_name.ilike.${namePattern(name)}`);
     }
-    if (!ors.length) {
-      items = [];
-    } else {
-      const rows = await fetchAll(() => sb.from('escalations')
-        .select(COLS)
-        .eq('channel', 'MX')
-        .eq('is_archived', false)
-        .or(TRACKER_ROUTE_OR)
-        .or(trackerRowsFilter(ors))
-        .order('issue_id'));
-      items = trackerItems(rows, viewer);
+    if (!ors.length) return NextResponse.json({ count: 0, viewer: user.email });
+
+    const { count: total, error: countError } = await badgeQuery(sb, 'issue_id', ors, { count: 'exact', head: true });
+    if (countError) throw countError;
+
+    const seenIds = Object.keys(seen);
+    const seenRows = [];
+    for (let offset = 0; offset < seenIds.length; offset += SEEN_BATCH) {
+      const batch = seenIds.slice(offset, offset + SEEN_BATCH);
+      const { data, error } = await badgeQuery(sb, COLS, ors).in('issue_id', batch);
+      if (error) throw error;
+      seenRows.push(...(data || []));
     }
+
+    const currentSeenItems = trackerItems(seenRows, viewer);
+    const count = unseenTrackerCount(total || 0, currentSeenItems, seen);
+    return NextResponse.json({ count, viewer: user.email });
   } catch (e) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
-  return NextResponse.json({ items, viewer: user.email });
+}
+
+// Kept for backwards-compatible manual checks; without browser seen state this returns the current total.
+export async function GET(req) {
+  return handleBadge(req);
+}
+
+export async function POST(req) {
+  return handleBadge(req);
 }
