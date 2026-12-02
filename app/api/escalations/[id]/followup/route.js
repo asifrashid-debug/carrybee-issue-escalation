@@ -17,8 +17,18 @@ export async function GET(_req, ctx) {
   ]);
   if (!esc) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!isVisible(await loadScope(sb, session), esc)) return NextResponse.json({ error: 'Not found' }, { status: 404 }); // not visible to this viewer
-  if (session.role === 'mx') return NextResponse.json({ plan: null, followups: [] }); // MX: no follow-up section in the drawer
-  return NextResponse.json({ plan: followupPlan(esc, fus || []), followups: fus || [] });
+  if (session.role === 'mx') return NextResponse.json({ plan: null, followups: [], permissions: { kam: false, cm: false } }); // MX: no follow-up section in the drawer
+  const { data: requester } = session.role === 'admin' ? { data: null } : await sb.from('users_roles')
+    .select('email, role, teams').eq('email', esc.email).eq('is_active', true).maybeSingle();
+  const cmRole = ['cm_member', 'cm_lead'].includes(session.role);
+  return NextResponse.json({
+    plan: followupPlan(esc, fus || []),
+    followups: fus || [],
+    permissions: {
+      kam: session.role === 'admin' || session.email === esc.email,
+      cm: session.role === 'admin' || (cmRole && canEditOps(session, esc, requester)),
+    },
+  });
 }
 
 // POST { level: 0 | 1 | 2 | 3, actor_email }  (0 = KAM followup, 1..3 = CM followups)

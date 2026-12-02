@@ -57,6 +57,7 @@ function TL({ id, state, title, meta, action, children }) {
 export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen }) {
   const [d, setD] = useState(null);
   const [plan, setPlan] = useState(null);
+  const [planPermissions, setPlanPermissions] = useState({ kam: false, cm: false });
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const [drafts, setDrafts] = useState({});
@@ -82,13 +83,14 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
       // Opening the issue clears its Tracker badge for this viewer (per issue, per browser).
       getMe().then((me) => markTrackerSeen(me?.email, ja.data)).catch(() => {});
       setPlan(b.ok ? jb.plan : null);
+      setPlanPermissions(b.ok ? (jb.permissions || { kam: false, cm: false }) : { kam: false, cm: false });
     } catch (e) {
       setErr(String(e.message || e));
     }
   }, [issueId]);
 
   useEffect(() => {
-    setD(null); setPlan(null); setMsg(null); setErr(null); setDrafts({}); setTab('case');
+    setD(null); setPlan(null); setPlanPermissions({ kam: false, cm: false }); setMsg(null); setErr(null); setDrafts({}); setTab('case');
     load();
   }, [issueId, load]);
 
@@ -355,7 +357,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
                           state={FU_STATE[kamStatus(plan.kam)]}
                           title="KAM follow-up"
                           meta={`${FU_LABEL[kamStatus(plan.kam)]}${plan.kam.dueAt ? ` · due ${formatDhaka(plan.kam.dueAt)}` : ''}${plan.kam.hiddenReason && kamStatus(plan.kam) === 'hidden' ? ` · ${plan.kam.hiddenReason}` : ''}`}
-                          action={!hubReadOnly && plan.kam.available && !plan.kam.done
+                          action={!hubReadOnly && planPermissions.kam && plan.kam.available && !plan.kam.done
                             ? <button type="button" className="btn y sm" disabled={!!busy} onClick={() => followup(0)}>{busy === 'fu-0' ? 'Recording…' : 'Record'}</button>
                             : null}
                         />
@@ -365,7 +367,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
                             state={FU_STATE[c.status] || 'wait'}
                             title={`CM ${['1st', '2nd', '3rd'][i]} follow-up`}
                             meta={`${FU_LABEL[c.status] || c.status}${c.dueAt ? ` · due ${formatDhaka(c.dueAt)}` : ''}`}
-                            action={!hubReadOnly && c.unlocked && !c.done
+                            action={!hubReadOnly && planPermissions.cm && c.unlocked && !c.done
                               ? <button type="button" className="btn y sm" disabled={!!busy} onClick={() => followup(i + 1)}>{busy === `fu-${i + 1}` ? 'Recording…' : 'Record'}</button>
                               : null}
                           />
