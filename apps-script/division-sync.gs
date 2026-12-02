@@ -32,8 +32,8 @@ var SHEET_TAB = 'Active';
 var OPS_ISSUES_SHEET = 'Ops Issues';
 var HEADER_ROW = 1;
 var ACTIVE_WIDTH = 39;          // A:AM
-var OPS_COL = { RAISE: 2, CONSIGNMENT: 3, MERCHANT: 4 };
-var OPS_LAST_COL = 4;
+var OPS_COL = { RAISE: 2, CONSIGNMENT: 3, MERCHANT: 4, STATUS: 10, PICK_DONE: 17, RESOLVED: 18 };
+var OPS_LAST_COL = 18;
 var OPS_TIME_FORMAT = 'dd-MMM-yyyy hh:mm AM/PM';
 var SECRET_PROP = 'DIVISION_SYNC_SECRET';
 var REFRESH_API_PROP = 'REFRESH_API'; // optional Preview URL; refresh and audit calls use it
@@ -140,13 +140,38 @@ function onDivisionEdit(e) {
   sendRow(issueId, row, values, secret);
 }
 
-/** Pure Ops Issues raise-time rule. rowVals is indexed by 1-based column number. */
+function filledValue_(v) {
+  return v !== undefined && v !== null && String(v).trim() !== '';
+}
+
+/**
+ * Pure Ops Issues timestamp rule. rowVals is indexed by 1-based column number.
+ * B is the only authoritative sheet timestamp; Q:R helpers are deprecated and
+ * must never be created. Existing helper values, if any, are preserved.
+ */
 function divisionOpsStampsForRow_(rowVals, now) {
   var out = {};
-  var filled = function (v) { return v !== undefined && v !== null && String(v).trim() !== ''; };
-  if (!filled(rowVals[OPS_COL.RAISE]) &&
-      (filled(rowVals[OPS_COL.CONSIGNMENT]) || filled(rowVals[OPS_COL.MERCHANT]))) {
+  if (!filledValue_(rowVals[OPS_COL.RAISE]) &&
+      (filledValue_(rowVals[OPS_COL.CONSIGNMENT]) || filledValue_(rowVals[OPS_COL.MERCHANT]))) {
     out[OPS_COL.RAISE] = now;
+  }
+  return out;
+}
+
+/**
+ * Deprecated compatibility shim: division SLA values now come from the DB in
+ * N:P. Historically this also stamped the Q:R helper timestamps; never create
+ * those stale helpers again, and never overwrite an existing raise time.
+ */
+function divisionOpsLegacyStampsForRow_(rowVals, now) {
+  var out = {};
+  var raiseNow = filledValue_(rowVals[OPS_COL.RAISE]) ? rowVals[OPS_COL.RAISE] : now;
+  var status = filledValue_(rowVals[OPS_COL.STATUS]) ? String(rowVals[OPS_COL.STATUS]).trim() : '';
+  if (raiseNow && status !== '' && status !== 'Raised') {
+    if (!filledValue_(rowVals[OPS_COL.PICK_DONE])) out[OPS_COL.PICK_DONE] = now;
+    if ((status === 'Resolved' || status === 'Not Resolved') && !filledValue_(rowVals[OPS_COL.RESOLVED])) {
+      out[OPS_COL.RESOLVED] = now;
+    }
   }
   return out;
 }
@@ -161,7 +186,7 @@ function divisionOpsIssuesOnEdit(e) {
   if (r0 < 2) return;
   var cLo = e.range.getColumn();
   var cHi = e.range.getLastColumn();
-  var relevant = [OPS_COL.CONSIGNMENT, OPS_COL.MERCHANT];
+  var relevant = [OPS_COL.CONSIGNMENT, OPS_COL.MERCHANT, OPS_COL.STATUS];
   var touches = relevant.some(function (c) { return c >= cLo && c <= cHi; });
   if (!touches) return;
 
@@ -179,9 +204,11 @@ function divisionOpsIssuesOnEdit(e) {
     });
     // Also normalise an existing raise time on the edited row; older division
     // sheets used a date-only format even when the value contained a time.
-    if (rowVals[OPS_COL.RAISE] !== undefined && rowVals[OPS_COL.RAISE] !== null && String(rowVals[OPS_COL.RAISE]).trim() !== '') {
+    if (filledValue_(rowVals[OPS_COL.RAISE])) {
       sheet.getRange(r0 + i, OPS_COL.RAISE).setNumberFormat(OPS_TIME_FORMAT);
     }
+    // Status edits still only repair a missing B timestamp. Q:R are deprecated
+    // and are never created, cleared, or normalized by this trigger.
   }
 }
 

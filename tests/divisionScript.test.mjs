@@ -150,7 +150,7 @@ const editEvent = (sheet, col, row, lastRow = row, lastCol = col) => ({
 
 test('the script defines its functions (an unterminated header comment would swallow the file)', () => {
   const { ctx } = load();
-  for (const fn of ['onDivisionEdit', 'divisionOpsStampsForRow_', 'divisionOpsIssuesOnEdit', 'formatOpsIssueTimestamps',
+  for (const fn of ['onDivisionEdit', 'divisionOpsStampsForRow_', 'divisionOpsLegacyStampsForRow_', 'divisionOpsIssuesOnEdit', 'formatOpsIssueTimestamps',
     'sendRow', 'syncDivisionFromDb', 'syncDivisionOpsFromDb',
     'fetchMissing', 'appendRows', 'refreshContext_', 'fetchRefresh_', 'previewDivisionRefresh',
     'refreshBlankDivisionRows_', 'logRefreshBlankDivisionRows_',
@@ -279,6 +279,29 @@ test('Ops Issues stamps B when merchant or consignment is entered and never writ
   assert.equal(Object.keys(ctx.divisionOpsStampsForRow_(row, now)).length, 0, 'status changes do not create helper timestamps');
 });
 
+test('legacy Apps Script shim still fills missing Q/R without changing B or existing helpers', () => {
+  const { ctx } = load();
+  const now = new Date('2026-12-02T08:00:00Z');
+  const raisedAt = new Date('2026-12-02T07:00:00Z');
+  const row = [];
+  row[2] = raisedAt;
+  row[10] = 'Not Resolved';
+  const stamps = ctx.divisionOpsLegacyStampsForRow_(row, now);
+  assert.deepEqual(Object.keys(stamps).sort(), ['17', '18']);
+  assert.equal(stamps[17], now);
+  assert.equal(stamps[18], now);
+  assert.equal(row[2], raisedAt);
+
+  const pickedAt = new Date('2026-12-02T07:30:00Z');
+  row[17] = pickedAt;
+  const existing = ctx.divisionOpsLegacyStampsForRow_(row, now);
+  assert.deepEqual(Object.keys(existing), ['18']);
+  assert.equal(row[17], pickedAt);
+
+  row[10] = 'Raised';
+  assert.equal(Object.keys(ctx.divisionOpsLegacyStampsForRow_(row, now)).length, 0);
+});
+
 test('Ops Issues on-edit writes date-time values and normalises an existing B cell', () => {
   const row = new Array(18).fill('');
   row[3] = 'Shop';
@@ -298,6 +321,16 @@ test('Ops Issues on-edit stamps a blank B cell with date-time format', () => {
   assert.equal(calls.cellWrites[0].col, 2);
   assert.equal(Object.prototype.toString.call(calls.cellWrites[0].value), '[object Date]');
   assert.equal(calls.formats[0].format, 'dd-MMM-yyyy hh:mm AM/PM');
+});
+
+test('Ops Issues status edits never create or normalize Q/R helper timestamps', () => {
+  const row = new Array(18).fill('');
+  row[1] = '02-Dec-2026 03:00 PM';
+  row[10] = 'Picked';
+  const { ctx, calls, sheetOf } = load({ tabs: { 'Ops Issues': { rows: [['Issue ID'], row] } } });
+  ctx.divisionOpsIssuesOnEdit(editEvent(sheetOf('Ops Issues'), 10, 2));
+  assert.equal(calls.cellWrites.length, 0);
+  assert.deepEqual(calls.formats.map((f) => [f.col, f.cols]), [[2, 1]]);
 });
 
 test('formatOpsIssueTimestamps reformats B without changing values or touching Q/R', () => {
