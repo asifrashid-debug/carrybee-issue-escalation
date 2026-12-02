@@ -8,23 +8,54 @@ import { drainQueuedSheets } from '../../../../lib/sheetQueueCron.mjs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
+const RUN_KEY = 'cron:drain-sheet-queue:last';
+
+async function recordRun(sb, value) {
+  if (!sb) return;
+  const { error } = await sb.from('app_config').upsert(
+    { key: RUN_KEY, value, description: 'Last Vercel Cron sheet-queue drain invocation' },
+    { onConflict: 'key' },
+  );
+  if (error) console.error('sheet queue cron heartbeat failed:', error.message);
+}
+
 export async function GET(req) {
+  const startedAt = new Date().toISOString();
+  const schedule = req.headers.get('x-vercel-cron-schedule');
   const secret = process.env.CRON_SECRET;
-  if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
+  const authorized = Boolean(secret) && req.headers.get('authorization') === `Bearer ${secret}`;
+
+  // Only scheduled requests write a heartbeat, so random unauthenticated hits cannot
+  // overwrite it. The heartbeat makes a rejected or failed cron visible in Supabase.
+  let sb = null;
+  if (authorized || schedule) {
+    try { sb = supabaseAdmin(); } catch (err) { console.error('sheet queue cron init failed:', err?.message || err); }
+  }
+  if (schedule) {
+    await recordRun(sb, {
+      started_at: startedAt,
+      schedule,
+      status: authorized ? 'started' : 'unauthorized',
+    });
+  }
+  if (!authorized) {
     return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   }
 
   try {
-    const startedAt = new Date().toISOString();
-    const sb = supabaseAdmin();
+    if (!sb) sb = supabaseAdmin();
     const totals = await drainQueuedSheets({
       sb,
       writeJob: (job) => writeSheetJob(sb, job),
       holder: `cron:${crypto.randomUUID()}`,
       prioritySheetIds: [process.env.SHEET_OSD, process.env.SHEET_ISD, process.env.SHEET_CTG],
     });
-    return NextResponse.json({ ok: totals.errors.length === 0, started_at: startedAt, ...totals });
+    const finishedAt = new Date().toISOString();
+    if (schedule) await recordRun(sb, { started_at: startedAt, finished_at: finishedAt, schedule, status: 'done', totals });
+    return NextResponse.json({ ok: totals.errors.length === 0, started_at: startedAt, finished_at: finishedAt, ...totals });
   } catch (err) {
+    const finishedAt = new Date().toISOString();
+    if (schedule) await recordRun(sb, { started_at: startedAt, finished_at: finishedAt, schedule, status: 'error', error: String(err?.message || err) });
     return NextResponse.json({ error: String(err?.message || err) }, { status: 500 });
   }
 }

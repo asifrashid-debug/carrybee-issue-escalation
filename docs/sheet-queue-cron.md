@@ -16,6 +16,8 @@ The cron drain:
 4. Uses the existing per-sheet lease, so the browser drain and cron cannot write the same sheet concurrently.
 5. Leaves remaining work queued for the next minute.
 
+`/api/cron/*` bypasses session middleware before the Supabase auth client is created; each route still enforces its own bearer secret. Scheduled drain invocations also write a heartbeat to `app_config` at `cron:drain-sheet-queue:last`, including `started`, `unauthorized`, `done`, or `error` status.
+
 ## Verify
 
 In Supabase:
@@ -30,6 +32,14 @@ order by spreadsheet_id, status;
 ```
 
 The OSD master should contain the newest OSD Issue IDs from `escalations`. A healthy queue has no old `queued` rows; transient `queued` rows are normal while a cron batch is working.
+
+To inspect the latest scheduled invocation:
+
+```sql
+select key, value, updated_at
+from app_config
+where key = 'cron:drain-sheet-queue:last';
+```
 
 ## Manual invocation
 
