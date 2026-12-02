@@ -16,6 +16,8 @@ The cron drain:
 4. Uses the existing per-sheet lease, so the browser drain and cron cannot write the same sheet concurrently.
 5. Leaves remaining work queued for the next minute.
 
+The route sets `maxDuration = 300` so a full multi-sheet batch can finish on the current Vercel Pro plan. A 60-second limit was observed to terminate the drain mid-batch; do not lower it without re-testing a full backlog.
+
 `/api/cron/*` bypasses session middleware before the Supabase auth client is created; each route still enforces its own bearer secret. Scheduled drain invocations also write a heartbeat to `app_config` at `cron:drain-sheet-queue:last`, including `started`, `unauthorized`, `done`, or `error` status.
 
 The `sync_log_status_check` constraint must allow `processing`; migration `034_allow_processing_sheet_queue.sql` adds that state while retaining the legacy `sending` value.
