@@ -17,12 +17,14 @@
  *      DIVISION below or add a DIVISION script property.
  *   3. Project Settings > Script Properties > add  DIVISION_SYNC_SECRET = <DIVISION_SYNC_SECRET from Vercel>
  *   4. Run checkDivisionSetup() and confirm which division it detected.
- *   5. Run installDivisionSync() once and authorise it. This installs both the Active webhook
- *      trigger and the Ops Issues raise-time trigger.
+ *   5. Run installDivisionSync() once and authorise it. This installs the Active webhook trigger,
+ *      Ops Issues raise-time trigger, all three timers, and owner-only column protections.
  *   6. Run formatOpsIssueTimestamps() once to change existing Ops Issues B cells from
  *      date-only to date + time. It does not alter the stored values.
  *   7. Run installDivisionRefresh() once to schedule the guarded refresh every 15 minutes. It is
  *      idempotent and will not create a duplicate timer.
+ *   8. On an existing install, run installDivisionProtections() once to apply only the protection
+ *      rules without reinstalling triggers.
  */
 
 var API = 'https://carrybee-escalation-tracker.vercel.app';
@@ -42,6 +44,14 @@ var DIVISION = 'Sylhet';        // fallback only, used when no division is found
 var PULL_MINUTES = 15;          // time-driven cadence for DB -> sheet
 var MAX_ATTEMPTS = 3;
 
+// Owner-only protected columns. External editors keep access only to Active Q:T and AA:AB,
+// and Ops Issues C:H. The owner and owner-run sync scripts can still write every cell.
+var DIVISION_PROTECTION_PREFIX = 'Division sync protected columns';
+var DIVISION_PROTECTED_RANGES = {
+  Active: ['A:P', 'U:Z', 'AC:AM'],
+  'Ops Issues': ['A:B', 'I:R']
+};
+
 // Every division this sync covers. Used to read the division off the spreadsheet name.
 var DIVISIONS = ['Sylhet', 'Rangpur', 'Rajshahi', 'Mymensingh', 'Khulna', 'Meghna', 'Barishal', 'Dhaka'];
 
@@ -58,8 +68,9 @@ var OPS_CATEGORY_SUBCATEGORIES = {
 var OPS_CATEGORY_LISTS_SHEET = 'Ops Category Lists';
 var OPS_SUBCATEGORY_FORMULA = '=IFERROR(INDIRECT("OPS_SUB_"&SUBSTITUTE(UPPER(INDEX($E:$E,ROW()))," ","_")),INDIRECT("OPS_SUB_EMPTY"))';
 
-// Writable columns (1-based A1) on Active: Q,R,S,T (responses), V,W (ISSUE STATUS, Remarks),
-// AA,AB,AC (Ops Status, Validation, Issue Category (Ops Type)). Everything else is read-only.
+// Owner edits that trigger sheet -> DB sync on Active: Q,R,S,T (responses), V,W (ISSUE STATUS,
+// Remarks), AA,AB,AC (Ops Status, Validation, Issue Category). Protected columns remain
+// owner-editable; external editors are blocked by the owner-only protected ranges below.
 var EDIT_COLS = [17, 18, 19, 20, 22, 23, 27, 28, 29];
 
 /**
@@ -793,7 +804,94 @@ function installOpsCategoryDropdowns() {
   Logger.log('Installed category-dependent Ops Issues dropdowns on E:F, rows 2-' + lastRow);
 }
 
-/** Run once per sheet. Idempotently installs on-edit, feed, ops and guarded-refresh timers. */
+function divisionProtectionDescription_(tab, a1) {
+  return DIVISION_PROTECTION_PREFIX + ': ' + tab + '!' + a1;
+}
+
+function divisionManagedProtection_(protection) {
+  return String(protection.getDescription() || '').indexOf(DIVISION_PROTECTION_PREFIX) === 0;
+}
+
+/** Keep the sheet owner as the only editor; domain/group/user grants are removed. */
+function ownerOnlyProtection_(protection, ownerEmail) {
+  protection.setWarningOnly(false);
+  protection.setDomainEdit(false);
+  var owner = String(ownerEmail || '').trim().toLowerCase();
+  var editors = protection.getEditors();
+  var hasOwner = false;
+  for (var i = 0; i < editors.length; i++) {
+    var email = String(editors[i].getEmail() || '').trim().toLowerCase();
+    if (owner && email === owner) hasOwner = true;
+    else protection.removeEditor(editors[i]);
+  }
+  if (owner && !hasOwner) protection.addEditor(ownerEmail);
+}
+
+/**
+ * Idempotently install owner-only protections on the columns external editors must not change.
+ * Existing protections created by this function are updated in place; unrelated protections are
+ * left alone. Run as the spreadsheet owner.
+ */
+function installDivisionProtections() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var owner = ss.getOwner();
+  var ownerEmail = owner ? owner.getEmail() : '';
+  if (!ownerEmail) throw new Error('Could not determine the spreadsheet owner');
+
+  var installed = [];
+  var tabs = Object.keys(DIVISION_PROTECTED_RANGES);
+  for (var t = 0; t < tabs.length; t++) {
+    var tab = tabs[t];
+    var sheet = ss.getSheetByName(tab);
+    if (!sheet) throw new Error(tab + ' tab not found');
+    var existing = sheet.getProtections();
+    var ranges = DIVISION_PROTECTED_RANGES[tab];
+    for (var r = 0; r < ranges.length; r++) {
+      var a1 = ranges[r];
+      var description = divisionProtectionDescription_(tab, a1);
+      var matches = existing.filter(function (p) { return p.getDescription() === description; });
+      var exact = existing.filter(function (p) {
+        return p.getRange().getA1Notation() === a1 && matches.indexOf(p) < 0;
+      });
+      if (exact.length) {
+        throw new Error('An unmanaged protection already exists for ' + tab + '!' + a1 + '; rename or remove it before installing division protections');
+      }
+      if (matches.length > 1) {
+        for (var d = 1; d < matches.length; d++) matches[d].remove();
+      }
+      var protection = matches[0];
+      if (!protection) {
+        protection = sheet.getRange(a1).protect();
+        protection.setDescription(description);
+      } else if (protection.getRange().getA1Notation() !== a1) {
+        throw new Error('Managed protection for ' + tab + '!' + a1 + ' has an unexpected range: ' + protection.getRange().getA1Notation());
+      }
+      ownerOnlyProtection_(protection, ownerEmail);
+      installed.push(tab + '!' + a1);
+    }
+  }
+  Logger.log('Owner-only protections installed: ' + installed.join(', '));
+  return installed;
+}
+
+/** Remove only protections created by installDivisionProtections(). */
+function removeDivisionProtections() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var removed = [];
+  [SHEET_TAB, OPS_ISSUES_SHEET].forEach(function (tab) {
+    var sheet = ss.getSheetByName(tab);
+    if (!sheet) return;
+    sheet.getProtections().forEach(function (protection) {
+      if (divisionManagedProtection_(protection)) {
+        removed.push(protection.getRange().getA1Notation());
+        protection.remove();
+      }
+    });
+  });
+  Logger.log('Removed division protections: ' + (removed.join(', ') || 'none'));
+}
+
+/** Run once per sheet. Idempotently installs triggers and owner-only column protections. */
 function installDivisionSync() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var handlers = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); });
@@ -802,7 +900,8 @@ function installDivisionSync() {
   ['syncDivisionFromDb', 'syncDivisionOpsFromDb', 'refreshDivisionFromDb'].forEach(function (fn) {
     if (handlers.indexOf(fn) < 0) ScriptApp.newTrigger(fn).timeBased().everyMinutes(PULL_MINUTES).create();
   });
-  Logger.log('Installed for ' + division_().division + ' (' + division_().source + '): Active + Ops Issues on-edit, every ' + PULL_MINUTES + ' min sync/refresh');
+  installDivisionProtections();
+  Logger.log('Installed for ' + division_().division + ' (' + division_().source + '): Active + Ops Issues on-edit, every ' + PULL_MINUTES + ' min sync/refresh, owner-only protections');
 }
 
 /** Run once per sheet to undo installDivisionSync(). */
@@ -857,6 +956,10 @@ function checkDivisionSetup() {
     var width = sheet.getLastColumn();
     var header = width >= 1 ? String(sheet.getRange(1, 1, 1, Math.min(width, 39)).getValues()[0][0] || '') : '';
     Logger.log(tab + ' tab   : ' + sheet.getLastRow() + ' row(s), ' + width + ' col(s), A1="' + header + '"');
+    var managed = sheet.getProtections().filter(divisionManagedProtection_).map(function (p) {
+      return p.getRange().getA1Notation() + (p.getWarningOnly() ? ' (warning only)' : ' (owner only)');
+    });
+    Logger.log('  protections: ' + (managed.length ? managed.join(', ') : 'NONE - run installDivisionProtections()'));
   });
 
   var handlers = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); });

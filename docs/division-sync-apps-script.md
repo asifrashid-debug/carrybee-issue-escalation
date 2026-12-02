@@ -25,10 +25,11 @@ Both directions run on Google's own trigger scheduler:
 2. Paste `apps-script/division-sync.gs`.
 3. **Project Settings → Script Properties → Add property**: `DIVISION_SYNC_SECRET` = the `DIVISION_SYNC_SECRET` value from Vercel.
 4. Run `checkDivisionSetup()` — it prints the detected division **and where it came from**, warns if the division is not one of the 8, and warns if `Active!A1` is not `Issue ID`.
-5. Run `installDivisionSync()` once and authorise it. This installs both the Active webhook trigger and the Ops Issues raise-time trigger.
+5. Run `installDivisionSync()` once and authorise it. This installs the Active webhook trigger, the Ops Issues raise-time trigger, the sync/refresh timers, and the owner-only column protections.
 6. Run `formatOpsIssueTimestamps()` once. It changes existing Ops Issues B cells from date-only to date + time without changing their stored values.
+7. On an existing install, run `installDivisionProtections()` once to apply only the protection rules without reinstalling triggers.
 
-`checkDivisionSetup()` is the thing to run first whenever anything looks wrong. To undo: `removeDivisionSync()`.
+`checkDivisionSetup()` is the thing to run first whenever anything looks wrong. It prints the managed protection ranges. To undo triggers: `removeDivisionSync()`. To remove only the managed protections: `removeDivisionProtections()`.
 
 ## Endpoints
 
@@ -45,11 +46,18 @@ A nonblank Layer 1/2/3 difference may be overwritten **only** when `audit_log` c
 **`POST /api/webhook/division-sheet`** — `{ division, row, values: [39 cells] }`
 Plans the row with the same `planPullRow()` the polling path uses, applies the changes (guarded `row_version` update, `audit_log`, `sync_log`, notifications), then writes AD/AE back as the new conflict baseline. The whole row is sent, not just the edited cell, so a multi-cell paste is planned in one request.
 
-## Which columns the sheet may edit
+## Owner-only column protections
 
-`Active`: **Q, R, S, T** (Layer 1/2/3, Final Response), **V, W** (ISSUE STATUS, Remarks), **AA, AB, AC** (Ops Status, Validation, Issue Category (Ops Type)).
+`installDivisionProtections()` creates idempotent, non-warning protected ranges with the spreadsheet owner as the only editor:
 
-Everything else is read-only and is ignored by the on-edit trigger. Edits to a read-only column are logged and dropped — the poll does not revert them either. The requester block (A:P), Division (Z), Row Version (AD), Last Synced At (AE), Response Within (U) and AG:AM are never written from the sheet.
+- `Active`: **A:P**, **U:Z**, **AC:AM**
+- `Ops Issues`: **A:B**, **I:R**
+
+External editors therefore keep access only to `Active` **Q:T** and **AA:AB**, and `Ops Issues` **C:H**. The owner and owner-run sync scripts can still edit every cell. Existing protections created by this installer are updated in place; unrelated protections are left alone.
+
+## Which columns trigger sheet → DB sync
+
+When the owner edits `Active`, these columns trigger the webhook: **Q, R, S, T** (Layer 1/2/3, Final Response), **V, W** (ISSUE STATUS, Remarks), **AA, AB, AC** (Ops Status, Validation, Issue Category (Ops Type)). Protection does not block the owner or the owner-run trigger; it blocks external editors from changing those columns in the first place.
 
 ## Conflict rule
 
