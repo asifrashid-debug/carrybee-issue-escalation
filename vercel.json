@@ -18,11 +18,12 @@
       "path": "/api/cron/ops-issues-sync",
       "schedule": "*/5 * * * *",
       "requestMethod": "GET"
-    },
-    "division-response-times": {
-      "path": "/api/cron/division-response-times",
-      "schedule": "*/15 * * * *",
-      "requestMethod": "GET"
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/cron/division-response-times",
+      "schedule": "* * * * *"
+    }
+  ]
 }
