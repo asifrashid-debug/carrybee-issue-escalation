@@ -10,6 +10,23 @@ import { OPS_SOURCE_TABS, OPS_SORT_OPTIONS } from '../lib/opsIssues.mjs';
 import { isOverdue } from '../lib/opsListView.mjs';
 import { useVisibleInterval } from './cw/useVisibleInterval';
 import { unseenCount } from '../lib/opsBadge.mjs';
+import {
+  ActivityItem,
+  Avatar,
+  DetailRows,
+  DrawerContent,
+  DrawerFooter,
+  DrawerFrame,
+  DrawerHero,
+  DrawerStepper,
+  DrawerTabs,
+  DrawerTopBar,
+  InfoCard,
+  NextAction,
+  SectionTitle,
+  SlaStrip,
+  StatusPill,
+} from './IssueDrawerUI';
 
 // KAM Feedback tab. Lists only the Ops Issues named to the signed-in KAM (see lib/opsIssues.mjs).
 // Uses the tracker's classes (ph, kpis, chips, qi cards, drawer), so it looks like the rest of the app.
@@ -71,16 +88,18 @@ function DetailPanel({ issue, now, onClose, onChange }) {
   const [text, setText] = useState(issue.kam_feedback || '');
   const [validation, setValidation] = useState(issue.validation || '');
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [msg, setMsg] = useState(null);
+  const [tab, setTab] = useState('overview');
   const feedbackDirty = text.trim() !== (issue.kam_feedback || '').trim();
   const validationDirty = validation !== (issue.validation || '');
   const next = NEXT_ACTIONS[issue.issue_status] || [];
   const current = stepIndex(issue.issue_status);
+  const due = now ? dueState(issue, now) : { pick: 'n/a', resolve: 'n/a', minutesToPick: null, hoursToResolve: null, overdue: false };
+  const closed = CLOSED_STATUSES.includes(issue.issue_status);
 
-  // One PATCH per action. The list row is updated from the response.
   async function send(body, done) {
     setBusy(true);
-    setMsg('');
+    setMsg(null);
     try {
       const r = await fetch(`/api/ops-issues/${encodeURIComponent(issue.issue_id)}`, {
         method: 'PATCH',
@@ -92,116 +111,240 @@ function DetailPanel({ issue, now, onClose, onChange }) {
       const patch = { ...d };
       delete patch.issue_id;
       onChange(issue.issue_id, patch);
-      setMsg(done);
+      setMsg({ tone: 'ok', text: done });
     } catch (e) {
-      setMsg(e.message);
+      setMsg({ tone: 'bad', text: e.message });
     } finally {
       setBusy(false);
     }
   }
 
-  const fields = [
-    ['Consignment ID', issue.consignment_id],
-    ['Merchant Name', issue.merchant_name],
-    ['HUB Name', issue.hub_name || 'Not set'],
-    ['Zone', issue.zone],
-    ['Issue Category', issue.issue_category || 'To be uploaded'],
-    ['Issue Sub Category', issue.issue_sub_category],
-    ['HUB Feedback', issue.hub_feedback || 'Awaiting HUB'],
-    ['Raised', issue.raised_at ? formatDhaka(issue.raised_at) : null],
-    ['Picked', issue.picked_at ? `${formatDhaka(issue.picked_at)}${issue.picked_by ? ` · ${issue.picked_by}` : ''}` : null],
-    ['Closed', issue.closed_at ? `${formatDhaka(issue.closed_at)}${issue.closed_by ? ` · ${issue.closed_by}` : ''}` : null],
-    ['Validated', issue.validated_at ? `${formatDhaka(issue.validated_at)}${issue.validated_by ? ` · ${issue.validated_by}` : ''}` : null],
+  function runAction(action) {
+    const statusLabel = { pick: 'Picked', start: 'In Progress', resolve: 'Resolved', not_resolved: 'Not Resolved' }[action] || action;
+    send({ action }, `Status set to ${statusLabel}`);
+  }
+
+  const pickSla = due.pick === 'picked_on_time'
+    ? { value: 'Met', tone: 'good' }
+    : due.pick === 'picked_late'
+      ? { value: 'Picked late', tone: 'bad' }
+      : due.pick === 'pick_due'
+        ? { value: `${due.minutesToPick} min left`, tone: due.minutesToPick <= 10 ? 'warn' : '' }
+        : due.pick === 'pick_overdue'
+          ? { value: `${Math.abs(due.minutesToPick)} min overdue`, tone: 'bad' }
+          : { value: '—', tone: '' };
+
+  const closeSla = due.resolve === 'closed_on_time'
+    ? { value: 'Closed on time', tone: 'good' }
+    : due.resolve === 'closed_late'
+      ? { value: 'Closed late', tone: 'bad' }
+      : due.resolve === 'resolve_due'
+        ? { value: `${Math.abs(due.hoursToResolve)} h left`, tone: due.hoursToResolve <= 4 ? 'warn' : '' }
+        : due.resolve === 'resolve_overdue'
+          ? { value: 'Overdue', tone: 'bad' }
+          : { value: '—', tone: '' };
+
+  const feedbackSla = issue.kam_feedback
+    ? { value: 'Saved', tone: 'good' }
+    : issue.can_edit
+      ? { value: 'Needed', tone: 'warn' }
+      : { value: 'Pending', tone: '' };
+
+  const steps = STEPS.map((label, index) => ({
+    label: index === 3 && closed ? issue.issue_status : label,
+    state: index < current ? 'done' : index === current ? 'current' : 'upcoming',
+  }));
+
+  let nextCopy = { tone: 'calm', title: 'No action needed from you yet', detail: 'Waiting for the next lifecycle update.' };
+  if (closed) {
+    nextCopy = { tone: 'calm', title: 'This issue is closed', detail: `Closed ${issue.closed_at ? formatDhaka(issue.closed_at) : ''}`.trim() };
+  } else if (issue.can_edit && next.length) {
+    nextCopy = {
+      tone: due.overdue ? 'bad' : 'warn',
+      title: next[0].label,
+      detail: issue.issue_status === 'Raised'
+        ? `Pick SLA ${pickSla.value.toLowerCase()}.`
+        : issue.issue_status === 'Picked'
+          ? `Close SLA ${closeSla.value.toLowerCase()}.`
+          : 'Choose the outcome that reflects the current result.',
+    };
+  } else if (issue.can_edit && !issue.kam_feedback) {
+    nextCopy = { tone: 'warn', title: 'Add KAM feedback', detail: 'Feedback helps close the loop on this issue.' };
+  }
+
+  const primary = issue.can_edit && next.length
+    ? { label: next[0].label, action: next[0].action, disabled: busy }
+    : issue.can_edit && feedbackDirty
+      ? { label: 'Save feedback', feedback: true, disabled: busy }
+      : null;
+
+  const activity = [
+    { title: 'Issue raised', meta: issue.kam_name || 'Ops sheet', time: issue.raised_at ? formatDhaka(issue.raised_at) : '', tone: 'done' },
+    ...(issue.picked_at ? [{ title: 'Picked by Ops', meta: issue.picked_by || 'Ops queue', time: formatDhaka(issue.picked_at), tone: due.pick === 'picked_late' ? 'bad' : 'good' }] : []),
+    ...(issue.in_progress_at ? [{ title: 'Moved to In Progress', meta: 'Lifecycle updated', time: formatDhaka(issue.in_progress_at), tone: 'done' }] : []),
+    ...(issue.validated_at ? [{ title: `Validation: ${issue.validation || 'Updated'}`, meta: issue.validated_by || 'KAM', time: formatDhaka(issue.validated_at), tone: 'good' }] : []),
+    ...(issue.closed_at ? [{ title: `Closed as ${issue.issue_status}`, meta: issue.closed_by || 'Ops queue', time: formatDhaka(issue.closed_at), tone: due.resolve === 'closed_late' ? 'bad' : 'good' }] : []),
+  ];
+
+  const tabs = [
+    { key: 'overview', label: 'Overview' },
+    { key: 'activity', label: 'Activity', count: activity.length },
   ];
 
   return (
-    <>
-      <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--line)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center' }}>
-          <span className="mono">{issue.issue_id}</span>
-          <button type="button" className="xb" aria-label="Close issue" onClick={onClose}>×</button>
-        </div>
-        <h2 style={{ fontSize: 18, margin: '10px 0 4px' }}>{issue.merchant_name || 'Merchant to be confirmed'}</h2>
-        <div className="muted small">{issue.issue_category || 'Category to be uploaded'} · {issue.issue_sub_category || '—'}</div>
-        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-          <span className={`pill ${STATUS_PILL[issue.issue_status] || 'p-res'}`}>{issue.issue_status || 'No status'}</span>
-          <span className={`pill ${VALIDATION_PILL[issue.validation] || 'p-res'}`}>{issue.validation || 'Validation pending'}</span>
-        </div>
-        <ol aria-label="Progress" style={{ display: 'flex', gap: 6, listStyle: 'none', padding: 0, margin: '14px 0 0', flexWrap: 'wrap' }}>
-          {STEPS.map((s, idx) => {
-            const label = idx === 3 && CLOSED_STATUSES.includes(issue.issue_status) ? issue.issue_status : s;
-            const done = idx < current;
-            const on = idx === current;
-            return (
-              <li key={s} aria-current={on ? 'step' : undefined} className={on ? 'pill p-wait' : 'pill p-res'} style={{ opacity: done || on ? 1 : 0.55, fontWeight: on ? 700 : 500 }}>
-                {done ? '✓ ' : ''}{label}
-              </li>
-            );
-          })}
-        </ol>
-        {dueLines(issue, now).map((l) => (
-          <div key={l.text} className={l.cls} style={{ marginTop: 8, fontSize: 12.5 }}>{l.text}</div>
-        ))}
+    <DrawerFrame open onClose={onClose} labelledBy="drawer-title">
+      <div className="id-drawer-head">
+        <DrawerTopBar issueId={issue.issue_id} onClose={onClose}>
+          <StatusPill tone="neutral">{issue.zone} · {issue.hub_name || '—'}</StatusPill>
+          <StatusPill tone={closed ? 'good' : issue.issue_status === 'Raised' ? 'bad' : 'warn'}>{issue.issue_status || 'No status'}</StatusPill>
+          <StatusPill tone={issue.validation === 'Valid' ? 'good' : issue.validation ? 'bad' : 'neutral'}>{issue.validation || 'Validation pending'}</StatusPill>
+        </DrawerTopBar>
+        <DrawerHero
+          title={issue.merchant_name || 'Merchant to be confirmed'}
+          subtitle={[issue.issue_category, issue.issue_sub_category].filter(Boolean).join(' · ') || 'Category to be uploaded'}
+          meta={`${issue.consignment_id || 'No consignment'} · ${issue.hub_name || 'No hub'} · Raised by ${issue.kam_name || '—'}`}
+        >
+          <DrawerStepper steps={steps} />
+          <SlaStrip items={[
+            { label: 'Pick SLA', ...pickSla },
+            { label: 'Close SLA', ...closeSla },
+            { label: 'KAM feedback', ...feedbackSla },
+          ]} />
+          <NextAction {...nextCopy} helperLabel={primary ? undefined : 'Live status'} />
+        </DrawerHero>
+        <DrawerTabs tabs={tabs} active={tab} onChange={setTab} aside="Live data" />
       </div>
 
-      <div style={{ padding: 20, overflowY: 'auto', flex: 1 }}>
-        {issue.can_edit && next.length > 0 && (
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 20 }}>
-            {next.map((n, idx) => (
-              <button
-                key={n.action}
-                type="button"
-                className={idx === 0 ? 'btn primary sm' : 'btn sm'}
-                disabled={busy}
-                onClick={() => send({ action: n.action }, `Status set to ${n.action === 'pick' ? 'Picked' : n.action === 'start' ? 'In Progress' : n.action === 'resolve' ? 'Resolved' : 'Not Resolved'}`)}
-              >
-                {n.label}
-              </button>
-            ))}
+      <DrawerContent tabKey={tab}>
+        {msg && <div className={`box box-${msg.tone}`} role="status">{msg.text}</div>}
+
+        {tab === 'overview' && (
+          <div className="id-layout">
+            <div className="id-main-col">
+              <section className="id-section">
+                <SectionTitle>Issue summary</SectionTitle>
+                <div className="id-section-body">
+                  <strong>{issue.issue_category || 'Category to be uploaded'}</strong>
+                  {issue.issue_sub_category ? ` · ${issue.issue_sub_category}` : ''}
+                  {'\n'}Consignment {issue.consignment_id || '—'} · {issue.hub_name || 'Hub not set'}
+                </div>
+              </section>
+
+              <section className="id-section">
+                <SectionTitle>HUB feedback</SectionTitle>
+                <div className="id-quote">
+                  <div className="id-quote-head"><strong>{issue.hub_name || 'HUB'}</strong><time>{issue.raised_at ? formatDhaka(issue.raised_at) : ''}</time></div>
+                  {issue.hub_feedback || 'Awaiting HUB feedback.'}
+                </div>
+              </section>
+
+              <section className="id-section">
+                <SectionTitle>Validation</SectionTitle>
+                {issue.can_edit ? (
+                  <div className="id-form-card">
+                    <div className="id-field">
+                      <label htmlFor="kam-validation">Validation outcome</label>
+                      <select id="kam-validation" className="inp" value={validation} onChange={(e) => setValidation(e.target.value)}>
+                        <option value="">Not validated</option>
+                        {VALIDATIONS.map((v) => <option key={v} value={v}>{v}</option>)}
+                      </select>
+                    </div>
+                    <div className="id-form-actions">
+                      <button type="button" className="id-btn id-btn-bee" disabled={busy || !validation || !validationDirty} onClick={() => send({ validation }, 'Validation saved')}>Save validation</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="id-section-body">{issue.validation || '—'}</div>
+                )}
+              </section>
+
+              <section className="id-section">
+                <SectionTitle>KAM feedback</SectionTitle>
+                {issue.can_edit ? (
+                  <div className="id-form-card">
+                    <div className="id-field">
+                      <label htmlFor="kam-feedback">Feedback</label>
+                      <textarea id="kam-feedback" className="inp" rows={5} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Add the outcome, customer update, or next step…" />
+                    </div>
+                    <div className="id-form-actions">
+                      <button type="button" className="id-btn id-btn-bee" onClick={() => send({ kam_feedback: text }, 'Feedback saved')} disabled={busy || !feedbackDirty}>{busy ? 'Saving…' : 'Save feedback'}</button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="id-section-body">{issue.kam_feedback || '—'}</div>
+                )}
+              </section>
+
+              {issue.can_edit && next.length > 1 && (
+                <section className="id-section">
+                  <SectionTitle>Other actions</SectionTitle>
+                  <div className="id-form-actions" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+                    {next.slice(1).map((action) => (
+                      <button key={action.action} type="button" className="id-btn" disabled={busy} onClick={() => runAction(action.action)}>
+                        {action.label}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+
+            <aside className="id-side-col">
+              <InfoCard title="Case details">
+                <DetailRows rows={[
+                  { label: 'Consignment', value: issue.consignment_id },
+                  { label: 'Hub', value: issue.hub_name },
+                  { label: 'Zone', value: issue.zone },
+                  { label: 'Raised', value: issue.raised_at ? formatDhaka(issue.raised_at) : null },
+                  { label: 'Picked', value: issue.picked_at ? formatDhaka(issue.picked_at) : null },
+                  { label: 'Closed', value: issue.closed_at ? formatDhaka(issue.closed_at) : null },
+                ]} />
+              </InfoCard>
+
+              <InfoCard title="SLA health">
+                <DetailRows rows={[
+                  { label: 'Pick', value: pickSla.value, tone: pickSla.tone },
+                  { label: 'Close', value: closeSla.value, tone: closeSla.tone },
+                  { label: 'Feedback', value: feedbackSla.value, tone: feedbackSla.tone },
+                ]} />
+              </InfoCard>
+
+              <InfoCard title="People">
+                <div className="id-people">
+                  <div className="id-person"><Avatar name={issue.kam_name} /><span><strong>{issue.kam_name || 'KAM'}</strong><small>Named KAM</small></span></div>
+                  {issue.picked_by && <div className="id-person"><Avatar name={issue.picked_by} tone="neutral" /><span><strong>{issue.picked_by}</strong><small>Picked by</small></span></div>}
+                </div>
+              </InfoCard>
+            </aside>
           </div>
         )}
 
-        <dl style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 16px', margin: 0 }}>
-          {fields.map(([label, value]) => (
-            <div key={label}>
-              <dt className="muted small">{label}</dt>
-              <dd style={{ margin: '2px 0 0', fontSize: 13.5 }}>{value || '—'}</dd>
-            </div>
-          ))}
-        </dl>
+        {tab === 'activity' && (
+          <div>
+            <SectionTitle>Lifecycle activity</SectionTitle>
+            <ul className="id-activity-list">
+              {activity.map((item, index) => <ActivityItem key={`${item.title}-${index}`} {...item} />)}
+            </ul>
+          </div>
+        )}
+      </DrawerContent>
 
-        <div style={{ marginTop: 22 }}>
-          <label htmlFor="kam-validation" style={{ display: 'block', fontWeight: 600, fontSize: 13 }}>Validation</label>
-          {issue.can_edit ? (
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 6, flexWrap: 'wrap' }}>
-              <select id="kam-validation" className="inp" value={validation} onChange={(e) => setValidation(e.target.value)}>
-                <option value="">Not validated</option>
-                {VALIDATIONS.map((v) => <option key={v} value={v}>{v}</option>)}
-              </select>
-              <button type="button" className="btn y sm" disabled={busy || !validation || !validationDirty} onClick={() => send({ validation }, 'Validation saved')}>Save validation</button>
-            </div>
-          ) : (
-            <p style={{ margin: '6px 0 0', fontSize: 13.5 }}>{issue.validation || '—'}</p>
-          )}
-        </div>
-
-        <div style={{ marginTop: 22 }}>
-          <label htmlFor="kam-feedback" style={{ display: 'block', fontWeight: 600, fontSize: 13 }}>KAM Feedback</label>
-          {issue.can_edit ? (
-            <>
-              <textarea id="kam-feedback" className="inp" rows={5} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} style={{ width: '100%', marginTop: 6, resize: 'vertical' }} />
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginTop: 10 }}>
-                <button type="button" className="btn y sm" onClick={() => send({ kam_feedback: text }, 'Saved')} disabled={busy || !feedbackDirty}>{busy ? 'Saving…' : 'Save feedback'}</button>
-              </div>
-            </>
-          ) : (
-            <p style={{ margin: '6px 0 0', fontSize: 13.5 }}>{issue.kam_feedback || '—'}</p>
-          )}
-        </div>
-
-        {msg && <div role="status" className="small" style={{ marginTop: 16 }}>{msg}</div>}
-      </div>
-    </>
+      <DrawerFooter note={<><span>All changes are recorded in the audit log.</span><span>Last synced just now</span></>}>
+        <button type="button" className="id-btn" onClick={() => setTab('activity')}>View activity</button>
+        {primary ? (
+          <button
+            type="button"
+            className="id-btn id-btn-primary"
+            disabled={primary.disabled}
+            onClick={() => primary.feedback ? send({ kam_feedback: text }, 'Feedback saved') : runAction(primary.action)}
+          >
+            {busy ? 'Saving…' : primary.label}
+          </button>
+        ) : (
+          <button type="button" className="id-btn id-btn-primary" onClick={onClose}>Close</button>
+        )}
+      </DrawerFooter>
+    </DrawerFrame>
   );
 }
 
@@ -410,9 +553,7 @@ export default function KamIssues() {
         </>
       )}
 
-      <aside className={`drawer${open ? ' on' : ''}`} aria-label="Issue details" aria-hidden={!open}>
-        {open && <ErrorBoundary><DetailPanel key={open.issue_id} issue={open} now={now} onClose={() => setOpenId(null)} onChange={onChange} /></ErrorBoundary>}
-      </aside>
+      {open && <ErrorBoundary><DetailPanel key={open.issue_id} issue={open} now={now} onClose={() => setOpenId(null)} onChange={onChange} /></ErrorBoundary>}
     </div>
   );
 }
