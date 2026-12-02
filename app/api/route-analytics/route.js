@@ -6,6 +6,7 @@ import { resolveRange, rangeBounds } from '../../../lib/dateRange';
 import { routeListFilter } from '../../../lib/irEscalation.mjs';
 import { buildRouteAnalytics, ROUTE_SHEET_ROW } from '../../../lib/routeAnalytics.mjs';
 import { indexCategories } from '../../../lib/categorySla.js';
+import { pagesAfterFirst } from '../../../lib/pagination.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,20 +31,24 @@ export async function GET(req) {
   const scope = await loadScope(sb, session);
   const zone = searchParams.get('zone');
 
-  const rows = [];
+  const queryPage = (start, withCount = false) => {
+    let q = sb.from('escalations').select(COLUMNS, withCount ? { count: 'exact' } : undefined).order('issue_id', { ascending: true }).range(start, start + PAGE - 1);
+    q = q.eq(listRoute.column, listRoute.value);
+    if (rb?.start != null) q = q.gte('submitted_at', new Date(rb.start).toISOString());
+    if (rb?.end != null) q = q.lt('submitted_at', new Date(rb.end).toISOString());
+    if (zone) q = q.eq('zone', zone);
+    if (!scope.all) q = q.or(scopeFilter(scope));
+    return q;
+  };
+  let rows;
   try {
-    for (let start = 0; ; start += PAGE) {
-      let q = sb.from('escalations').select(COLUMNS).order('issue_id', { ascending: true }).range(start, start + PAGE - 1);
-      q = q.eq(listRoute.column, listRoute.value);
-      if (rb?.start != null) q = q.gte('submitted_at', new Date(rb.start).toISOString());
-      if (rb?.end != null) q = q.lt('submitted_at', new Date(rb.end).toISOString());
-      if (zone) q = q.eq('zone', zone);
-      if (!scope.all) q = q.or(scopeFilter(scope));
-      const { data, error } = await q;
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-      rows.push(...(data || []));
-      if (!data || data.length < PAGE) break;
-    }
+    const first = await queryPage(0, true);
+    if (first.error) return NextResponse.json({ error: first.error.message }, { status: 500 });
+    const pages = pagesAfterFirst(first.count ?? first.data?.length ?? 0, PAGE);
+    const rest = await Promise.all(pages.map((page) => queryPage((page - 1) * PAGE)));
+    const failed = rest.find((result) => result.error);
+    if (failed) return NextResponse.json({ error: failed.error.message }, { status: 500 });
+    rows = [...(first.data || []), ...rest.flatMap((result) => result.data || [])];
   } catch (e) {
     return NextResponse.json({ error: String(e.message || e) }, { status: 500 });
   }

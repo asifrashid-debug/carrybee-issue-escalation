@@ -4,6 +4,7 @@ import { useDateRange } from './useDateRange';
 import { useVisibleInterval } from './useVisibleInterval';
 import { getMe } from './meClient';
 import { buildTeamQuery, TEAM_PAGE, TEAM_ZONES, toCsv, toSpreadsheetML } from '../../lib/teamTracker.mjs';
+import { pagesAfterFirst } from '../../lib/pagination.mjs';
 
 // List state for one team tab (IR, Central Sort, TNL). Same filters and views as the main tracker.
 // route: 'ir' | 'central_sort' | 'tnl'. Every change of a filter goes back to page 1.
@@ -54,13 +55,16 @@ export function useTeamList(route) {
     setExporting(true);
     setErr(null);
     try {
-      const out = [];
-      for (let p = 1; p <= 10; p++) {
-        const j = await fetch(`/api/escalations?${buildTeamQuery({ ...f, route, from: range.from, to: range.to, page: p }, { pageSize: 100 })}`, { cache: 'no-store' }).then((r) => r.json());
-        if (j.error) throw new Error(j.error);
-        out.push(...(j.data || []));
-        if ((j.data || []).length < 100) break;
-      }
+      const query = (page) => buildTeamQuery({ ...f, route, from: range.from, to: range.to, page }, { pageSize: 100 });
+      const first = await fetch(`/api/escalations?${query(1)}`, { cache: 'no-store' }).then((r) => r.json());
+      if (first.error) throw new Error(first.error);
+      const pages = pagesAfterFirst(first.count ?? first.data?.length ?? 0, 100, 1000);
+      const rest = await Promise.all(pages.map((page) =>
+        fetch(`/api/escalations?${query(page)}`, { cache: 'no-store' }).then((r) => r.json())
+      ));
+      const failed = rest.find((result) => result.error);
+      if (failed) throw new Error(failed.error);
+      const out = [...(first.data || []), ...rest.flatMap((result) => result.data || [])].slice(0, 1000);
       const stamp = new Date().toISOString().slice(0, 10);
       if (kind === 'csv') download(`${route}-issues-${stamp}.csv`, toCsv(out), 'text/csv');
       else download(`${route}-issues-${stamp}.xml`, toSpreadsheetML(out), 'application/vnd.ms-excel');

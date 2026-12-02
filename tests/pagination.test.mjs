@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readAllPages } from '../lib/pagination.mjs';
+import { pagesAfterFirst, readAllPages } from '../lib/pagination.mjs';
+
+test('pagesAfterFirst returns remaining pages and respects an export cap', () => {
+  assert.deepEqual(pagesAfterFirst(0, 1000), []);
+  assert.deepEqual(pagesAfterFirst(1000, 1000), []);
+  assert.deepEqual(pagesAfterFirst(2350, 1000), [2, 3]);
+  assert.deepEqual(pagesAfterFirst(2500, 100, 1000), [2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  assert.throws(() => pagesAfterFirst(10, 0), /pageSize must be positive/);
+});
 
 // Fake table: returns rows [from, to] like PostgREST, and never more than 1000 per request.
 function fakeFetch(n, { failAt = null } = {}) {

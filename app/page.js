@@ -21,6 +21,7 @@ const PRI_COLOR = { P1: BRAND.flare, P2: BRAND.bee, P3: BRAND.mint, P4: '#A3A1A8
 const PRI_PILL = { P1: 'p-urg', P2: 'p-crit', P3: 'p-reg', P4: 'p-res' };
 
 import { formatDhaka, hoursSince } from '../lib/time';
+import { pagesAfterFirst } from '../lib/pagination.mjs';
 
 const PAGE = 20;
 const ZONES = ['ISD', 'OSD', 'CTG'];
@@ -276,16 +277,19 @@ export default function Tracker() {
     setZone(''); setView(key);
   }
 
-  // Export the same rows the list shows (all pages, capped at 1,000).
+  // Export the same rows the list shows (all pages, capped at 1,000). Get page 1 first for its count,
+  // then fan out only the remaining pages that can contain results.
   async function exportRows() {
-    const out = [];
-    for (let p = 1; p <= 10; p++) {
-      const j = await fetch(`/api/escalations?${buildQuery({ zone, view, search, prio, channel, istat, ostat, page: p, from: range.from, to: range.to }, { pageSize: 100 })}`, { cache: 'no-store' }).then((r) => r.json());
-      if (j.error) throw new Error(j.error);
-      out.push(...(j.data || []));
-      if ((j.data || []).length < 100) break;
-    }
-    return out;
+    const query = (page) => buildQuery({ zone, view, search, prio, channel, istat, ostat, page, from: range.from, to: range.to }, { pageSize: 100 });
+    const first = await fetch(`/api/escalations?${query(1)}`, { cache: 'no-store' }).then((r) => r.json());
+    if (first.error) throw new Error(first.error);
+    const pages = pagesAfterFirst(first.count ?? first.data?.length ?? 0, 100, 1000);
+    const rest = await Promise.all(pages.map((page) =>
+      fetch(`/api/escalations?${query(page)}`, { cache: 'no-store' }).then((r) => r.json())
+    ));
+    const failed = rest.find((result) => result.error);
+    if (failed) throw new Error(failed.error);
+    return [...(first.data || []), ...rest.flatMap((result) => result.data || [])].slice(0, 1000);
   }
   async function doExport(kind) {
     setExporting(true);
