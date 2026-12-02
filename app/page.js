@@ -610,6 +610,7 @@ export default function Tracker() {
                       { label: 'Ops status', value: e.ops_issue_status || e.ops_status || '—', tone: ['Resolved', 'Completed'].includes(e.ops_issue_status || e.ops_status) ? 'sla-ok' : '' },
                     ]}
                     latestUpdate={hubText(e) || null}
+                    update={e.tracker_update}
                     owner={{ initials: who, label: 'Raised by', name: e.email || '—' }}
                     ageLabel={spanText(age)}
                     progress={{ pct, color: col }}

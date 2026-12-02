@@ -53,6 +53,7 @@ export default function TrackerCard({ e, onOpen, extraLines = [], footer = null,
         { label: 'Ops status', value: e.ops_status || '—', tone: e.ops_status === 'Completed' ? 'sla-ok' : '' },
       ]}
       latestUpdate={hubText(e) || null}
+      update={e.tracker_update}
       extraLines={extraLines}
       footer={footer}
       owner={{ initials: initials(e.email), label: 'Raised by', name: e.email || '—' }}

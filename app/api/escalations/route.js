@@ -18,6 +18,7 @@ import { nextCmOwner } from '../../../lib/cmAssign';
 import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteListFilter } from '../../../lib/irEscalation.mjs';
 import { routesForCategory, zoneSlaDays } from '../../../lib/categoryRouting.mjs';
 import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
+import { trackerUpdate, sortTrackerUpdates } from '../../../lib/trackerUpdates.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,7 +30,9 @@ const CARD_COLUMNS = [
   'kam_feedback_status', 'feedback_due_at', 'feedback_justifications', 'feedback_escalated_at',
   'issue_response_datetime', 'business_pick_time', 'cm_assigned', 'pick_due_at', 'pick_missed',
   'pick_justifications', 'pick_justify_due_at', 'pick_escalated_at',
-  'layer1_response', 'layer2_response', 'layer3_response', 'escalated_to',
+  'layer1_response', 'layer2_response', 'layer3_response',
+  'layer1_response_time', 'layer2_response_time', 'layer3_response_time',
+  'completed_at', 'updated_at', 'escalated_to',
   'ir_sheet_row', 'central_sort_sheet_row', 'tnl_sheet_row',
 ];
 const IR_CARD_COLUMNS = [
@@ -68,7 +71,9 @@ export async function GET(req) {
   const from = (page-1)*pageSize, to = from+pageSize-1;
   const isIr = searchParams.get('route') === 'ir';
   const columns = isIr ? [...CARD_COLUMNS, ...IR_CARD_COLUMNS].join(',') : CARD_COLUMNS.join(',');
-  let q = sb.from('escalations').select(columns, { count: 'exact' }).order('created_at', { ascending: false }).range(from, to);
+  // Recently updated issues float above the created-at queue; cards additionally pin qualifying updates.
+  let q = sb.from('escalations').select(columns, { count: 'exact' })
+    .order('updated_at', { ascending: false }).order('created_at', { ascending: false }).range(from, to);
   const eq = (k, col) => { const v = searchParams.get(k); if (v) q = q.eq(col, v); };
   eq('zone','zone'); eq('channel','channel'); eq('issue_status','issue_status'); eq('ops_issue_status','ops_issue_status');
   eq('ops_status','ops_status'); eq('validation','validation'); eq('priority_scale','priority_scale'); eq('week','week');
@@ -125,11 +130,20 @@ export async function GET(req) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const now = new Date();
   const catIndex = indexCategories(cats || []);
-  const rows = (data || []).map((e) => {
+  const rows = sortTrackerUpdates((data || []).map((e) => {
     const r = resolutionCheck(e, catIndex, now.getTime());
     const ir = isIr ? (() => { const c = irSlaCells(e); return { ir_pick_sla: c.pick, ir_resolve_sla: c.resolve }; })() : {};
-    return { ...e, feedback_phase: feedbackPhase(e, now), pick_phase: pickPhase(e, now), resolution_days: r.days, resolution_due_at: r.dueAt, resolution_breach: r.breach, ...ir };
-  });
+    return {
+      ...e,
+      feedback_phase: feedbackPhase(e, now),
+      pick_phase: pickPhase(e, now),
+      resolution_days: r.days,
+      resolution_due_at: r.dueAt,
+      resolution_breach: r.breach,
+      tracker_update: trackerUpdate(e, now.getTime()),
+      ...ir,
+    };
+  }), now.getTime());
   await stampEscalations(sb, rows, now);
   await stampPickFailures(sb, rows, now);
   return NextResponse.json({ data: rows, count, page, pageSize, resolved_week: rw.error ? null : (rw.count ?? 0) });

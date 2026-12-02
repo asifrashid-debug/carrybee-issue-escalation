@@ -14,6 +14,7 @@ export default function IssueCard({
   nextAction,
   facts = [],
   latestUpdate,
+  update,
   extraLines = [],
   footer = null,
   owner,
@@ -34,7 +35,13 @@ export default function IssueCard({
       open();
     }
   };
-  const rootClassName = `icard${compact ? ' icard-compact' : ''}${urgency?.tone ? ` icard-${urgency.tone}` : ''}${leading ? '' : ' icard-no-leading'} ${className}`.trim();
+  const highlighted = !!update?.recent;
+  const rootClassName = `icard${compact ? ' icard-compact' : ''}${urgency?.tone ? ` icard-${urgency.tone}` : ''}${highlighted ? ' icard-updated' : ''}${leading ? '' : ' icard-no-leading'} ${className}`.trim();
+  const updateBadge = highlighted ? (
+    <span className="icard-update-badge" title={`${update.label} · ${update.at}`}>
+      <span aria-hidden="true" /> New · {update.label}
+    </span>
+  ) : null;
 
   if (compact) {
     return (
@@ -51,6 +58,7 @@ export default function IssueCard({
         <div className="icard-compact-main">
           <div className="icard-topline">
             <div className="icard-badges">
+              {updateBadge}
               {priority && <span className={`pill ${priority.tone || 'p-res'}`}>{priority.label}</span>}
               {status && <span className={`pill ${status.tone || 'p-res'}`}>{status.label}</span>}
               {tags.map((tag) => <span key={tag.label} className={tag.className || 'muted small'}>{tag.label}</span>)}
@@ -94,6 +102,7 @@ export default function IssueCard({
             {priority && <span className={`pill ${priority.tone || 'p-res'}`}>{priority.label}</span>}
             {status && <span className={`pill ${status.tone || 'p-res'}`}>{status.label}</span>}
             {tags.map((tag) => <span key={tag.label} className={tag.className || 'muted small'}>{tag.label}</span>)}
+            {updateBadge}
           </div>
           {urgency && <span className={`icard-urgency tone-${urgency.tone || 'neutral'}`}>{urgency.label}</span>}
         </div>

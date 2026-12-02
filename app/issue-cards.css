@@ -10,7 +10,9 @@
 
 .icard{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"lead body" "lead side";gap:0 14px;padding:16px 18px 13px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--text);box-shadow:0 1px 2px rgba(16,24,40,.03);cursor:pointer;transition:border-color .16s ease,box-shadow .16s ease}
 .icard:hover{border-color:#C9CDD4;box-shadow:0 5px 16px -14px rgba(16,24,40,.5)}
+.icard-updated{border-color:#D9A400;background:linear-gradient(100deg,#FFF8DF 0%,var(--card) 34%);box-shadow:0 0 0 1px rgba(217,164,0,.16),0 0 20px rgba(217,164,0,.16);animation:icard-update-glow 2.6s ease-in-out infinite}
 .icard:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+@keyframes icard-update-glow{0%,100%{box-shadow:0 0 0 1px rgba(217,164,0,.14),0 0 12px rgba(217,164,0,.12)}50%{box-shadow:0 0 0 2px rgba(217,164,0,.24),0 0 24px rgba(217,164,0,.24)}}
 .icard-no-leading{grid-template-columns:minmax(0,1fr);grid-template-areas:"body" "side"}
 
 .icard-leading{grid-area:lead;align-self:start;padding-top:3px}
@@ -20,6 +22,8 @@
 .icard-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .icard-badges .pill{height:26px;padding:0 9px;font-size:12px;line-height:1.2;white-space:nowrap}
 .icard-badges .muted{font-size:13px}
+.icard-update-badge{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;height:26px;padding:0 9px;border:1px solid #E7C75B;border-radius:999px;background:#FFF4C2;color:#6B4A00;font-size:12px;line-height:1;font-weight:750;white-space:nowrap}
+.icard-update-badge>span{width:6px;height:6px;border-radius:50%;background:#B77900;box-shadow:0 0 0 3px rgba(183,121,0,.12)}
 .icard-urgency{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;max-width:46%;color:var(--mut);font-size:13px;line-height:1.3;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .icard-urgency::before{content:"";width:6px;height:6px;flex:0 0 auto;border-radius:50%;background:currentColor}
 .icard-urgency.tone-bad{color:#B42318}
@@ -87,6 +91,7 @@
 .icard-compact .icard-topline{display:block}
 .icard-compact .icard-badges{flex-wrap:nowrap;overflow:hidden}
 .icard-compact .icard-badges .pill{height:24px;padding:0 8px;font-size:11.5px}
+.icard-compact .icard-update-badge{height:24px;padding:0 8px;font-size:11.5px}
 .icard-compact-heading{display:flex;align-items:baseline;gap:8px;min-width:0;margin-top:4px;flex-wrap:wrap}
 .icard-compact-heading h3{margin:0;font-size:15.5px;line-height:1.35;letter-spacing:-.005em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .icard-compact-heading .icard-id{font-size:12px;flex:0 0 auto}
@@ -102,6 +107,10 @@
 
 html[data-theme=dark] .icard{box-shadow:0 1px 2px rgba(0,0,0,.18)}
 html[data-theme=dark] .icard:hover{border-color:#3A3F48;box-shadow:0 5px 16px -12px rgba(0,0,0,.8)}
+html[data-theme=dark] .icard-updated{border-color:#8A6A00;background:linear-gradient(100deg,#2A230D 0%,var(--card) 34%);box-shadow:0 0 0 1px rgba(255,204,0,.14),0 0 20px rgba(255,204,0,.12);animation-name:icard-update-glow-dark}
+html[data-theme=dark] .icard-update-badge{border-color:#7A5E00;background:#3A2F08;color:#FFD84D}
+html[data-theme=dark] .icard-update-badge>span{background:#FFD84D;box-shadow:0 0 0 3px rgba(255,216,77,.12)}
+@keyframes icard-update-glow-dark{0%,100%{box-shadow:0 0 0 1px rgba(255,204,0,.12),0 0 12px rgba(255,204,0,.10)}50%{box-shadow:0 0 0 2px rgba(255,204,0,.22),0 0 24px rgba(255,204,0,.18)}}
 html[data-theme=dark] .icard-next{background:#121419}
 html[data-theme=dark] .icard-next.tone-bad{background:rgba(255,84,112,.07);border-color:rgba(255,84,112,.22);border-left-color:#FF5470;color:#FF8DA0}
 html[data-theme=dark] .icard-next.tone-warn{background:rgba(255,204,0,.06);border-color:rgba(255,204,0,.2);border-left-color:#E5A900;color:#FFD84D}
@@ -161,4 +170,5 @@ html[data-theme=dark] .icard-view-toggle button.on{box-shadow:0 1px 2px rgba(0,0
 
 @media (prefers-reduced-motion:reduce){
   .icard{transition:none}
+  .icard-updated{animation:none}
 }

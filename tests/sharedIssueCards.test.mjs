@@ -39,3 +39,12 @@ test('cards without a leading checkbox use the full card width', () => {
     assert.match(rule, /grid-template-columns:minmax\(0,1fr\)/);
   }
 });
+
+test('recent tracker updates are visible on shared cards', () => {
+  const card = read('components/IssueCard.js');
+  const css = read('app/issue-cards.css');
+  assert.match(card, /update\?\.recent/);
+  assert.match(card, /icard-update-badge/);
+  assert.match(css, /\.icard-updated\{/);
+  assert.match(css, /@keyframes icard-update-glow/);
+});
