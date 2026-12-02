@@ -61,6 +61,10 @@
 .icard-update{display:flex;align-items:baseline;gap:7px;margin-top:9px;color:var(--mut);font-size:13px;line-height:1.5}
 .icard-update>span{flex:0 0 auto;font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase}
 .icard-update p{margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.icard-details{display:flex;align-items:baseline;gap:7px;margin-top:9px;color:var(--mut);font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.icard-details>span{flex:0 0 auto;font-size:10.5px;font-weight:800;letter-spacing:.05em;text-transform:uppercase}
+.icard-details>div{min-width:0}
+.icard-details a{color:var(--ink2);font-weight:650}
 .icard-progress{height:3px;margin-top:11px;border-radius:999px;background:var(--track);overflow:hidden}
 .icard-progress i{display:block;height:100%;border-radius:inherit;opacity:.8}
 
@@ -139,6 +143,7 @@ html[data-theme=dark] .icard-view-toggle button.on{box-shadow:0 1px 2px rgba(0,0
   .icard-fact span{font-size:10px;letter-spacing:.02em}
   .icard-fact strong{font-size:12.5px}
   .icard-update{display:grid;gap:2px;font-size:12.5px}
+  .icard-details{display:grid;gap:2px;font-size:12.5px}
   .icard-side{flex-wrap:wrap;gap:8px;margin-top:10px;padding-top:9px}
   .icard-owner{flex:1 1 130px}
   .icard-owner b{max-width:170px}

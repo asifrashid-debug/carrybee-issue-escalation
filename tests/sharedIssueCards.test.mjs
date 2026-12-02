@@ -1,0 +1,32 @@
+// Every operational issue list uses the same card and view toggle.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+test('IR, Central Sort and TNL render the shared IssueCard through TrackerCard', () => {
+  const tracker = read('components/TrackerCard.js');
+  const ir = read('components/IrIssues.js');
+  const routes = read('components/RouteIssues.js');
+  assert.match(tracker, /import IssueCard from '\.\/IssueCard'/);
+  assert.match(tracker, /<IssueCard\b/);
+  assert.match(ir, /<TrackerCard\b/);
+  assert.match(routes, /<TrackerCard\b/);
+});
+
+test('IR, Central Sort and TNL expose Cards and Compact views', () => {
+  for (const path of ['components/IrIssues.js', 'components/RouteIssues.js']) {
+    const src = read(path);
+    assert.match(src, /useIssueCardView\(\)/);
+    assert.match(src, /<IssueCardViewToggle\b/);
+    assert.match(src, /className="icard-list"/);
+    assert.match(src, /compact=\{cardView === 'compact'\}/);
+  }
+});
+
+test('Ops-KAM uses only the shared card styling, not legacy card effects', () => {
+  const src = read('components/KamIssues.js');
+  assert.match(src, /<IssueCard\b/);
+  assert.doesNotMatch(src, /ops-card|ops-enter/);
+});

@@ -7,9 +7,10 @@ import TrackerCard from './TrackerCard';
 import TeamTabs from './TeamTabs';
 import TeamToolbar, { TeamPager } from './TeamToolbar';
 import { useTeamList } from './cw/useTeamList';
+import IssueCardViewToggle, { useIssueCardView } from './IssueCardViewToggle';
 
 // IR Issues tab: every escalation the KAM ticked for IR (route_ir), with the IR pick and resolve SLA.
-// Each issue is a tracker card (components/TrackerCard.js), the same card as the main tracker.
+// Each issue uses the shared IssueCard through TrackerCard, matching all other trackers.
 // Click a row to open the drawer. The KAM (raiser), their team lead or an admin sets the KAM Status there.
 // Data: GET /api/escalations?route=ir. Visibility follows the same scope rules as the tracker.
 const SLA_CLS = { 'Within SLA': 'sla-ok', Breached: 'sla-bad', Pending: 'muted small', 'No SLA set': 'muted small' };
@@ -18,6 +19,7 @@ export default function IrIssues() {
   const t = useTeamList('ir');
   const [sel, setSel] = useState(null); // issue_id of the open drawer
   const [view, setView] = useState('issues'); // 'issues' (cards) or 'analytics' (charts)
+  const [cardView, setCardView] = useIssueCardView();
 
   const current = t.rows.find((r) => r.issue_id === sel) || null;
 
@@ -42,24 +44,30 @@ export default function IrIssues() {
       {view === 'analytics' ? (
         <IrAnalytics />
       ) : (
-        <div style={{ padding: '12px 24px', overflowX: 'auto' }}>
+        <div style={{ padding: '12px 24px', minWidth: 0 }}>
           <TeamToolbar label="IR" t={t} />
-          <div className="hint" style={{ marginBottom: 8 }}>{t.count} IR issue{t.count === 1 ? '' : 's'}</div>
+          <div className="icard-list-toolbar">
+            <span className="muted small">{t.count} IR issue{t.count === 1 ? '' : 's'}</span>
+            <IssueCardViewToggle value={cardView} onChange={setCardView} />
+          </div>
           {!t.loading && t.rows.length === 0 && !t.err && <div className="card muted">No IR issues match these filters.</div>}
-          {t.rows.map((r) => (
-            <TrackerCard
-              key={r.issue_id}
-              e={r}
-              onOpen={setSel}
-              extraLines={[
-                { cls: 'muted small', text: `Mail subject: ${r.mail_subject || '—'}` },
-                { cls: 'muted small', text: `KAM status: ${r.ir_kam_status || '—'} · IR status: ${r.ir_status || 'Open'} · Assigned IR member: ${r.ir_assigned_member || '—'}` },
-                { cls: SLA_CLS[r.ir_pick_sla] || 'muted small', text: `IR pick SLA: ${r.ir_pick_sla || '—'}` },
-                { cls: SLA_CLS[r.ir_resolve_sla] || 'muted small', text: `IR resolve SLA: ${r.ir_resolve_sla || '—'}` },
-              ]}
-              footer={r.drive_link ? <a href={r.drive_link} target="_blank" rel="noreferrer">Open zip</a> : null}
-            />
-          ))}
+          <div className="icard-list">
+            {t.rows.map((r) => (
+              <TrackerCard
+                key={r.issue_id}
+                e={r}
+                onOpen={setSel}
+                compact={cardView === 'compact'}
+                extraLines={[
+                  { cls: 'muted small', text: `Mail subject: ${r.mail_subject || '—'}` },
+                  { cls: 'muted small', text: `KAM status: ${r.ir_kam_status || '—'} · IR status: ${r.ir_status || 'Open'} · Assigned IR member: ${r.ir_assigned_member || '—'}` },
+                  { cls: SLA_CLS[r.ir_pick_sla] || 'muted small', text: `IR pick SLA: ${r.ir_pick_sla || '—'}` },
+                  { cls: SLA_CLS[r.ir_resolve_sla] || 'muted small', text: `IR resolve SLA: ${r.ir_resolve_sla || '—'}` },
+                ]}
+                footer={r.drive_link ? <a href={r.drive_link} target="_blank" rel="noreferrer">Open zip</a> : null}
+              />
+            ))}
+          </div>
           <TeamPager t={t} />
         </div>
       )}

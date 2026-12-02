@@ -1,6 +1,6 @@
 'use client';
 
-// Shared issue-card shell for the KAM-ops and Ops-KAM tracker lists.
+// Shared issue-card shell for all operational tracker lists.
 // Comfortable cards lead with the next action; compact cards keep the queue scannable.
 export default function IssueCard({
   issueId,
@@ -14,6 +14,8 @@ export default function IssueCard({
   nextAction,
   facts = [],
   latestUpdate,
+  extraLines = [],
+  footer = null,
   owner,
   ageLabel,
   progress,
@@ -60,6 +62,8 @@ export default function IssueCard({
             {subtitle && <span className="icard-subtitle">{subtitle}</span>}
           </div>
           {meta && <div className="icard-meta">{meta}</div>}
+          {extraLines.length > 0 && <div className="icard-details">{extraLines.map((line, index) => <div key={index} className={line.cls}>{line.text}</div>)}</div>}
+          {footer && <div className="icard-details" onClick={stop} onKeyDown={stop}>{footer}</div>}
         </div>
         <div className="icard-compact-status">
           {urgency && <span className={`icard-urgency tone-${urgency.tone || 'neutral'}`}>{urgency.label}</span>}
@@ -133,6 +137,15 @@ export default function IssueCard({
             <p>{latestUpdate}</p>
           </div>
         )}
+
+        {extraLines.length > 0 && (
+          <div className="icard-details">
+            <span>Details</span>
+            <div>{extraLines.map((line, index) => <div key={index} className={line.cls}>{line.text}</div>)}</div>
+          </div>
+        )}
+
+        {footer && <div className="icard-details" onClick={stop} onKeyDown={stop}><span>Attachment</span><div>{footer}</div></div>}
 
         {progress && (
           <div className="icard-progress" aria-hidden="true">

@@ -559,7 +559,7 @@ export default function KamIssues() {
           )}
 
           <div className="icard-list">
-            {(view?.issues || []).map((i, idx) => {
+            {(view?.issues || []).map((i) => {
               const due = now ? dueState(i, now) : { pick: 'n/a', resolve: 'n/a', minutesToPick: null, hoursToResolve: null, overdue: false };
               const facts = opsCardFacts(i, due);
               const next = opsCardNext(i, due, facts);
@@ -593,8 +593,6 @@ export default function KamIssues() {
                   ageLabel={i.raised_at ? spanText(hoursSince(i.raised_at)) : ''}
                   compact={cardView === 'compact'}
                   onOpen={() => openIssue(i)}
-                  className={`ops-card${idx < 12 ? ' ops-enter' : ''}`}
-                  style={{ animationDelay: `${Math.min(idx, 11) * 45}ms` }}
                 />
               );
             })}
