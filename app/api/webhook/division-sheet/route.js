@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '../../../../lib/supabase';
+import { BACKGROUND_API_TIMEOUT_MS, supabaseAdmin } from '../../../../lib/supabase';
 import { DIVISIONS, divisionSheetEnv, divisionSheetId, hubsForDivision, fmtDhaka } from '../../../../lib/divisionRows.mjs';
 import { planPullRow, baselineStampData, dhakaStampMinutes, IDX_LAST_SYNCED } from '../../../../lib/divisionPull.mjs';
 import { loadIssueFieldChanges } from '../../../../lib/divisionConflicts.mjs';
@@ -54,7 +54,7 @@ export async function POST(req) {
   const issueId = String(values[0] ?? '').trim();
   if (!issueId) return NextResponse.json({ ok: true, division, row: sheetRow, skipped: 'no_issue_id' });
 
-  const sb = supabaseAdmin();
+  const sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS });
   const { data: hubRows, error: hubErr } = await sb.from('hub_master')
     .select('hub_name, zone, division, is_active')
     .eq('zone', 'OSD').eq('is_active', true).eq('division', division);
@@ -111,7 +111,7 @@ export async function POST(req) {
     if (reverts.length) {
       try {
         // Stored text (e.g. "Pending") is written RAW, so it cannot be reinterpreted by the sheet.
-        await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate({
+        await withRetry(() => sheetsClient(BACKGROUND_API_TIMEOUT_MS).spreadsheets.values.batchUpdate({
           spreadsheetId: sid,
           requestBody: { valueInputOption: 'RAW', data: reverts },
         }));
@@ -131,7 +131,7 @@ export async function POST(req) {
     // audit entries from the earlier partial apply. Unresolved conflicts keep AE.
     if (!plan.conflicts.length) {
       try {
-        await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate({
+        await withRetry(() => sheetsClient(BACKGROUND_API_TIMEOUT_MS).spreadsheets.values.batchUpdate({
           spreadsheetId: sid,
           requestBody: {
             valueInputOption: 'RAW',
@@ -165,7 +165,7 @@ export async function POST(req) {
   const osdFields = changes.map((c) => c.field);
   if (!dbRow.issue_response_datetime && res.updated.issue_response_datetime) osdFields.push('issue_response_datetime');
   try {
-    await pushFields(res.updated, osdFields);
+    await pushFields(res.updated, osdFields, null, { timeoutMs: BACKGROUND_API_TIMEOUT_MS });
     out.osd_pushed = osdFields;
   } catch (e) {
     out.osd_sync_error = String(e?.message || e).slice(0, 200);
@@ -187,7 +187,7 @@ export async function POST(req) {
       advanceAe: plan.conflicts.length === 0,
     });
     for (const batch of batchByOption(sid, writes)) {
-      await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate(batch));
+      await withRetry(() => sheetsClient(BACKGROUND_API_TIMEOUT_MS).spreadsheets.values.batchUpdate(batch));
     }
     out.stamped = true;
   } catch (e) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readAllPages } from '../lib/pagination.mjs';
 import {
   capSeenMap, hasLayerResponse, layerFingerprint, viewerKamNames, isNamedToViewer, trackerItems,
-  trackerNamePattern, trackerBadgeFilter, unseenTrackerItems, unseenTrackerCount,
+  trackerNamePattern, trackerBadgeFilter, exactUnseenTrackerCount, unseenTrackerItems, unseenTrackerCount,
   trackerSeenKey, parseSeenMap, withSeen,
 } from '../lib/trackerBadge.mjs';
 
@@ -121,12 +121,13 @@ test('count path matches legacy fetchAll + trackerItems for names, blank layers,
   const fixture = [
     esc({ issue_id: 'CB-BLANK', email: viewer.email, layer1_response: '   ', route_hub: true, is_archived: false }),
     esc({ issue_id: 'CB-MULTI', kam_name: 'Nadia        Noor', layer2_response: '  Replied  ', route_hub: true, is_archived: false }),
+    esc({ issue_id: 'CB-PARTIAL', kam_name: 'Nadia Noor Rahman', layer1_response: 'Partially matched', route_hub: true, is_archived: false }),
     esc({ issue_id: 'CB-ALIAS', kam_name: 'NN', layer3_response: 'Resolved', route_ir: true, is_archived: false }),
     esc({ issue_id: 'CB-SEEN-CHANGED', email: viewer.email, layer1_response: 'old', layer2_response: 'new', route_hub: true, is_archived: false }),
     esc({ issue_id: 'CB-SEEN-SAME', email: viewer.email, layer1_response: 'same', route_tnl: true, is_archived: false }),
   ];
   const oldSeenFingerprint = layerFingerprint(esc({ layer1_response: 'old' }));
-  const unchangedFingerprint = layerFingerprint(fixture[4]);
+  const unchangedFingerprint = layerFingerprint(fixture[5]);
   const seen = {
     'CB-SEEN-CHANGED': oldSeenFingerprint,
     'CB-SEEN-SAME': unchangedFingerprint,
@@ -136,15 +137,14 @@ test('count path matches legacy fetchAll + trackerItems for names, blank layers,
   const legacyRows = await readAllPages(async (from, to) => ({ data: fixture.slice(from, to + 1), error: null }), { pageSize: 2 });
   const legacyCount = unseenTrackerItems(trackerItems(legacyRows.rows, viewer), seen).length;
 
-  // The replacement count query uses the same DB candidate predicates; only seen IDs are fetched
-  // back for fingerprint reconciliation, so unchanged seen items are subtracted and changed ones re-alert.
+  // The <=500 replacement path fetches narrow candidate rows and applies the exact JS rule.
   const dbRows = fixture.filter((row) => dbCandidate(row, viewer));
-  const fetchedSeenRows = dbRows.filter((row) => Object.hasOwn(seen, row.issue_id));
-  const countPathCount = unseenTrackerCount(dbRows.length, trackerItems(fetchedSeenRows, viewer), seen);
+  const countPathCount = exactUnseenTrackerCount(dbRows, viewer, seen);
 
   assert.deepEqual(trackerItems(legacyRows.rows, viewer).map((item) => item.issue_id), [
     'CB-ALIAS', 'CB-MULTI', 'CB-SEEN-CHANGED', 'CB-SEEN-SAME',
   ]);
+  assert.equal(dbRows.some((row) => row.issue_id === 'CB-PARTIAL'), true, 'wildcard DB predicate is a superset');
   assert.equal(legacyCount, 3);
   assert.equal(countPathCount, legacyCount);
 });

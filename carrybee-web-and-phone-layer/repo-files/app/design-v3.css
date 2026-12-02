@@ -8,8 +8,8 @@
 html[data-theme="light"],
 html[data-theme="light"] .dm {
   color-scheme: light;
-  --font-sans: var(--font-inter, ui-sans-serif), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-mono: var(--font-jetbrains-mono, ui-monospace), "SFMono-Regular", Consolas, monospace;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
   --hdr: 72px;
   --y: #F8C800;
   --yh: #FFE35A;
@@ -344,13 +344,13 @@ html[data-theme="dark"] .dm .drawer, html[data-theme="dark"] .drawer { box-shado
   .dm .drawer, .drawer { top: var(--hdr); height: calc(100% - var(--hdr)); border-radius: 18px 18px 0 0; }
 }
 
-/* ---------- 15. Typography rules for the shared sans-serif stack ---------- */
-/* Body text is capped at 700 here. Its 800 weight reads heavy next to the flat cards. */
+/* ---------- 15. Typography rules for the Inter system ---------- */
+/* Inter is capped at 700 here. Its 800 weight reads heavy next to the flat cards. */
 h1, h2, h3, h4, .head-row h1, .kv, .k-v, .dm .kv, .dm .head h1 { font-weight: 700 !important; }
 /* Numbers in KPIs, tables, SLA and rings line up in columns and do not jump when values refresh */
 .kv, .k-v, .dm .kv, .dm .kl, .tbl td, .tbl th, .dm .tbl td, .dm .tbl th, .dm .ring, .dm .bar, .sla-bad, .sla-warn, .sla-ok,
 .dm .sla-bad, .dm .sla-warn, .dm .sla-ok, .topbar .live, .dm .ks { font-variant-numeric: tabular-nums; }
-/* IDs stay in the shared monospace stack with a slashed zero so 0 and O cannot be confused */
+/* IDs stay in JetBrains Mono with a slashed zero so 0 and O cannot be confused */
 .dm .idc, .idc, .topbar .signout .txt small, .dm .mono { font-variant-numeric: slashed-zero tabular-nums; }
 
 /* =====================================================================

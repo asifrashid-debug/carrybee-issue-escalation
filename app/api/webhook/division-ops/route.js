@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { BACKGROUND_API_TIMEOUT_MS } from '../../../../lib/fetchTimeout.mjs';
 import { DIVISIONS, divisionSheetEnv, divisionSheetId } from '../../../../lib/divisionRows.mjs';
 import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
 import { planOpsEdit, opsCellsFor, opsDbPatch, opsRevertWrites, IDX_OPS_ISSUE_ID, OPS_TAB } from '../../../../lib/divisionOpsWrite.mjs';
@@ -25,7 +26,7 @@ async function revertBlocked(sid, sheetRow, blocked, out) {
   if (!reverts.length) return;
   try {
     // Stored text is written RAW, so a value such as "=..." cannot be reinterpreted as a formula.
-    await withRetry(() => sheetsClient().spreadsheets.values.batchUpdate({
+    await withRetry(() => sheetsClient(BACKGROUND_API_TIMEOUT_MS).spreadsheets.values.batchUpdate({
       spreadsheetId: sid,
       requestBody: { valueInputOption: 'RAW', data: reverts },
     }));

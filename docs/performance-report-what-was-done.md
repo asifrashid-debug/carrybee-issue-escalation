@@ -1,58 +1,93 @@
-# CarryBee performance work — current status and repeat measurements
+# CarryBee performance work — status and validation notes
 
 **Updated:** 2 December 2026
 **Branch:** `arena/2c92348c-carrybee-issue-escalation`
 **Pull request:** [#62](https://github.com/asifrashid-debug/carrybee-issue-escalation/pull/62)
-**Related existing plan:** [performance-audit-plan.md](./performance-audit-plan.md)
 
-This updates the existing performance report to reflect the current code and the nine ordered pre-merge requests. Measurements are from the local Supabase-compatible mock and local production Next.js server, not from Vercel or the production database.
+Measurements below come from local development/profiling environments, not production Vercel or production database timings. Treat performance results as local evidence only.
 
-## Delivered changes
+## Current implementation and scope
 
-1. **Tracker badge:** same-fixture count-path versus legacy `fetchAll` + `trackerItems` equivalence coverage for whitespace-only response text, extra spaces in multi-word KAM names, aliases, and a seen issue whose response fingerprint changes. Restored wildcard KAM name matching, used `TRACKER_ROUTE_OR`, and capped seen IDs at the newest 200 with localStorage pruning and server sanitization.
-2. **Escalation list projection:** audited consumers with `git grep`; the field contract lives in `lib/escalationCardColumns.mjs` and is enforced by tests. The tracker/CSV/IR cards get summary fields only. `IssueDrawer` and `IrDrawer` fetch detail-only fields from the per-issue endpoint. IR feedback text is no longer selected for list rows.
-3. **Analytics pagination:** route and IR analytics request `count: 'exact'` only after a full first page. Remaining page reads run in ordered batches of at most four; page 2 overlaps the count-only request.
-4. **Login loading:** `app/login/loading.js` displays a small neutral sign-in spinner, not the tracker skeleton.
-5. **Pill maps:** `TrackerPills.js` and `demo.js` share the same priority/SLA/status maps. The main tracker now uses P1 → `p-crit`, P2 → `p-urg` in line with Critical/Urgent labels.
-6. **Logo and font CSS:** header and sidebar logo sizing preserves the source 204×52 aspect ratio; `.logo` and sidebar CSS use `width:auto`. Current font CSS uses Next local-font variables. The requested `git grep -n 'Inter\|JetBrains'` audit was run; remaining matches are license/archived text or generated variable identifiers, not active literal font-family declarations.
-7. **Existing performance docs:** updated to describe the current implementation and mark old numbers as historical. No new report was added. The untracked `docs/performance-report-what-was-done.pdf` was left untouched and must not be committed.
-8. **Instrumentation/index proposal:** added SQL-only indexes for the three route analytics filters, first-party Web Vitals reporting to `/api/web-vitals`, and a bundle budget that runs after the production build. **The SQL migration was not run.**
-9. **Repeat measurements:** repeated the same six-route Lighthouse run and API harness against the same local mock seed.
+- Tracker badge keeps the DB-side candidate count plus exact fallback for up to 500 candidates, wildcard KAM-name matching, the shared tracker route predicate, and a newest-200 seen map. Same-fixture tests cover whitespace-only response text, multi-word KAM names, aliases, and changed fingerprints. Real-data validation is still pending.
+- The escalation list projection is defined in `lib/escalationCardColumns.mjs` and tested against card/CSV/IR consumers; drawers load detail-only fields from the per-issue endpoint.
+- Route and IR analytics request exact counts only after a full first page and bound later reads to four concurrent requests.
+- Login has a route-specific neutral loading state.
+- Shared tracker/demo pill maps preserve the original priority-pill mapping: P1 → Urgent (`p-urg`), P2 → Critical (`p-crit`), P3 → Regular (`p-reg`), P4 → existing `p-res` class. No priority-pill semantics were intentionally changed.
+- Logo CSS preserves intrinsic ratios. The bundle budget checker is run in CI after the production build; it is **not** part of `npm run build`.
+- `/api/web-vitals` reports approved first-party metrics. Migration `038_analytics_route_indexes.sql` is present but unapplied; do not apply it without authorization.
+- User-facing outbound calls default to 15 seconds (`OUTBOUND_API_TIMEOUT_MS`); background cron, import, sheet-sync, and Drive/Gmail attachment work defaults to 60 seconds (`BACKGROUND_API_TIMEOUT_MS`). Both are environment-configurable. Middleware role lookup failures return 503.
+- Service worker policy is cache-first for `/_next/static/` without background refetch; non-fingerprinted cached resources revalidate, and old `cb-static-*` caches are removed at activation.
+- `VirtualizedList` and `@tanstack/react-virtual` are removed. `CopyButton`, `EscalateButton`, `RetrySheetButton`, and `HiveStatus` are statically imported. Memoization is retained. Queue charts have been restored inline after the measured split showed no CLS benefit; the comparison is documented in [performance-profile.md](./performance-profile.md).
 
-## Lighthouse repeat — before vs. after
+## Queue chart CLS comparison and TBT investigation
 
-“Before” is the previous recorded post-Phase-B run (`/tmp/perf/after-item9-lighthouse.log`); “After” is the repeat run on the current PR code (`/tmp/perf/final-lh-*.json`). Each cell is `score / FCP / LCP / TBT / CLS / transferred`.
+Three Lighthouse runs per version measured CLS at **0.198 in every run**, both with inline charts and with the split `QueueCharts` component. There is no measured CLS improvement. LCP and TBT varied in both directions; no reliable win was demonstrated.
 
-| Route | Before | After |
-|---|---|---|
-| `/` | 0.48 / 1.0 s / 3.6 s / 4,640 ms / 0.198 / 415 KiB | 0.50 / 1.0 s / 3.4 s / 4,900 ms / 0.198 / 421 KiB |
-| `/analytics` | 0.71 / 1.0 s / 1.0 s / 480 ms / 0.304 / 389 KiB | 0.54 / 1.0 s / 1.0 s / 2,710 ms / 0.341 / 393 KiB |
-| `/dashboard` | 0.65 / 0.9 s / 0.9 s / 690 ms / 0.371 / 341 KiB | 0.67 / 1.0 s / 1.0 s / 590 ms / 0.371 / 345 KiB |
-| `/ir` | 0.61 / 1.0 s / 3.5 s / 1,600 ms / 0.113 / 406 KiB | 0.64 / 1.0 s / 3.5 s / 1,780 ms / 0.009 / 411 KiB |
-| `/kam/issues` | 0.58 / 0.9 s / 3.4 s / 1,030 ms / 0.229 / 362 KiB | 0.64 / 1.0 s / 3.4 s / 1,950 ms / 0.037 / 366 KiB |
-| `/login` | 0.72 / 0.9 s / 0.9 s / 1,990 ms / 0.038 / 337 KiB | 0.72 / 0.9 s / 0.9 s / 2,110 ms / 0.038 / 342 KiB |
+The bundle analyzer is enabled with `ANALYZE=true`; reports are under `.next/analyze/`. A Chrome Performance trace and sampling profile were captured for `/`. Largest client chunks and top sampled scripts/functions are recorded in [performance-profile.md](./performance-profile.md). The sampled work does not account for the approximately 6.1–7.3 second Lighthouse TBT, and the trace did not establish a reliable root cause. **TBT diagnosis and a validated fix remain outstanding.**
 
-These Lighthouse runs vary materially under mobile CPU/network throttling. There is no consistent across-route score/TBT improvement to claim; the small bundle/CSS/Web Vitals additions account for a few KiB. The dedicated login fallback avoids showing tracker cards but is not expected to alter loaded-page Lighthouse metrics.
+## Real-DB badge-filter validation (run in the intended Supabase SQL Editor)
 
-## API timing repeat — previous recorded vs. current
+Select the populated project whose `public.escalations` table is the one used by the deployed tracker. Do not apply migration 038 as part of this check. Replace the email, display name, and aliases in the `viewer` CTE with the account being validated; the query compares the DB filter's wildcard candidate superset against the exact normalized-name rule and returns the sample row IDs for inspection.
 
-The same local harness was used; times vary from run to run. This is a relative local comparison, not a production latency claim.
+```sql
+WITH viewer AS (
+  SELECT
+    lower(btrim('REPLACE_WITH_VIEWER_EMAIL')) AS email,
+    'REPLACE_WITH_DISPLAY_NAME'::text AS display_name,
+    ARRAY['REPLACE_WITH_ALIAS']::text[] AS aliases,
+    'requester'::text AS role
+),
+names AS (
+  SELECT lower(regexp_replace(btrim(name), '\s+', ' ', 'g')) AS exact_name,
+         '%' || regexp_replace(btrim(name), '\s+', '%', 'g') || '%' AS wildcard_pattern
+  FROM viewer v
+  CROSS JOIN LATERAL unnest(ARRAY[v.display_name] || v.aliases) AS x(name)
+  WHERE btrim(name) <> '' AND lower(btrim(name)) <> 'cm'
+),
+rows AS (
+  SELECT e.*,
+    EXISTS (
+      SELECT 1 FROM names n
+      WHERE lower(regexp_replace(btrim(coalesce(e.kam_name, '')), '\s+', ' ', 'g')) = n.exact_name
+    ) AS exact_kam_match,
+    EXISTS (
+      SELECT 1 FROM names n
+      WHERE e.kam_name ILIKE n.wildcard_pattern
+    ) AS wildcard_kam_match
+  FROM public.escalations e CROSS JOIN viewer v
+  WHERE e.channel = 'MX'
+    AND e.is_archived = false
+    AND (e.route_hub = true OR e.route_ir = true OR e.route_central_sort = true OR e.route_tnl = true)
+    AND (
+      lower(btrim(coalesce(e.email, ''))) = v.email
+      OR lower(btrim(coalesce(e.cm_owner_email, ''))) = v.email
+      OR (v.role IN ('requester', 'team_lead', 'mx') AND EXISTS (
+        SELECT 1 FROM names n WHERE e.kam_name ILIKE n.wildcard_pattern
+      ))
+    )
+    AND (
+      nullif(btrim(coalesce(e.layer1_response, '')), '') IS NOT NULL
+      OR nullif(btrim(coalesce(e.layer2_response, '')), '') IS NOT NULL
+      OR nullif(btrim(coalesce(e.layer3_response, '')), '') IS NOT NULL
+    )
+),
+scored AS (
+  SELECT r.* FROM rows r
+)
+SELECT
+  count(*) AS wildcard_candidate_count,
+  count(*) FILTER (WHERE lower(btrim(coalesce(email, ''))) = (SELECT email FROM viewer)
+                    OR lower(btrim(coalesce(cm_owner_email, ''))) = (SELECT email FROM viewer)
+                    OR ((SELECT role FROM viewer) IN ('requester', 'team_lead', 'mx') AND exact_kam_match)) AS exact_rule_count,
+  count(*) FILTER (WHERE wildcard_kam_match AND NOT exact_kam_match) AS wildcard_only_kam_candidates,
+  array_agg(issue_id ORDER BY issue_id) FILTER (WHERE wildcard_kam_match AND NOT exact_kam_match) AS wildcard_only_issue_ids
+FROM scored;
+```
 
-| Endpoint | Previous | Current repeat | Payload |
-|---|---:|---:|---:|
-| `/api/analytics` | 798 ms | 896 ms | 33.3 KiB |
-| `/api/escalations?pageSize=20` | 76 ms | 80 ms | 21.5 KiB |
-| `/api/escalations?pageSize=100&view=unpicked` | 56 ms | 58 ms | 105.9 KiB |
-| `/api/route-analytics?route=central_sort` | 50 ms | 47 ms | 1.9 KiB |
-| `/api/ir/analytics` | 47 ms | 83 ms | 1.6 KiB |
-| `/api/tracker-badge` | 181 ms (prior harness run) | 50 ms | 0 KiB |
+`wildcard_candidate_count` should be greater than or equal to `exact_rule_count`; inspect any wildcard-only rows to confirm expected behavior for that viewer's name/aliases. This SQL does not model browser `seen` fingerprints; it validates candidate filtering and exact KAM matching against live rows. If the table/columns are absent, stop and use the correct populated project/schema rather than applying the migration or substituting an empty test database.
 
-The analytics timing differences are noisy and not uniformly faster. The route/IR changes guarantee the requested concurrency bound and conditional exact count; production query plans are needed to assess DB impact. The earlier list projection remains about **48% smaller** than its original pre-projection baseline (20 rows: 41.7 → 21.5 KiB; 100 rows: 205.3 → 105.9 KiB).
+## Build and tests
 
-## Verification
+Verification after restoring inline charts: `npm test` passed **939/939**, `npm run build` passed, `npm run check:bundle` passed at **1,295.6 KiB raw / 395.9 KiB gzip across 32 chunks** (largest chunk 229.0 KiB), and `git diff --check` passed. The bundle budget check is CI-only, not part of the build.
 
-- `npm test`: **933/933 passed**.
-- `npm run build`: passed.
-- The integrated bundle check reports **1,313.8 KiB raw / 401.3 KiB gzip** across 33 JS chunks; the largest is 229.0 KiB. All configured budgets pass (1,600 KiB raw total, 500 KiB gzip total, 300 KiB/chunk).
-- Web Vitals reports accepted during local Lighthouse runs were visible in the server log; the endpoint validates metric names, values, ratings, navigation type and pathname.
-- `supabase/migrations/038_analytics_route_indexes.sql` is present but unapplied. Production DB validation and migration execution remain intentionally out of scope.
+PR #62 remains open. Migration 038 has not been applied. No merge or database action is authorized by this report.

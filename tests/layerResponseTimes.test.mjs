@@ -30,12 +30,12 @@ test('migration adds operational timestamp columns and an insert/update trigger'
 test('OSD sheet webhook refreshes the timestamp cell after a layer response edit', () => {
   const route = read('app/api/webhook/sheet/route.js');
   assert.match(route, /data\.zone === 'OSD' && LAYER_FIELDS\.includes\(field\) \? \[`\$\{field\}_time`\] : \[\]/);
-  assert.match(route, /pushFields\(data, refreshFields, route\)/);
+  assert.match(route, /pushFields\(data, refreshFields, route, \{ timeoutMs: BACKGROUND_API_TIMEOUT_MS \}\)/);
 });
 
 test('division webhook sends changed responses to OSD before writing DB timestamps back to the division', () => {
   const route = read('app/api/webhook/division-sheet/route.js');
-  assert.match(route, /pushFields\(res\.updated, osdFields\)/);
+  assert.match(route, /pushFields\(res\.updated, osdFields, null, \{ timeoutMs: BACKGROUND_API_TIMEOUT_MS \}\)/);
   assert.match(route, /applyWrites\(sheetRow,/);
   assert.ok(route.indexOf('pushFields(res.updated') < route.indexOf('applyWrites(sheetRow'));
 });

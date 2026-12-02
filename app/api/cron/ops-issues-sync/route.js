@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { runOpsIssueSync } from '../../../../lib/opsIssueSync';
-import { supabaseAdmin } from '../../../../lib/supabase';
+import { BACKGROUND_API_TIMEOUT_MS, supabaseAdmin } from '../../../../lib/supabase';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -25,7 +25,7 @@ export async function GET(req) {
   const startedAt = new Date().toISOString();
   let sb = null;
   if (authorized || schedule) {
-    try { sb = supabaseAdmin(); } catch (e) { console.error('ops issues sync init failed:', e?.message || e); }
+    try { sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS }); } catch (e) { console.error('ops issues sync init failed:', e?.message || e); }
   }
   if (schedule) {
     await recordRun(sb, { started_at: startedAt, schedule, status: authorized ? 'started' : 'unauthorized' });
@@ -36,8 +36,8 @@ export async function GET(req) {
 
   const dryRun = new URL(req.url).searchParams.get('dry') === '1';
   try {
-    if (!sb) sb = supabaseAdmin();
-    const report = await runOpsIssueSync({ dryRun });
+    if (!sb) sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS });
+    const report = await runOpsIssueSync({ dryRun, timeoutMs: BACKGROUND_API_TIMEOUT_MS });
     const finishedAt = new Date().toISOString();
     if (schedule) {
       await recordRun(sb, {

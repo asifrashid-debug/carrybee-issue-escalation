@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '../../../../lib/supabase';
+import { BACKGROUND_API_TIMEOUT_MS, supabaseAdmin } from '../../../../lib/supabase';
 import { writeSheetJob } from '../../../../lib/sheetJobs';
 import { drainQueuedSheets } from '../../../../lib/sheetQueueCron.mjs';
 
@@ -29,7 +29,7 @@ export async function GET(req) {
   // overwrite it. The heartbeat makes a rejected or failed cron visible in Supabase.
   let sb = null;
   if (authorized || schedule) {
-    try { sb = supabaseAdmin(); } catch (err) { console.error('sheet queue cron init failed:', err?.message || err); }
+    try { sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS }); } catch (err) { console.error('sheet queue cron init failed:', err?.message || err); }
   }
   if (schedule) {
     await recordRun(sb, {
@@ -43,10 +43,10 @@ export async function GET(req) {
   }
 
   try {
-    if (!sb) sb = supabaseAdmin();
+    if (!sb) sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS });
     const totals = await drainQueuedSheets({
       sb,
-      writeJob: (job) => writeSheetJob(sb, job),
+      writeJob: (job) => writeSheetJob(sb, job, { timeoutMs: BACKGROUND_API_TIMEOUT_MS }),
       holder: `cron:${crypto.randomUUID()}`,
       prioritySheetIds: [process.env.SHEET_OSD, process.env.SHEET_ISD, process.env.SHEET_CTG],
     });
