@@ -85,7 +85,7 @@ export function SlaStrip({ items }) {
       {items.map((item) => (
         <div key={item.label} className="id-sla-item">
           <span className="id-label">{item.label}</span>
-          <strong className={item.tone || ''}>{item.value}</strong>
+          <strong className={item.tone || ''} title={item.value}>{item.value}</strong>
         </div>
       ))}
     </div>
