@@ -4,6 +4,7 @@ import AppHeader from '../components/AppHeader';
 import PageMotion from '../components/PageMotion';
 import InstallApp from '../components/InstallApp';
 import { sprite } from '../components/cw/chartlib';
+import { Analytics } from '@vercel/analytics/next';
 
 export const metadata = {
   title: 'CarryBee Issue Escalation Tracker',
@@ -47,6 +48,7 @@ export default function RootLayout({ children }) {
           </footer>
         </div>
         <script dangerouslySetInnerHTML={{ __html: swScript }} />
+        <Analytics />
       </body>
     </html>
   );
