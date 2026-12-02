@@ -2,10 +2,10 @@
 
 The OSD spreadsheet is the master projection of Supabase for OSD issues and responses. New issues are queued in `sync_log` by the escalation API; division response webhooks update the DB and push the changed fields to OSD directly.
 
-The browser may call `POST /api/sync/drain` after a submit, but that is not a reliable worker: the browser can close, the request can fail, or a backlog can remain after the original submitter leaves. Vercel Cron therefore calls:
+The browser may call `POST /api/sync/drain` after a submit, but that is not a reliable worker: the browser can close, the request can fail, or a backlog can remain after the original submitter leaves. A Vercel Schedule therefore calls:
 
 - `GET /api/cron/drain-sheet-queue`
-- every minute (`* * * * *` in `vercel.json`)
+- every minute (`* * * * *` in `vercel.json`, with a one-minute jitter window)
 - authenticated with `Authorization: Bearer $CRON_SECRET`
 
 The cron drain:
