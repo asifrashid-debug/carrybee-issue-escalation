@@ -1,8 +1,10 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import CopyButton from './CopyButton';
+import IssueCard from './IssueCard';
+import IssueCardViewToggle, { useIssueCardView } from './IssueCardViewToggle';
 import { fmtN } from './cw/format';
-import { formatDhaka } from '../lib/time';
+import { formatDhaka, hoursSince } from '../lib/time';
 import { VALIDATIONS, CLOSED_STATUSES, dueState } from '../lib/opsLifecycle.mjs';
 import ErrorBoundary from './ErrorBoundary';
 import { markOpsIssuesSeen, readOpsSeen } from './useOpsBadge';
@@ -82,6 +84,61 @@ function dueLines(i, now) {
 function stepIndex(status) {
   if (CLOSED_STATUSES.includes(status)) return 3;
   return Math.max(0, ['Raised', 'Picked', 'In Progress'].indexOf(status));
+}
+
+function spanText(hours) {
+  const value = Math.max(0, Math.round(hours || 0));
+  return value >= 24 ? `${Math.floor(value / 24)}d ${value % 24}h` : `${value}h`;
+}
+
+function opsCardFacts(issue, due) {
+  const pick = due.pick === 'picked_on_time'
+    ? { value: 'Met', tone: 'sla-ok' }
+    : due.pick === 'picked_late'
+      ? { value: 'Picked late', tone: 'sla-bad' }
+      : due.pick === 'pick_due'
+        ? { value: `${due.minutesToPick} min left`, tone: due.minutesToPick <= 10 ? 'sla-warn' : '' }
+        : due.pick === 'pick_overdue'
+          ? { value: `${Math.abs(due.minutesToPick)} min overdue`, tone: 'sla-bad' }
+          : { value: '—', tone: '' };
+  const close = due.resolve === 'closed_on_time'
+    ? { value: 'Closed on time', tone: 'sla-ok' }
+    : due.resolve === 'closed_late'
+      ? { value: 'Closed late', tone: 'sla-bad' }
+      : due.resolve === 'resolve_due'
+        ? { value: `${Math.abs(due.hoursToResolve)}h left`, tone: due.hoursToResolve <= 4 ? 'sla-warn' : '' }
+        : due.resolve === 'resolve_overdue'
+          ? { value: 'Overdue', tone: 'sla-bad' }
+          : { value: '—', tone: '' };
+  const feedback = issue.kam_feedback
+    ? { value: 'Saved', tone: 'sla-ok' }
+    : issue.can_edit
+      ? { value: 'Needed', tone: 'sla-warn' }
+      : { value: 'Pending', tone: '' };
+  return [
+    { label: 'Pick SLA', ...pick },
+    { label: 'Close SLA', ...close },
+    { label: 'KAM feedback', ...feedback },
+  ];
+}
+
+function opsCardNext(issue, due, facts) {
+  if (CLOSED_STATUSES.includes(issue.issue_status)) {
+    return { tone: 'good', label: 'Closed', title: `Issue ${issue.issue_status.toLowerCase()}`, detail: issue.closed_at ? `Closed ${formatDhaka(issue.closed_at)}` : 'No further lifecycle action is required.' };
+  }
+  if (issue.can_edit && issue.issue_status === 'Raised') {
+    return { tone: due.pick === 'pick_overdue' ? 'bad' : 'warn', label: 'Next action', title: 'Pick issue', detail: facts[0].value === '—' ? 'Assign this issue to the Ops queue.' : `Pick SLA · ${facts[0].value}` };
+  }
+  if (issue.can_edit && issue.issue_status === 'Picked') {
+    return { tone: due.resolve === 'resolve_overdue' ? 'bad' : 'warn', label: 'Next action', title: 'Mark In Progress', detail: `Close SLA · ${facts[1].value}` };
+  }
+  if (issue.can_edit && issue.issue_status === 'In Progress') {
+    return { tone: due.resolve === 'resolve_overdue' ? 'bad' : 'warn', label: 'Next action', title: 'Choose resolution', detail: `Close SLA · ${facts[1].value}` };
+  }
+  if (issue.can_edit && !issue.kam_feedback) {
+    return { tone: 'warn', label: 'Next action', title: 'Add KAM feedback', detail: 'Record the outcome or customer update.' };
+  }
+  return { tone: 'neutral', label: 'In progress', title: issue.kam_feedback ? 'Feedback saved' : 'Waiting for KAM feedback', detail: issue.hub_feedback || 'Open the issue to review the latest lifecycle update.' };
 }
 
 function DetailPanel({ issue, now, onClose, onChange }) {
@@ -356,6 +413,7 @@ export default function KamIssues() {
   const [filter, setFilter] = useState('all');
   const [source, setSource] = useState('all');
   const [sortOrder, setSortOrder] = useState('newest');
+  const [cardView, setCardView] = useIssueCardView();
   // Pages shown so far. Each page is OPS_PAGE_SIZE issues. Only one page is ever rendered or sent over the network.
   const [pages, setPages] = useState(1);
   const shownCount = pages * OPS_PAGE_SIZE;
@@ -487,6 +545,7 @@ export default function KamIssues() {
                 </button>
               ))}
             </div>
+            <IssueCardViewToggle value={cardView} onChange={setCardView} />
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 'auto', font: '600 12.5px var(--font)', color: 'var(--mut)' }}>
               Sort
               <select aria-label="Sort issues" value={sortOrder} onChange={(e) => pickSort(e.target.value)} style={{ height: 34, minWidth: 150, flexShrink: 0, borderRadius: 999, border: '1px solid var(--line)', background: 'var(--card)', color: 'inherit', padding: '0 12px', font: 'inherit' }}>
@@ -499,51 +558,47 @@ export default function KamIssues() {
             <div className="card muted">{allNamed === 0 ? 'No Ops Issues are named to you.' : counts.named === 0 ? 'No issues from this source are named to you.' : 'Nothing matches this view.'}</div>
           )}
 
-          {(view?.issues || []).map((i, idx) => {
-            const fb = feedbackLine(i);
-            const lines = dueLines(i, now);
-            return (
-              <div
-                key={i.issue_id}
-                className={`qi ops-card${idx < 12 ? ' ops-enter' : ''}`}
-                role="button"
-                tabIndex={0}
-                aria-label={`Open issue ${i.issue_id}`}
-                onClick={() => openIssue(i)}
-                onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openIssue(i); } }}
-                style={{ marginBottom: 10, animationDelay: `${Math.min(idx, 11) * 45}ms` }}
-              >
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                    <span className={`pill ${STATUS_PILL[i.issue_status] || 'p-res'}${i.issue_status === 'Raised' ? ' ops-pulse' : ''}`}>{i.issue_status || 'No status'}</span>
-                    <span className={`pill ${VALIDATION_PILL[i.validation] || 'p-res'}`}>{i.validation || 'Validation pending'}</span>
-                    {overdueOf(i) && <span className="pill p-breach">Overdue</span>}
-                    {i.kam_feedback ? <span className="pill p-ok">Feedback added</span> : i.can_edit ? <span className="pill p-urg">Feedback needed</span> : null}
-                  </div>
-                  <div style={{ marginTop: 8, display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
-                    <span className="mono">{i.issue_id}</span>
-                    <b>{i.merchant_name || '—'}</b>
-                    {i.consignment_id && (
-                      <span onClick={(ev) => ev.stopPropagation()} className="mono muted small" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                        {i.consignment_id}<CopyButton text={i.consignment_id} label="Copy consignment ID" />
-                      </span>
-                    )}
-                  </div>
-                  <div className="meta">{i.issue_category || 'Category to be uploaded'} · {i.issue_sub_category || '—'}</div>
-                  <div className="muted small" style={{ marginTop: 4 }}>HUB name: <b>{i.hub_name || 'Not set'}</b> · Zone: <b>{i.zone || '—'}</b></div>
-                  <div style={{ display: 'grid', gap: 3, fontSize: 12.5, marginTop: 6 }}>
-                    {lines.map((l) => <div key={l.text} className={l.cls}>{l.text}</div>)}
-                    <div className={fb.cls}>{fb.text}</div>
-                    <div className="muted small">{i.hub_feedback ? `HUB: ${i.hub_feedback}` : 'Awaiting HUB feedback'}</div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
-                  <span className="avatar" title="KAM" aria-label={`KAM ${i.kam_name || ''}`}>{initials(i.kam_name)}</span>
-                  <span className="btn primary" style={{ height: 32, fontSize: 12.5 }}>Open</span>
-                </div>
-              </div>
-            );
-          })}
+          <div className="icard-list">
+            {(view?.issues || []).map((i, idx) => {
+              const due = now ? dueState(i, now) : { pick: 'n/a', resolve: 'n/a', minutesToPick: null, hoursToResolve: null, overdue: false };
+              const facts = opsCardFacts(i, due);
+              const next = opsCardNext(i, due, facts);
+              const closed = CLOSED_STATUSES.includes(i.issue_status);
+              const urgency = overdueOf(i)
+                ? { label: 'Overdue', tone: 'bad' }
+                : closed
+                  ? { label: 'Closed', tone: 'good' }
+                  : next.tone === 'bad'
+                    ? { label: 'Needs attention', tone: 'bad' }
+                    : next.tone === 'warn'
+                      ? { label: 'Action needed', tone: 'warn' }
+                      : { label: 'On track', tone: 'neutral' };
+              return (
+                <IssueCard
+                  key={i.issue_id}
+                  issueId={i.issue_id}
+                  title={<>{i.merchant_name || '—'}{i.merchant_name && <CopyButton text={i.merchant_name} label="Copy merchant name" />}</>}
+                  subtitle={i.consignment_id ? <><span className="mono">{i.consignment_id}</span><CopyButton text={i.consignment_id} label="Copy consignment ID" /></> : 'No consignment'}
+                  meta={<>{i.issue_category || 'Category to be uploaded'}{i.issue_sub_category ? ` · ${i.issue_sub_category}` : ''} · {i.hub_name || 'Hub not set'} · {i.zone || '—'}</>}
+                  status={{ label: i.issue_status || 'No status', tone: STATUS_PILL[i.issue_status] || 'p-res' }}
+                  tags={[
+                    { label: i.validation || 'Validation pending', className: `pill ${VALIDATION_PILL[i.validation] || 'p-res'}` },
+                    ...(i.kam_feedback ? [{ label: 'Feedback added', className: 'pill p-ok' }] : i.can_edit ? [{ label: 'Feedback needed', className: 'pill p-urg' }] : []),
+                  ]}
+                  urgency={urgency}
+                  nextAction={next}
+                  facts={facts}
+                  latestUpdate={i.hub_feedback || null}
+                  owner={{ initials: initials(i.kam_name), label: 'Named KAM', name: i.kam_name || '—' }}
+                  ageLabel={i.raised_at ? spanText(hoursSince(i.raised_at)) : ''}
+                  compact={cardView === 'compact'}
+                  onOpen={() => openIssue(i)}
+                  className={`ops-card${idx < 12 ? ' ops-enter' : ''}`}
+                  style={{ animationDelay: `${Math.min(idx, 11) * 45}ms` }}
+                />
+              );
+            })}
+          </div>
           {view && view.total > view.issues.length && (
             <div className="card muted" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
               <span>Showing {view.issues.length.toLocaleString()} of {view.total.toLocaleString()}</span>

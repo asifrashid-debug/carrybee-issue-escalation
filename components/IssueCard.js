@@ -1,0 +1,159 @@
+'use client';
+
+// Shared issue-card shell for the KAM-ops and Ops-KAM tracker lists.
+// Comfortable cards lead with the next action; compact cards keep the queue scannable.
+export default function IssueCard({
+  issueId,
+  title,
+  subtitle,
+  meta,
+  priority,
+  status,
+  tags = [],
+  urgency,
+  nextAction,
+  facts = [],
+  latestUpdate,
+  owner,
+  ageLabel,
+  progress,
+  compact = false,
+  onOpen,
+  leading,
+  tools,
+  className = '',
+  style,
+}) {
+  const open = () => onOpen?.(issueId);
+  const stop = (event) => event.stopPropagation();
+  const onKeyDown = (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      open();
+    }
+  };
+  const rootClassName = `icard${compact ? ' icard-compact' : ''}${urgency?.tone ? ` icard-${urgency.tone}` : ''}${leading ? '' : ' icard-no-leading'} ${className}`.trim();
+
+  if (compact) {
+    return (
+      <article
+        className={rootClassName}
+        role="button"
+        tabIndex={0}
+        aria-label={`Open issue ${issueId}`}
+        onClick={open}
+        onKeyDown={onKeyDown}
+        style={style}
+      >
+        {leading && <div className="icard-leading" onClick={stop} onKeyDown={stop}>{leading}</div>}
+        <div className="icard-compact-main">
+          <div className="icard-topline">
+            <div className="icard-badges">
+              {priority && <span className={`pill ${priority.tone || 'p-res'}`}>{priority.label}</span>}
+              {status && <span className={`pill ${status.tone || 'p-res'}`}>{status.label}</span>}
+              {tags.map((tag) => <span key={tag.label} className={tag.className || 'muted small'}>{tag.label}</span>)}
+            </div>
+          </div>
+          <div className="icard-compact-heading">
+            <span className="mono icard-id">{issueId}</span>
+            <h3>{title}</h3>
+            {subtitle && <span className="icard-subtitle">{subtitle}</span>}
+          </div>
+          {meta && <div className="icard-meta">{meta}</div>}
+        </div>
+        <div className="icard-compact-status">
+          {urgency && <span className={`icard-urgency tone-${urgency.tone || 'neutral'}`}>{urgency.label}</span>}
+          {nextAction && <strong>{nextAction.title}</strong>}
+        </div>
+        <div className="icard-compact-actions" onClick={stop} onKeyDown={stop}>
+          {tools}
+          <span className="btn primary icard-open">Open <span aria-hidden="true">→</span></span>
+        </div>
+      </article>
+    );
+  }
+
+  return (
+    <article
+      className={rootClassName}
+      role="button"
+      tabIndex={0}
+      aria-label={`Open issue ${issueId}`}
+      onClick={open}
+      onKeyDown={onKeyDown}
+      style={style}
+    >
+      {leading && <div className="icard-leading" onClick={stop} onKeyDown={stop}>{leading}</div>}
+      <div className="icard-body">
+        <div className="icard-topline">
+          <div className="icard-badges">
+            {priority && <span className={`pill ${priority.tone || 'p-res'}`}>{priority.label}</span>}
+            {status && <span className={`pill ${status.tone || 'p-res'}`}>{status.label}</span>}
+            {tags.map((tag) => <span key={tag.label} className={tag.className || 'muted small'}>{tag.label}</span>)}
+          </div>
+          {urgency && <span className={`icard-urgency tone-${urgency.tone || 'neutral'}`}>{urgency.label}</span>}
+        </div>
+
+        <div className="icard-heading">
+          <div className="icard-idrow">
+            <span className="mono icard-id">{issueId}</span>
+            {ageLabel && <span className="icard-age">{ageLabel}</span>}
+          </div>
+          <h3>{title}</h3>
+          {subtitle && <div className="icard-subtitle">{subtitle}</div>}
+        </div>
+
+        {meta && <div className="icard-meta">{meta}</div>}
+
+        {nextAction && (
+          <div className={`icard-next tone-${nextAction.tone || 'neutral'}`}>
+            <div className="icard-next-copy">
+              <span className="icard-next-label">{nextAction.label || 'Next action'}</span>
+              <strong>{nextAction.title}</strong>
+              {nextAction.detail && <span className="icard-next-detail">{nextAction.detail}</span>}
+            </div>
+            <span className="icard-next-arrow" aria-hidden="true">→</span>
+          </div>
+        )}
+
+        {facts.length > 0 && (
+          <div className="icard-facts">
+            {facts.map((fact) => (
+              <div key={fact.label} className="icard-fact">
+                <span>{fact.label}</span>
+                <strong className={fact.tone || ''} title={fact.value}>{fact.value}</strong>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {latestUpdate && (
+          <div className="icard-update">
+            <span>Latest update</span>
+            <p>{latestUpdate}</p>
+          </div>
+        )}
+
+        {progress && (
+          <div className="icard-progress" aria-hidden="true">
+            <i style={{ width: `${progress.pct}%`, background: progress.color }} />
+          </div>
+        )}
+      </div>
+
+      <div className="icard-side">
+        {tools && <div className="icard-tools" onClick={stop} onKeyDown={stop}>{tools}</div>}
+        {owner && (
+          <div className="icard-owner">
+            <span className="avatar" title={owner.label || owner.name}>{owner.initials}</span>
+            <span>
+              <small>{owner.label || 'Owner'}</small>
+              <b>{owner.name || '—'}</b>
+            </span>
+          </div>
+        )}
+        <span className="btn primary icard-open">Open <span aria-hidden="true">→</span></span>
+      </div>
+    </article>
+  );
+}

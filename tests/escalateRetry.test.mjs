@@ -30,6 +30,6 @@ test('retry endpoint: checks visibility, refuses when already on the sheet, uses
 
 test('card shows the retry button only for escalated issues not on their sheet', () => {
   const src = readFileSync(new URL('../app/page.js', import.meta.url), 'utf8');
-  assert.match(src, /e\.escalated_to && !isOnTeamSheet\(e\) && \(/);
+  assert.match(src, /e\.escalated_to && !isOnTeamSheet\(e\) && </);
   assert.match(src, /<RetrySheetButton issueId=\{e\.issue_id\}/);
 });
