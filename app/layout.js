@@ -4,6 +4,23 @@ import AppHeader from '../components/AppHeader';
 import PageMotion from '../components/PageMotion';
 import InstallApp from '../components/InstallApp';
 import { sprite } from '../components/cw/chartlib';
+import localFont from 'next/font/local';
+
+const inter = localFont({
+  src: './fonts/inter-latin-wght-normal.woff2',
+  weight: '400 800',
+  style: 'normal',
+  variable: '--font-inter',
+  display: 'swap',
+});
+
+const jetBrainsMono = localFont({
+  src: './fonts/jetbrains-mono-latin-wght-normal.woff2',
+  weight: '500 600',
+  style: 'normal',
+  variable: '--font-jetbrains-mono',
+  display: 'swap',
+});
 
 export const metadata = {
   title: 'CarryBee Issue Escalation Tracker',
@@ -29,11 +46,8 @@ const themeScript = "try{document.documentElement.dataset.theme=localStorage.get
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" data-theme="light" suppressHydrationWarning>
+    <html lang="en" data-theme="light" className={`${inter.variable} ${jetBrainsMono.variable}`} suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" />
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>

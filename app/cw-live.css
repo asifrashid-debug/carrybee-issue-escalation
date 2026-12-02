@@ -471,7 +471,7 @@ html[data-theme=dark] .side{color:#FFFFFF}
 
 .side-nav{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 10px;display:flex;flex-direction:column;gap:2px}
 .side-group{display:flex;flex-direction:column}
-.side-head{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:0;border-radius:8px;background:transparent;color:inherit;font:600 14px/1.2 Inter,system-ui,sans-serif;text-align:left;text-decoration:none;cursor:pointer}
+.side-head{position:relative;display:flex;align-items:center;gap:12px;width:100%;padding:11px 12px;border:0;border-radius:8px;background:transparent;color:inherit;font:600 14px/1.2 var(--font);text-align:left;text-decoration:none;cursor:pointer}
 .side-head .ic{width:18px;height:18px;flex:0 0 auto}
 .side-head:hover{background:#3A3A3A}
 .side-head.on{background:#FFDF20;color:#1A1A1A}
@@ -494,7 +494,7 @@ html[data-theme=dark] .side{color:#FFFFFF}
 .side-who b{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side-who small{font-size:12px;color:#A1A1AA;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html[data-theme=dark] .side-who small{color:#D4D4D8}
-.side-logout{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:1px solid #4A4A4A;border-radius:8px;background:transparent;color:inherit;font:600 14px/1.2 Inter,system-ui,sans-serif;cursor:pointer}
+.side-logout{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:1px solid #4A4A4A;border-radius:8px;background:transparent;color:inherit;font:600 14px/1.2 var(--font);cursor:pointer}
 .side-logout .ic{width:18px;height:18px;flex:0 0 auto}
 .side-logout:hover{background:#3A3A3A}
 
