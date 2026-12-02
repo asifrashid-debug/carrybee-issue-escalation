@@ -32,7 +32,7 @@ export default function AppHeader() {
   const opsCount = useOpsBadge(opsEnabled);
   // Tracker badge: MX issues named to this viewer with a Layer 1/2/3 response. Its own rule and seen list.
   const trackerEnabled = !!me && navFor(me.role).some((l) => l.tab === 'tracker');
-  const trackerCount = useTrackerBadge(trackerEnabled);
+  const trackerCount = useTrackerBadge(trackerEnabled, me?.email);
 
   useEffect(() => {
     if (path === '/login') return undefined; // signed-out page: no /api/me call (it would return 401)

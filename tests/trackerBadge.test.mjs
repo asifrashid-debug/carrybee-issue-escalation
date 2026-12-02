@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   hasLayerResponse, layerFingerprint, viewerKamNames, isNamedToViewer, trackerItems,
-  unseenTrackerItems, trackerSeenKey, parseSeenMap, withSeen,
+  unseenTrackerItems, unseenTrackerCount, trackerSeenKey, parseSeenMap, withSeen,
 } from '../lib/trackerBadge.mjs';
 
 const mxRaiser = { email: 'mx.one@carrybee.com', role: 'mx', display_name: 'MX One', kam_aliases: [] };
@@ -74,9 +74,12 @@ test('seen per issue: opening clears it, a new layer response brings it back', (
 
   const seen = withSeen({}, 'CB-7', first[0].fingerprint);
   assert.equal(unseenTrackerItems(first, seen).length, 0);
+  assert.equal(unseenTrackerCount(1, first, seen), 0);
+  assert.equal(unseenTrackerCount(3, first, seen), 2);
 
   const later = trackerItems([esc({ issue_id: 'CB-7', email: mxRaiser.email, layer1_response: 'a', layer2_response: 'b' })], mxRaiser);
   assert.equal(unseenTrackerItems(later, seen).length, 1);
+  assert.equal(unseenTrackerCount(3, later, seen), 3);
 });
 
 test('seen state for one issue does not clear another', () => {

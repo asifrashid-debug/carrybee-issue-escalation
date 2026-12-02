@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { useVisibleInterval } from './cw/useVisibleInterval';
-import { unseenTrackerItems, parseSeenMap, trackerSeenKey, withSeen, layerFingerprint, hasLayerResponse } from '../lib/trackerBadge.mjs';
+import { parseSeenMap, trackerSeenKey, withSeen, layerFingerprint, hasLayerResponse } from '../lib/trackerBadge.mjs';
 
 const EVENT = 'cb-tracker-seen';
 const POLL_MS = 60000;
@@ -29,20 +29,25 @@ export function markTrackerSeen(viewerEmail, esc) {
 
 // Header badge for the Tracker tab: unseen MX issues with a layer response that name this viewer.
 // Separate from the Ops-KAM badge. Refreshes every 60 seconds and after markTrackerSeen.
-export function useTrackerBadge(enabled) {
+export function useTrackerBadge(enabled, viewerEmail) {
   const [count, setCount] = useState(0);
 
   const load = useCallback(async () => {
-    if (!enabled) return;
+    if (!enabled || !viewerEmail) return;
     try {
-      const r = await fetch('/api/tracker-badge', { cache: 'no-store' });
+      const r = await fetch('/api/tracker-badge', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ seen: readSeen(viewerEmail) }),
+        cache: 'no-store',
+      });
       if (!r.ok) return;
       const d = await r.json();
-      setCount(unseenTrackerItems(d.items || [], readSeen(d.viewer)).length);
+      setCount(Math.max(0, Number(d.count) || 0));
     } catch (e) {
       /* offline: keep the last count */
     }
-  }, [enabled]);
+  }, [enabled, viewerEmail]);
 
   useVisibleInterval(load, POLL_MS, enabled);
 
