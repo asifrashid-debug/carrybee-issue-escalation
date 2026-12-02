@@ -14,7 +14,7 @@ import {
 // GET  /api/divisions/feed?division=Sylhet&tab=active&have=ID1,ID2   (have = ids already on the sheet)
 // POST /api/divisions/feed  { division, tab, have: [...] }
 //
-// Auth: Authorization: Bearer $CRON_SECRET, or { secret } in the POST body (matches apps-script/Code.gs).
+// Auth: Authorization: Bearer $DIVISION_SYNC_SECRET, or { secret } in the POST body (matches apps-script/division-sync.gs).
 // Returns rows pre-built in the sheet layout, so the row logic stays in tested JS.
 
 export const dynamic = 'force-dynamic';
@@ -109,7 +109,7 @@ function parse(req, body) {
 }
 
 export async function GET(req) {
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.DIVISION_SYNC_SECRET;
   if (!authOk(req, null, secret)) return bad('unauthorized', 401);
   const { division, tab, have } = parse(req, null);
   if (!DIVISIONS.includes(division)) return bad(`unknown division ${division}`);
@@ -118,7 +118,7 @@ export async function GET(req) {
 }
 
 export async function POST(req) {
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.DIVISION_SYNC_SECRET;
   let body = null;
   try { body = await req.json(); } catch { return bad('invalid json'); }
   if (!authOk(req, body, secret)) return bad('unauthorized', 401);
