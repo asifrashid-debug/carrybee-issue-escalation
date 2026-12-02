@@ -159,9 +159,10 @@ function divisionOpsStampsForRow_(rowVals, now) {
 }
 
 /**
- * Deprecated compatibility shim: division SLA values now come from the DB in
- * N:P. Historically this also stamped the Q:R helper timestamps; never create
- * those stale helpers again, and never overwrite an existing raise time.
+ * Deprecated compatibility shim retained for older callers. It returns only
+ * missing Q:R helper timestamps implied by status; it never changes B or an
+ * existing Q:R value. The active on-edit trigger does not call this shim, and
+ * division SLA values now come from the DB in N:P.
  */
 function divisionOpsLegacyStampsForRow_(rowVals, now) {
   var out = {};
