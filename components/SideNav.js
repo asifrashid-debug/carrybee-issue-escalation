@@ -44,7 +44,7 @@ export default function SideNav({ groups = [], activeTab, counts = {}, user = nu
       <aside className={`side${mobileOpen ? ' is-open' : ''}`} aria-label="Navigation">
         <div className="side-top">
           <Link href="/dashboard" className="side-brand" aria-label="CarryBee home" onClick={onCloseMobile}>
-            <img src="/logo-dark.png" alt="CarryBee" />
+            <img src="/logo-dark-sm.webp" alt="CarryBee" width="204" height="52" />
           </Link>
           <button
             type="button"
