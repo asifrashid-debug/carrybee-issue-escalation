@@ -23,6 +23,15 @@ test('scheduled drain invocations persist a heartbeat for operations', () => {
   assert.match(src, /status: 'error'/);
 });
 
+test('scheduled Ops Issues sync persists a heartbeat and allows a full multi-source run', () => {
+  const src = readFileSync(new URL('app/api/cron/ops-issues-sync/route.js', root), 'utf8');
+  assert.match(src, /maxDuration = 300/);
+  assert.match(src, /x-vercel-cron-schedule/);
+  assert.match(src, /cron:ops-issues-sync:last/);
+  assert.match(src, /status: authorized \? 'started' : 'unauthorized'/);
+  assert.match(src, /status: report\.errors\.length \? 'error' : 'done'/);
+});
+
 test('vercel config uses current GET path schedules instead of legacy cron jobs', () => {
   const config = JSON.parse(readFileSync(new URL('vercel.json', root), 'utf8'));
   assert.equal(config.crons, undefined, 'legacy crons must be removed to avoid duplicate runs');
@@ -31,4 +40,7 @@ test('vercel config uses current GET path schedules instead of legacy cron jobs'
   assert.equal(config.schedules['drain-sheet-queue'].path, '/api/cron/drain-sheet-queue');
   assert.equal(config.schedules['drain-sheet-queue'].schedule, '* * * * *');
   assert.equal(config.schedules['drain-sheet-queue'].requestMethod, 'GET');
+  assert.equal(config.schedules['ops-issues-sync'].path, '/api/cron/ops-issues-sync');
+  assert.equal(config.schedules['ops-issues-sync'].schedule, '*/5 * * * *');
+  assert.equal(config.schedules['ops-issues-sync'].requestMethod, 'GET');
 });

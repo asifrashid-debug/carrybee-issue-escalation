@@ -1,0 +1,70 @@
+# Ops Issues: division sheets <-> DB <-> KAM tracker and OSD
+
+## Scope
+
+All eight divisional `Ops Issues` tabs are now sources of `public.ops_issues`, alongside ISD, CTG, OSD, and the three KAM tracker tabs. This is separate from the division `Active` response pull in `docs/division-sync.md`.
+
+The shared row model remains A:L. M (Team Lead Feedback), N:P (Response Within and SLA formulas), and Q:R (helper timestamps) are not part of the DB record. A division Ops append copies an existing N:P formula row to the new row when one is available; existing formula cells are never overwritten. A:L values are written with `RAW`; only copied N:P formulas and generated Q:R helper timestamps use `USER_ENTERED`, so user-owned text beginning with `=` remains text.
+
+Server-side appends cannot fire the Apps Script `onEdit` stampler. Appended rows therefore copy DB `picked_at` and `closed_at` into Q:R when those timestamps exist; the division KAM tracker also gets these helpers when it is projected. A division adopting a non-`Raised` status receives a pick timestamp, and a closed status receives both pick and close timestamps, when missing.
+
+## Data flow
+
+1. The Ops sync reads ISD, CTG, all eight division tabs, OSD, then the KAM tracker tabs. Division sources run before the OSD master.
+2. Each issue has one canonical DB row keyed by `issue_id`. `sheet_spreadsheet_id` and `sheet_row_number` continue to identify the origin row, not every destination.
+3. A tracker tab or the OSD master cannot overwrite a row already owned by a division. A division may claim a legacy row previously seen only through OSD. Once claimed, its origin remains that division.
+4. When a division claims a legacy OSD row, a valid division status and validation are adopted (for example `Not Resolved` instead of resetting an active issue to `Raised`). Existing pick/close timestamps are preserved; a missing timestamp for the adopted status is filled. Later syncs keep the DB status and validation authoritative.
+5. New rows start as `Raised`. Merchant Name is matched against active `business_master` rows; an unambiguous match fills column I (KAM Name). Unknown or ambiguous merchants leave I unchanged and are counted in the report.
+6. The DB row appears in the Ops-KAM app. A KAM action writes the origin sheet and immediately mirrors that issue to the OSD master `Ops Issues` tab. Scheduled reconciliation retries any mirror failure.
+7. The scheduled run also mirrors every division-owned issue, and every issue routed to an active OSD hub, into OSD `Ops Issues`. The mirror matches by Issue ID: missing IDs append, changed A:L values update, and existing column B/M and N:R cells are preserved. New OSD rows receive copied N:P formulas when a formula template exists, plus available Q:R lifecycle timestamps.
+
+There is no division Ops webhook requirement: polling runs every five minutes. The Active-only webhook and Apps Script on-edit trigger are unchanged.
+
+## Schedules and manual runs
+
+`vercel.json` registers `GET /api/cron/ops-issues-sync` every five minutes. It uses the existing `CRON_SECRET`, has a 300-second function timeout, and records its last invocation in `app_config` under `cron:ops-issues-sync:last`.
+
+Dry run (no DB or sheet writes):
+
+```bash
+curl -H "Authorization: Bearer $CRON_SECRET" \
+  "https://<app-domain>/api/cron/ops-issues-sync?dry=1"
+```
+
+Admin-only targeted run:
+
+```bash
+curl -X POST "https://<app-domain>/api/sync/ops-issues" \
+  -H "Authorization: Bearer <session>" \
+  -H "Content-Type: application/json" \
+  -d '{"zones":["DIVISION_SYLHET"],"dry":true}'
+```
+
+The response includes per-source counts (`rows`, `raised`, `adopted`, `mirrorRows`, `kamFilled`, `upserted`, `notified`) plus `osdMirror` (`appended`, `updated`, `unchanged`, `duplicates`, `written`). Any per-source failure is reported in `errors`; a scheduled run with errors returns HTTP 207 and records heartbeat status `error` without stopping the other sources.
+
+## Column H dropdown
+
+`scripts/sync-ops-category-dropdowns.mjs` now also installs the existing E:F dropdowns and a strict HUB Name dropdown in H2:H5000 (or the current grid height, whichever is larger). The H list contains only active `hub_master` rows with `zone = OSD` and `hub_master.division` equal to the selected division.
+
+```bash
+node scripts/sync-ops-category-dropdowns.mjs --dry
+node scripts/sync-ops-category-dropdowns.mjs
+```
+
+The script reads Supabase through `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, and Sheets through `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `GOOGLE_OAUTH_REFRESH_TOKEN`. Credentials are never printed. A division with no active OSD hubs fails closed rather than installing an empty dropdown. The dropdown affects manual entry; it does not rewrite historical H values.
+
+## Deployment order
+
+1. Deploy the app and ensure all `SHEET_OSD_<DIVISION>` variables are configured.
+2. Confirm the `ops-issues-sync` schedule is registered.
+3. Run the cron dry run and review source errors, duplicate IDs, KAM misses, and the OSD mirror plan.
+4. Install/verify the H dropdown with the dropdown script.
+5. Run the live sync and verify that a new division row reaches DB, Ops-KAM, and OSD without a duplicate Issue ID.
+
+## Tests
+
+```bash
+node --test tests/opsIssues.test.mjs tests/opsLifecycle.test.mjs \
+  tests/opsMirror.test.mjs tests/opsFormulaRows.test.mjs \
+  tests/opsHubDropdowns.test.mjs tests/cronMiddleware.test.mjs
+```

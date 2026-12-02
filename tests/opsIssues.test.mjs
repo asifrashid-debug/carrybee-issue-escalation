@@ -4,7 +4,8 @@ import {
   OPS_HEADERS, OPS_FIELDS, COL, L, OPS_LAST_COL, KAM_FEEDBACK_MAX, colLetter,
   buildKamIndex, lookupKam, parseOpsRow, planOpsRow, toDbRecord,
   visibleOpsIssues, canEditKamFeedback, cleanKamFeedback, withHubZone,
-  OPS_HUB_ZONES, OPS_TRACKER_TABS, OPS_TRACKER_SHEET_IDS, OPS_SOURCE_KEYS, tabForSource, tabForSheetId,
+  OPS_HUB_ZONES, OPS_DIVISION_SOURCES, OPS_TRACKER_TABS, OPS_TRACKER_SHEET_IDS, OPS_SOURCE_KEYS,
+  isDivisionSourceKey, divisionForSourceKey, shouldClaimOpsSource, tabForSource, tabForSheetId, opsSourceTabForKey,
 } from '../lib/opsIssues.mjs';
 
 const master = [
@@ -224,21 +225,55 @@ test('withHubZone: zone comes from hub_master by hub name; no hub or unknown hub
   assert.equal(withHubZone(null, hubs).length, 0);
 });
 
-// Sync sources: the hub zones and the three KAM tracker tabs.
+// Sync sources: the hub zones, eight division sheets, and the three KAM tracker tabs.
+test('all eight divisions are Ops Issues sync sources before the OSD master', () => {
+  assert.deepEqual(OPS_DIVISION_SOURCES.map((s) => s.division), ['Sylhet', 'Rangpur', 'Rajshahi', 'Mymensingh', 'Khulna', 'Meghna', 'Barishal', 'Dhaka']);
+  assert.equal(OPS_DIVISION_SOURCES.length, 8);
+  assert.ok(OPS_SOURCE_KEYS.indexOf('DIVISION_SYLHET') < OPS_SOURCE_KEYS.indexOf('OSD'));
+  assert.ok(OPS_SOURCE_KEYS.indexOf('DIVISION_DHAKA') < OPS_SOURCE_KEYS.indexOf('OSD'));
+  assert.equal(isDivisionSourceKey('DIVISION_SYLHET'), true);
+  assert.equal(isDivisionSourceKey('OSD'), false);
+  assert.equal(divisionForSourceKey('DIVISION_SYLHET'), 'Sylhet');
+  assert.equal(divisionForSourceKey('DIVISION_NOPE'), null);
+});
+
+test('a division can claim a legacy OSD-sourced row, but a mirror cannot steal an origin', () => {
+  const osd = 'osd-id';
+  assert.equal(shouldClaimOpsSource('DIVISION_SYLHET', 'sylhet-id', { sheet_spreadsheet_id: osd }, osd), true);
+  assert.equal(shouldClaimOpsSource('OSD', osd, { sheet_spreadsheet_id: 'sylhet-id' }, osd), false);
+  assert.equal(shouldClaimOpsSource('IR', 'ir-id', { sheet_spreadsheet_id: 'sylhet-id' }, osd), false);
+  assert.equal(shouldClaimOpsSource('DIVISION_SYLHET', 'sylhet-id', { sheet_spreadsheet_id: 'sylhet-id' }, osd), true);
+  assert.equal(shouldClaimOpsSource('DIVISION_SYLHET', 'sylhet-id', { sheet_spreadsheet_id: '' }, osd), true);
+});
+
+test('division sources appear in the HUB Issues source tab', () => {
+  assert.equal(opsSourceTabForKey('DIVISION_SYLHET'), 'hub');
+  assert.equal(opsSourceTabForKey('DIVISION_DHAKA'), 'hub');
+  assert.equal(opsSourceTabForKey('OSD'), 'hub');
+  assert.equal(opsSourceTabForKey('IR'), 'ir');
+});
+
 test('tracker tabs are named exactly as the sheets name them', () => {
   assert.equal(OPS_TRACKER_TABS.IR, 'IR to KAM');
   assert.equal(OPS_TRACKER_TABS.TNL, 'TNL To KAM');
   assert.equal(OPS_TRACKER_TABS.CENTRAL_SORT, 'Sort To KAM');
 });
 
-test('sync sources are the three hub zones then the three tracker tabs', () => {
+test('sync sources are the hub zones, eight divisions, then the three tracker tabs', () => {
   assert.deepEqual(OPS_HUB_ZONES, ['ISD', 'OSD', 'CTG']);
-  assert.deepEqual(OPS_SOURCE_KEYS, ['ISD', 'OSD', 'CTG', 'IR', 'TNL', 'CENTRAL_SORT']);
+  assert.deepEqual(OPS_SOURCE_KEYS, [
+    'ISD', 'CTG',
+    'DIVISION_SYLHET', 'DIVISION_RANGPUR', 'DIVISION_RAJSHAHI', 'DIVISION_MYMENSINGH',
+    'DIVISION_KHULNA', 'DIVISION_MEGHNA', 'DIVISION_BARISHAL', 'DIVISION_DHAKA',
+    'OSD', 'IR', 'TNL', 'CENTRAL_SORT',
+  ]);
 });
 
-test('each source reads its own tab: hub zones use Ops Issues, trackers use their tab', () => {
+test('each source reads its own tab: hub zones and divisions use Ops Issues, trackers use their tab', () => {
   assert.equal(tabForSource('ISD'), 'Ops Issues');
   assert.equal(tabForSource('CTG'), 'Ops Issues');
+  assert.equal(tabForSource('DIVISION_SYLHET'), 'Ops Issues');
+  assert.equal(tabForSource('DIVISION_DHAKA'), 'Ops Issues');
   assert.equal(tabForSource('IR'), 'IR to KAM');
   assert.equal(tabForSource('TNL'), 'TNL To KAM');
   assert.equal(tabForSource('CENTRAL_SORT'), 'Sort To KAM');

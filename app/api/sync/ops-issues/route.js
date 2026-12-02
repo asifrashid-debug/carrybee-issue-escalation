@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireUser, requireRole } from '../../../../lib/session';
 import { runOpsIssueSync } from '../../../../lib/opsIssueSync';
 export const dynamic = 'force-dynamic';
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 // Admin trigger for the Ops Issues sync. Body: { "dry": true } reports without writing. Zones: optional ["ISD"].
 export async function POST(req) {

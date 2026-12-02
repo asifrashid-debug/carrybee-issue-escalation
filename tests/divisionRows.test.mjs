@@ -12,6 +12,7 @@ import {
   fmtDhaka,
   hubsForDivision,
   opsCells,
+  opsHelperCells,
   planNewRows,
   sheetValue,
 } from '../lib/divisionRows.mjs';
@@ -114,6 +115,14 @@ test('opsCells: 12 columns A to L, raise time formatted', () => {
   assert.equal(c[0], 'OPS-1');
   assert.equal(c[1], '22-Nov-2026 10:40 AM');
   assert.equal(c[11], 'ok');
+});
+
+
+test('opsHelperCells: Q:R lifecycle timestamps in Dhaka sheet format', () => {
+  assert.deepEqual(opsHelperCells({ picked_at: '2026-11-22T04:40:00Z', closed_at: '2026-11-23T04:40:00Z' }), [
+    '22-Nov-2026 10:40 AM', '23-Nov-2026 10:40 AM',
+  ]);
+  assert.deepEqual(opsHelperCells({}), ['', '']);
 });
 
 // ---------------------------------------------------------------- sheet dropdown values
