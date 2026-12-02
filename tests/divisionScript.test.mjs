@@ -504,6 +504,22 @@ test('refreshDivisionFromDb fills a blank cell and stamps AD/AE', () => {
   assert.equal(out.stampedRows, 1);
 });
 
+test('refresh writes DB response timestamps to AK:AM even when no editable cell needs filling', () => {
+  const plan = refreshPlan({ cells: [] });
+  plan.derived = [{ row: 2, issue_id: 'OSD-1', y: '', cells: ['Pending', 'Pending', 'escalation needed'],
+    layer_times: ['22-Nov-2026 12:00 PM', '22-Nov-2026 01:00 PM', ''] }];
+  const { ctx, calls } = load({
+    tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 16: 'Return' })] } },
+    props: { DIVISION_SYNC_SECRET: 's' }, fetch: () => okJson(plan),
+  });
+  const out = ctx.refreshDivisionFromDb();
+  assert.equal(JSON.stringify(calls.written.find((w) => w.col === 37)), JSON.stringify({
+    sheet: 'Active', row: 2, col: 37, rows: 1, cols: 3,
+    values: [['22-Nov-2026 12:00 PM', '22-Nov-2026 01:00 PM', '']],
+  }));
+  assert.equal(out.filledCells, 0);
+});
+
 test('refresh never overwrites a non-blank cell and does not stamp a blocked row', () => {
   const { ctx, calls } = load({
     tabs: { Active: { rows: [ACTIVE_HEADERS, refreshRow({ 16: 'Typed on sheet' })] } },

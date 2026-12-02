@@ -24,6 +24,7 @@ const sample = {
   issue_sub_category: 'Urgent', issue_details: '=HYPERLINK("x")', kam_name: 'Md. Rasel',
   week: '2026-W47', priority_scale: 'P2', kam_feedback_status: 'Pending',
   layer1_response: 'L1', layer2_response: '', layer3_response: '', final_response: '',
+  layer1_response_time: '2026-11-30T06:07:00Z', layer2_response_time: null, layer3_response_time: null,
   ops_issue_status: 'New', remarks: '', regional_lead: 'RL', issue_response_datetime: '2026-11-30T06:07:00Z',
   ops_status: 'Pending', validation: '', ops_category: '', row_version: 8,
   last_synced_at: '2026-11-30T10:04:00Z', completed_at: null,
@@ -55,16 +56,20 @@ test('activeCells: 39 wide, U blank, Division set from routing, DB fields in pla
   assert.equal(c[25], 'Sylhet');          // Z Division <- routing, not escalations.division
   assert.equal(c[29], '8');               // AD Row Version
   assert.equal(c[31], '');                // AF Completed At (null)
-  for (let i = 32; i < 39; i++) assert.equal(c[i], ''); // AG:AM never written
+  for (let i = 32; i < 36; i++) assert.equal(c[i], ''); // AG:AJ never written
+  assert.equal(c[36], '30-Nov-2026 12:07 PM'); // AK from DB
+  assert.equal(c[37], '');
+  assert.equal(c[38], '');
 });
 
-test('activeWrites never touch U or AG:AM', () => {
+test('activeWrites never touch U or AG:AJ, and mirror AK:AM from the DB', () => {
   const writes = activeWrites(7, activeCells(sample, 'Sylhet'));
-  assert.deepEqual(writes.map((w) => w.range), ['Active!A7:T7', 'Active!V7:AF7']);
+  assert.deepEqual(writes.map((w) => w.range), ['Active!A7:T7', 'Active!V7:AF7', 'Active!AK7:AM7']);
   assert.equal(writes[0].values[0].length, 20);
   assert.equal(writes[1].values[0].length, 11);
+  assert.deepEqual(writes[2].values, [['30-Nov-2026 12:07 PM', '', '']]);
   const all = writes.flatMap((w) => w.values[0]);
-  assert.equal(all.length, 31);
+  assert.equal(all.length, 34);
 });
 
 test('formula-looking text stays a value (writer uses RAW; cell is passed as-is)', () => {
@@ -162,10 +167,11 @@ test('activeCells writes the mapped value into V (21) and AA (26)', () => {
   assert.equal(c.length, 39);
 });
 
-test('activeCells never writes U (20) or AG:AM (32+)', () => {
+test('activeCells never writes U (20) or AG:AJ (32-35)', () => {
   const c = activeCells({ issue_id: 'E1', ops_issue_status: 'New' }, 'Sylhet');
   assert.equal(c[20], '');
-  for (let i = 32; i < 39; i++) assert.equal(c[i], '');
+  for (let i = 32; i < 36; i++) assert.equal(c[i], '');
+  for (let i = 36; i < 39; i++) assert.equal(c[i], '');
 });
 
 test('opsCells maps its status column too', () => {

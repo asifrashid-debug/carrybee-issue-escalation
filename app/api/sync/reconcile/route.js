@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../lib/supabase';
-import { pushToSheet, readSheetOps, withDerived, COLS } from '../../../../lib/sheets';
+import { pushToSheet, readSheetOps, withDerived, escToRow, COLS } from '../../../../lib/sheets';
 import { requireUser, requireRole } from '../../../../lib/session';
 import { readAllPages } from '../../../../lib/pagination.mjs';
 export const dynamic = 'force-dynamic';
 const ROW_VERSION_IDX = COLS.indexOf('row_version');
-const DERIVED_IDX = [COLS.length - 3, COLS.length - 2, COLS.length - 1]; // Issue Pick, Issue Resolution, Overall Validation
+const DERIVED_IDX = ['issue_pick_check', 'issue_resolution_check', 'overall_validation'].map((field) => COLS.indexOf(field));
+const LAYER_TIME_IDX = ['layer1_response_time', 'layer2_response_time', 'layer3_response_time'].map((field) => COLS.indexOf(field));
 // Reconciliation: compare sheet Ops block with DB; repair drift by field ownership; re-append missing rows.
 export async function POST(req) {
   const auth = await requireUser(); if (auth.response) return auth.response; const session = auth.user;
@@ -17,7 +18,7 @@ export async function POST(req) {
   const sid = sidMap[zone];
   if (!sid) return NextResponse.json({ error: 'zone ISD/OSD/CTG required' }, { status: 400 });
   let sheetRows = [];
-  try { sheetRows = await readSheetOps(sid); } catch(e){ return NextResponse.json({ error: 'Sheet read failed: '+e.message }, { status: 500 }); }
+  try { sheetRows = await readSheetOps(sid, { includeLayerTimes: zone === 'OSD' }); } catch(e){ return NextResponse.json({ error: 'Sheet read failed: '+e.message }, { status: 500 }); }
   // Every row of the zone, read in pages (a plain select stops at 1000 rows). A read error stops the run; it does not reconcile a partial list.
   let dbRows;
   try {
@@ -38,11 +39,15 @@ export async function POST(req) {
     const sheetVer = parseInt(s.vals[ROW_VERSION_IDX]||'0'); // Row Version, found by name in COLS
     // Also repair when the derived AF-AH cells (Issue Pick, Issue Resolution, Overall Validation) differ from
     // what the DB gives now. Ops edits in the sheet update the DB without re-pushing these cells.
-    const derived = (await withDerived(e))._derived;
+    const enriched = await withDerived(e);
+    const derived = enriched._derived;
     const sheetDerived = DERIVED_IDX.map((i) => String(s.vals[i] ?? '').trim());
     const derivedDrift = derived.some((v, i) => v !== sheetDerived[i]);
-    if (sheetVer !== e.row_version || derivedDrift) {
-      if (derivedDrift && sheetVer === e.row_version) derivedFixed++;
+    // Backfilled response timestamps do not bump row_version, so repair their drift explicitly.
+    const dbRow = escToRow(enriched);
+    const layerTimeDrift = zone === 'OSD' && LAYER_TIME_IDX.some((i) => String(s.vals[i] ?? '').trim() !== dbRow[i]);
+    if (sheetVer !== e.row_version || derivedDrift || layerTimeDrift) {
+      if ((derivedDrift || layerTimeDrift) && sheetVer === e.row_version) derivedFixed++;
       try { await pushToSheet(e); repaired++; } catch {}
     }
   }

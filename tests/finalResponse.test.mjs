@@ -47,26 +47,27 @@ const HEADERS = arrayFrom(sheets, 'HEADERS');
 
 test('COLS and HEADERS line up, with Final Response right after Layer 3', () => {
   assert.equal(COLS.length, HEADERS.length);
-  assert.equal(COLS.length, 35);
+  assert.equal(COLS.length, 39);
   const l3 = COLS.indexOf('layer3_response');
   assert.equal(COLS[l3 + 1], 'final_response');
   assert.equal(HEADERS[l3 + 1], 'Final Response');
   assert.equal(HEADERS[l3], 'Layer 3 Response (Regional Lead)');
 });
 
-test('sheet ranges use the new last column AI, and no fixed AH range is left', () => {
+test('sheet ranges include DB-owned AK:AM and still skip formula/import columns', () => {
   // 3 explicit row writes (pushToSheet update, pushToSheet append, appendLegacyRows batch) go through rowRanges,
-  // which writes A:T and V:AI so column U (the sheet formula) is never overwritten. Definition + 3 uses = 4.
-  assert.equal((sheets.match(/rowRanges\(/g) || []).length, 5); // definition + 3 uses + 1 doc comment
-  assert.equal((sheets.match(/:AI\$\{/g) || []).length, 1);
-  assert.equal((sheets.match(/Active!A1:AI5000/g) || []).length, 1);
+  // which writes A:T, V:AI and AK:AM. U and AJ are never overwritten.
+  assert.equal((sheets.match(/rowRanges\(/g) || []).length, 4); // definition + 3 uses
+  assert.equal((sheets.match(/:AM\$\{/g) || []).length, 1);
+  assert.equal((sheets.match(/Active!A1:AM5000/g) || []).length, 1);
   assert.equal(/:AH\$\{|AH5000/.test(sheets), false);
 });
 
 test('reconcile finds row version and derived cells by name, not by fixed position', () => {
   const rec = readFileSync(new URL('../app/api/sync/reconcile/route.js', import.meta.url), 'utf8');
   assert.match(rec, /COLS\.indexOf\('row_version'\)/);
-  assert.match(rec, /COLS\.length - 3/);
+  assert.match(rec, /\['issue_pick_check', 'issue_resolution_check', 'overall_validation'\]\.map/);
+  assert.match(rec, /LAYER_TIME_IDX/);
   assert.equal(/\[31, 32, 33\]|s\.vals\[28\]/.test(rec), false);
 });
 

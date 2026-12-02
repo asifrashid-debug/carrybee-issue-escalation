@@ -65,7 +65,9 @@ export async function POST(req) {
   // A failure is logged and does not undo the DB update.
   if (DERIVED_TRIGGERS.includes(field)) {
     try {
-      const r = await pushFields(data, [], route);
+      // Layer edits also mirror the timestamp returned by the DB into AK/AL/AM.
+      const refreshFields = data.zone === 'OSD' && LAYER_FIELDS.includes(field) ? [`${field}_time`] : [];
+      const r = await pushFields(data, refreshFields, route);
       await sb.from('sync_log').insert({ direction:'db_to_sheet', issue_id, status:'success', payload: { derived: true, trigger: field, action: r.action, row: r.row } });
     } catch (err) {
       await sb.from('sync_log').insert({ direction:'db_to_sheet', issue_id, status:'failed', error_message: `AF-AH refresh after ${field} failed: ${String(err.message || err).slice(0, 300)}` });

@@ -694,8 +694,8 @@ function refreshDivisionFromDb() {
       }
     });
 
-    // Derived cells, as on OSD: Y (first response) only where blank; AG:AI (Issue Pick, Issue Resolution,
-    // Overall Validation) are server-owned, so they are overwritten with the server's values.
+    // DB-owned cells: Y only where blank; AG:AI are derived SLA values; AK:AM mirror
+    // the per-layer response timestamps stored on escalations.
     var derivedRows = 0;
     (json.derived || []).forEach(function (d) {
       if (!d || !d.row) return;
@@ -705,6 +705,9 @@ function refreshDivisionFromDb() {
       }
       if (d.cells && d.cells.length === 3) {
         ctx.sheet.getRange(d.row, 33, 1, 3).setValues([d.cells]);
+      }
+      if (d.layer_times && d.layer_times.length === 3) {
+        ctx.sheet.getRange(d.row, 37, 1, 3).setValues([d.layer_times]);
       }
       derivedRows++;
     });
