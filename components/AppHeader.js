@@ -2,7 +2,6 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { createBrowserClient } from '@supabase/ssr';
 
 import { navFor } from '../lib/access';
 import { buildSideNav } from '../lib/navGroups.mjs';
@@ -81,8 +80,9 @@ export default function AppHeader() {
   }
 
   async function signOut() {
-    const sb = createBrowserClient(process.env.NEXT_PUBLIC_SUPABASE_URL, (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY));
-    await sb.auth.signOut();
+    try {
+      await fetch('/api/auth/signout', { method: 'POST' });
+    } catch (e) { /* still leave the app; the server route clears the session cookies */ }
     window.location.href = '/login';
   }
 
