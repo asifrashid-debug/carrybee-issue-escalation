@@ -35,6 +35,9 @@ async function roleFor(email) {
 
 export async function middleware(req) {
   const { pathname } = req.nextUrl;
+  // Cron routes authenticate with CRON_SECRET inside the route. Bypass session auth
+  // entirely so a scheduler request can never be redirected or rejected by middleware.
+  if (pathname.startsWith('/api/cron/')) return NextResponse.next();
   // Static files need no session check: skip the auth call for them.
   if (pathname.startsWith('/icons/') || ['/favicon.ico', '/manifest.webmanifest', '/sw.js', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png'].includes(pathname)) return NextResponse.next();
   const res = NextResponse.next({ request: req });
