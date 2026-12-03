@@ -598,6 +598,7 @@ export default function Tracker() {
                     priority={{ label: e.priority_scale || '—', tone: PRI_PILL[e.priority_scale] || 'p-res' }}
                     status={{ label: s.state === 'br' ? 'SLA breach' : s.state === 'risk' ? 'Due soon' : s.text === 'Resolved' ? 'Resolved' : 'On track', tone: stCls }}
                     tags={[
+                      ...(e.kam_feedback_status === 'Resolved' ? [{ label: 'Closed from KAM', className: 'pill p-res' }] : []),
                       ...(e.channel ? [{ label: e.channel }] : []),
                       ...(e.escalated_to ? [{ label: `Escalated to ${escalatedLabel(e.escalated_to)}`, className: 'pill p-wait' }] : []),
                       ...(e.ops_status === 'Completed' ? [{ label: 'Completed by Ops', className: 'pill p-res' }] : []),
