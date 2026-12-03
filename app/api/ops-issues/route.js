@@ -7,16 +7,15 @@ import { visibleOpsIssues, canEditKamFeedback, withHubZone, opsKamPatterns, with
 import { fetchAll, sourceIds } from '../../../lib/opsIssueSync';
 import { listView, listCounts, raisedRefs } from '../../../lib/opsListView.mjs';
 import { withOpsPeople } from '../../../lib/opsPeople.mjs';
+import { getOpsIssuesCache, setOpsIssuesCache } from '../../../lib/opsIssuesCache.js';
 export const dynamic = 'force-dynamic';
 
 const OSD_SPREADSHEET_ID = '10gHOAFJYA8jL7ykbhYUiBu-YsixOnmzJ3v5UbwNpK7g';
 const COLS = 'sheet_spreadsheet_id,issue_id,consignment_id,merchant_name,issue_category,issue_sub_category,hub_feedback,hub_name,kam_name,issue_status,validation,kam_feedback,updated_at,raised_at,pick_due_at,picked_at,picked_by,in_progress_at,resolve_due_at,closed_at,closed_by,validated_at,validated_by';
 
-// The viewer's visible rows are cached for a short time, so the list, its filters and the header badge do not each read the whole table.
-// Per server instance only. The 20-second window is the longest a change can show late.
-const CACHE_MS = 20000;
-const CACHE_MAX_VIEWERS = 200;
-const cache = new Map();
+// The viewer's visible rows are cached briefly so the list, filters and badge
+// share reads. Mutations clear this cache, and ?fresh=1 bypasses it across
+// serverless instances immediately after a save.
 const PEOPLE_CHUNK = 200;
 
 // MX issues keep the raiser and CM owner on escalations. Join only the people
@@ -125,22 +124,22 @@ export async function GET(req) {
   if (response) return response;
   if (!canOpenTab(user.role, 'kam_issues')) return NextResponse.json({ error: 'Your role cannot open this tab' }, { status: 403 });
 
+  const { searchParams } = new URL(req.url);
+  const fresh = searchParams.get('fresh') === '1';
   const key = String(user.email || '').toLowerCase();
   let rows;
   try {
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < CACHE_MS) {
-      rows = hit.rows;
+    const hit = fresh ? null : getOpsIssuesCache(key);
+    if (hit) {
+      rows = hit;
     } else {
       rows = await visibleRows(user);
-      if (cache.size >= CACHE_MAX_VIEWERS) cache.delete(cache.keys().next().value);
-      cache.set(key, { at: Date.now(), rows });
+      setOpsIssuesCache(key, rows);
     }
   } catch (e) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 
-  const { searchParams } = new URL(req.url);
   const now = new Date();
   const view = listView(rows, {
     source: searchParams.get('source') || 'all',

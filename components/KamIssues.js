@@ -1,11 +1,11 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CopyButton from './CopyButton';
 import IssueCard from './IssueCard';
 import IssueCardViewToggle, { useIssueCardView } from './IssueCardViewToggle';
 import { fmtN } from './cw/format';
 import { formatDhaka, hoursSince } from '../lib/time';
-import { VALIDATIONS, CLOSED_STATUSES, dueState } from '../lib/opsLifecycle.mjs';
+import { VALIDATIONS, CLOSED_STATUSES, applyAction, dueState } from '../lib/opsLifecycle.mjs';
 import ErrorBoundary from './ErrorBoundary';
 import { markOpsIssuesSeen, readOpsSeen } from './useOpsBadge';
 import { OPS_SOURCE_TABS, OPS_SORT_OPTIONS } from '../lib/opsIssues.mjs';
@@ -141,10 +141,11 @@ function opsCardNext(issue, due, facts) {
   return { tone: 'neutral', label: 'In progress', title: issue.kam_feedback ? 'Feedback saved' : 'Waiting for KAM feedback', detail: issue.hub_feedback || 'Open the issue to review the latest lifecycle update.' };
 }
 
-function DetailPanel({ issue, now, onClose, onChange }) {
+function DetailPanel({ issue, now, viewer, onClose, onChange }) {
   const [text, setText] = useState(issue.kam_feedback || '');
   const [validation, setValidation] = useState(issue.validation || '');
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [msg, setMsg] = useState(null);
   const [tab, setTab] = useState('overview');
   const feedbackDirty = text.trim() !== (issue.kam_feedback || '').trim();
@@ -169,9 +170,14 @@ function DetailPanel({ issue, now, onClose, onChange }) {
       : 'KAM owner',
   } : null);
 
-  async function send(body, done) {
+  async function send(body, done, optimistic = null) {
+    // State updates are batched, so a ref is needed to stop a double click from
+    // sending two guarded writes before the buttons re-render as disabled.
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     setMsg(null);
+    onChange(issue.issue_id, optimistic?.patch ?? null, { refresh: false, mutation: 'start' });
     try {
       const r = await fetch(`/api/ops-issues/${encodeURIComponent(issue.issue_id)}`, {
         method: 'PATCH',
@@ -182,18 +188,26 @@ function DetailPanel({ issue, now, onClose, onChange }) {
       if (!r.ok) throw new Error(d.error || `Save failed (${r.status})`);
       const patch = { ...d };
       delete patch.issue_id;
-      onChange(issue.issue_id, patch);
+      onChange(issue.issue_id, patch, { refresh: true, mutation: 'end' });
       setMsg({ tone: 'ok', text: done });
     } catch (e) {
+      onChange(issue.issue_id, optimistic?.rollback ?? null, { refresh: true, mutation: 'end' });
       setMsg({ tone: 'bad', text: e.message });
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   function runAction(action) {
+    const plan = applyAction(issue, action, viewer || '', new Date());
+    if (plan.error) {
+      setMsg({ tone: 'bad', text: plan.error });
+      return;
+    }
+    const rollback = Object.fromEntries(Object.keys(plan.patch).map((key) => [key, issue[key] ?? null]));
     const statusLabel = { pick: 'Picked', start: 'In Progress', resolve: 'Resolved', not_resolved: 'Not Resolved' }[action] || action;
-    send({ action }, `Status set to ${statusLabel}`);
+    send({ action }, `Status set to ${statusLabel}`, { patch: plan.patch, rollback });
   }
 
   const pickSla = due.pick === 'picked_on_time'
@@ -357,7 +371,7 @@ function DetailPanel({ issue, now, onClose, onChange }) {
                   <div className="id-form-actions" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
                     {next.slice(1).map((action) => (
                       <button key={action.action} type="button" className="id-btn" disabled={busy} onClick={() => runAction(action.action)}>
-                        {action.label}
+                        {busy ? 'Saving…' : action.label}
                       </button>
                     ))}
                   </div>
@@ -419,7 +433,7 @@ function DetailPanel({ issue, now, onClose, onChange }) {
             {busy ? 'Saving…' : primary.label}
           </button>
         ) : (
-          <button type="button" className="id-btn id-btn-primary" onClick={onClose}>Close</button>
+          <button type="button" className="id-btn id-btn-primary" onClick={onClose} disabled={busy}>{busy ? 'Saving…' : 'Close'}</button>
         )}
       </DrawerFooter>
     </DrawerFrame>
@@ -445,6 +459,9 @@ export default function KamIssues() {
   const [openId, setOpenId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(null);
+  const loadSeq = useRef(0);
+  const mutationRef = useRef(false);
+  const queryStringRef = useRef('');
 
   // The countdowns refresh every 30 seconds. The first value is set after mount, so server and browser render the same.
   useEffect(() => {
@@ -466,21 +483,29 @@ export default function KamIssues() {
     () => new URLSearchParams({ source, filter, sort: sortOrder, q: qd, size: String(shownCount) }).toString(),
     [source, filter, sortOrder, qd, shownCount],
   );
+  queryStringRef.current = queryString;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async ({ fresh = false } = {}) => {
+    // Do not let a poll overwrite an optimistic lifecycle update while its
+    // PATCH is in flight. Completed mutations always request a fresh read.
+    if (mutationRef.current) return;
+    const seq = ++loadSeq.current;
     setLoading(true);
     setError('');
     try {
-      const r = await fetch(`/api/ops-issues?${queryString}`, { cache: 'no-store' });
+      const params = new URLSearchParams(queryStringRef.current);
+      if (fresh) params.set('fresh', '1');
+      const r = await fetch(`/api/ops-issues?${params.toString()}`, { cache: 'no-store' });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.error || `Load failed (${r.status})`);
+      if (seq !== loadSeq.current) return;
       setView({ issues: d.issues || [], total: d.total || 0, counts: d.counts || {}, raised: d.raised || [] });
       setViewer(d.viewer || '');
       setSeen(readOpsSeen(d.viewer));
     } catch (e) {
-      setError(e.message);
+      if (seq === loadSeq.current) setError(e.message);
     } finally {
-      setLoading(false);
+      if (seq === loadSeq.current) setLoading(false);
     }
   }, [queryString]);
 
@@ -495,11 +520,20 @@ export default function KamIssues() {
     setSeen(markOpsIssuesSeen(viewer, view.raised, tabRaised));
   }, [view, viewer, source]);
 
-  // Edits from the drawer update the page and the open row at once, then the counts are reloaded.
-  function onChange(id, patch) {
-    setView((v) => (v ? { ...v, issues: v.issues.map((i) => (i.issue_id === id ? { ...i, ...patch } : i)) } : v));
-    setOpenRow((r) => (r && r.issue_id === id ? { ...r, ...patch } : r));
-    load();
+  // Edits update the page and open row immediately. Lifecycle actions do this
+  // optimistically, then reload without the server's short-lived list cache.
+  function onChange(id, patch, { refresh = true, mutation } = {}) {
+    if (mutation === 'start') {
+      mutationRef.current = true;
+      loadSeq.current += 1;
+      setLoading(false);
+    }
+    if (patch) {
+      setView((v) => (v ? { ...v, issues: v.issues.map((i) => (i.issue_id === id ? { ...i, ...patch } : i)) } : v));
+      setOpenRow((r) => (r && r.issue_id === id ? { ...r, ...patch } : r));
+    }
+    if (mutation === 'end') mutationRef.current = false;
+    if (refresh) load({ fresh: true });
   }
 
   const raisedIn = (tab) => (view?.raised || []).filter((r) => tab === 'all' || r.source === tab);
@@ -531,7 +565,7 @@ export default function KamIssues() {
               style={{ border: 0, background: 'transparent', outline: 'none', flex: 1, minWidth: 0, font: 'inherit', color: 'inherit' }}
             />
           </label>
-          <button type="button" className="btn" onClick={load} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+          <button type="button" className="btn" onClick={() => load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
         </div>
       </div>
 
@@ -628,7 +662,7 @@ export default function KamIssues() {
         </>
       )}
 
-      {open && <ErrorBoundary><DetailPanel key={open.issue_id} issue={open} now={now} onClose={() => setOpenId(null)} onChange={onChange} /></ErrorBoundary>}
+      {open && <ErrorBoundary><DetailPanel key={open.issue_id} issue={open} now={now} viewer={viewer} onClose={() => setOpenId(null)} onChange={onChange} /></ErrorBoundary>}
     </div>
   );
 }

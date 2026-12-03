@@ -1,0 +1,99 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  OPS_ISSUES_CACHE_MS,
+  OPS_ISSUES_CACHE_MAX_VIEWERS,
+  getOpsIssuesCache,
+  setOpsIssuesCache,
+  invalidateOpsIssuesCache,
+} from '../lib/opsIssuesCache.js';
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+test('Ops Issues cache expires at the documented boundary', () => {
+  invalidateOpsIssuesCache();
+  const rows = [{ issue_id: 'CB-1', issue_status: 'Raised' }];
+  setOpsIssuesCache('kam@example.com', rows, 1000);
+  assert.equal(getOpsIssuesCache('kam@example.com', 1000 + OPS_ISSUES_CACHE_MS - 1), rows);
+  assert.equal(getOpsIssuesCache('kam@example.com', 1000 + OPS_ISSUES_CACHE_MS), null);
+});
+
+test('a mutation can invalidate one viewer or every viewer', () => {
+  invalidateOpsIssuesCache();
+  const kamRows = [{ issue_id: 'CB-1' }];
+  const adminRows = [{ issue_id: 'CB-1' }, { issue_id: 'CB-2' }];
+  setOpsIssuesCache('kam@example.com', kamRows, 1000);
+  setOpsIssuesCache('admin@example.com', adminRows, 1000);
+
+  invalidateOpsIssuesCache('kam@example.com');
+  assert.equal(getOpsIssuesCache('kam@example.com', 1001), null);
+  assert.equal(getOpsIssuesCache('admin@example.com', 1001), adminRows);
+
+  invalidateOpsIssuesCache();
+  assert.equal(getOpsIssuesCache('admin@example.com', 1001), null);
+});
+
+test('Ops Issues cache stays bounded by evicting the oldest viewer', () => {
+  invalidateOpsIssuesCache();
+  for (let i = 0; i < OPS_ISSUES_CACHE_MAX_VIEWERS; i++) {
+    setOpsIssuesCache(`viewer-${i}@example.com`, [{ issue_id: `CB-${i}` }], 1000);
+  }
+  setOpsIssuesCache('newest@example.com', [{ issue_id: 'CB-new' }], 1001);
+  assert.equal(getOpsIssuesCache('viewer-0@example.com', 1001), null);
+  assert.deepEqual(getOpsIssuesCache('newest@example.com', 1001), [{ issue_id: 'CB-new' }]);
+});
+
+test('Ops Issues GET uses the shared cache and supports a post-save fresh bypass', () => {
+  const route = read('app/api/ops-issues/route.js');
+  assert.match(route, /import \{ getOpsIssuesCache, setOpsIssuesCache \}/);
+  assert.match(route, /searchParams\.get\('fresh'\) === '1'/);
+  assert.match(route, /fresh \? null : getOpsIssuesCache\(key\)/);
+  assert.match(route, /setOpsIssuesCache\(key, rows\)/);
+});
+
+test('successful Ops Issues mutations invalidate the list and defer the OSD mirror', () => {
+  const route = read('app/api/ops-issues/[id]/route.js');
+  assert.match(route, /import \{ after, NextResponse \} from 'next\/server'/);
+  assert.match(route, /import \{ mirrorOpsIssueToOsdQueued \}/);
+  assert.match(route, /await mirrorOpsIssueToOsdQueued\(issueId\)/);
+  assert.match(route, /import \{ invalidateOpsIssuesCache \}/);
+  assert.match(route, /after\(async \(\) =>/);
+  assert.match(route, /invalidateOpsIssuesCache\(\)/);
+  assert.match(route, /return saved\(issue, patch\)/);
+  assert.match(route, /return saved\(issue, \{ kam_feedback: parsed\.value \}\)/);
+});
+
+test('the request path no longer waits for the best-effort OSD mirror', () => {
+  const sync = read('lib/opsIssueSync.js');
+  assert.doesNotMatch(sync, /mirrorOpsIssueToOsd/);
+  assert.match(sync, /await writeOpsCells\(issue, cells\)/);
+  assert.match(sync, /The route schedules the best-effort OSD mirror after the response/);
+});
+
+test('post-response OSD mirrors are serialized to protect the shared sheet', () => {
+  const mirror = read('lib/opsMirror.mjs');
+  assert.match(mirror, /let opsIssueMirrorQueue = Promise\.resolve\(\)/);
+  assert.match(mirror, /opsIssueMirrorQueue\.then\(\(\) => mirrorOpsIssueToOsd\(issueId\)\)/);
+  assert.match(mirror, /opsIssueMirrorQueue = job\.catch\(\(\) => \{\}\)/);
+});
+
+test('KAM lifecycle clicks are optimistic, duplicate-safe and reload fresh', () => {
+  const ui = read('components/KamIssues.js');
+  assert.match(ui, /const busyRef = useRef\(false\)/);
+  assert.match(ui, /if \(busyRef\.current\) return/);
+  assert.match(ui, /applyAction\(issue, action, viewer \|\| '', new Date\(\)\)/);
+  assert.match(ui, /mutation: 'start'/);
+  assert.match(ui, /mutation: 'end'/);
+  assert.match(ui, /load\(\{ fresh: true \}\)/);
+  assert.match(ui, /if \(seq !== loadSeq\.current\) return/);
+  assert.match(ui, /if \(mutationRef\.current\) return/);
+});
+
+test('Google OAuth and Sheets clients are reused between requests', () => {
+  const sheets = read('lib/sheets.js');
+  assert.match(sheets, /let googleAuthPromise = null/);
+  assert.match(sheets, /let sheetsClientPromise = null/);
+  assert.match(sheets, /if \(!googleAuthPromise\)/);
+  assert.match(sheets, /if \(!sheetsClientPromise\)/);
+});
