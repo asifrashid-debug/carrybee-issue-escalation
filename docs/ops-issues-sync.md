@@ -53,7 +53,7 @@ node scripts/sync-ops-category-dropdowns.mjs --dry
 node scripts/sync-ops-category-dropdowns.mjs
 ```
 
-The script reads Supabase through `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, and Sheets through `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `GOOGLE_OAUTH_REFRESH_TOKEN`. Credentials are never printed. A division with no active OSD hubs fails closed rather than installing an empty dropdown. The dropdown affects manual entry; it does not rewrite historical H values.
+The script reads Supabase through `NEXT_PUBLIC_SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`, and Sheets through `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, and `GOOGLE_OAUTH_REFRESH_TOKEN`. Values may come from the process environment or a local `.env.local` file. Credentials are never printed. A division with no active OSD hubs fails closed rather than installing an empty dropdown. The dropdown affects manual entry; it does not rewrite historical H values. A live run reads back the H2 and final-row validations and reports an error unless both match the requested strict hub list.
 
 ## Deployment order
 

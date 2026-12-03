@@ -90,6 +90,22 @@ test('KAM lifecycle clicks are optimistic, duplicate-safe and reload fresh', () 
   assert.match(ui, /if \(mutationRef\.current\) return/);
 });
 
+test('KAM feedback offers both quick replies and an editable text box', () => {
+  const ui = read('components/KamIssues.js');
+  assert.match(ui, /KAM_FEEDBACK_QUICK_REPLIES\.map/);
+  assert.match(ui, /htmlFor="kam-feedback-quick-reply"/);
+  assert.match(ui, /onChange=\{\(e\) => chooseQuickReply\(e\.target\.value\)\}/);
+  assert.match(ui, /setText\(value\)/);
+  assert.match(ui, /<textarea[\s\S]*?id="kam-feedback"/);
+  assert.match(ui, /send\(\{ kam_feedback: text \}/);
+
+  const sync = read('lib/opsIssueSync.js');
+  assert.match(sync, /range: rangeOn\(tab, `\$\{L\.kam_feedback\}\$\{row\}`\)/);
+  assert.match(sync, /valueInputOption: 'RAW'/);
+  assert.match(sync, /requestBody: \{ values: \[\[text \?\? ''\]\] \}/);
+  assert.match(sync, /\.update\(\{\s*kam_feedback: text,/);
+});
+
 test('Google OAuth and Sheets clients are reused between requests', () => {
   const sheets = read('lib/sheets.js');
   assert.match(sheets, /let googleAuthPromise = null/);

@@ -8,7 +8,7 @@ import { formatDhaka, hoursSince } from '../lib/time';
 import { VALIDATIONS, CLOSED_STATUSES, applyAction, dueState } from '../lib/opsLifecycle.mjs';
 import ErrorBoundary from './ErrorBoundary';
 import { markOpsIssuesSeen, readOpsSeen } from './useOpsBadge';
-import { OPS_SOURCE_TABS, OPS_SORT_OPTIONS } from '../lib/opsIssues.mjs';
+import { OPS_SOURCE_TABS, OPS_SORT_OPTIONS, KAM_FEEDBACK_QUICK_REPLIES, KAM_FEEDBACK_MAX } from '../lib/opsIssues.mjs';
 import { isOverdue } from '../lib/opsListView.mjs';
 import { useVisibleInterval } from './cw/useVisibleInterval';
 import { unseenCount } from '../lib/opsBadge.mjs';
@@ -34,7 +34,7 @@ import {
 // Uses the tracker's classes (ph, kpis, chips, qi cards, drawer), so it looks like the rest of the app.
 // Lifecycle: Raised (automatic) -> Picked -> In Progress -> Resolved or Not Resolved.
 // Pick within 30 minutes of Raised. Close (Resolved or Not Resolved) within 24 hours of Raised. Late is flagged, not blocked.
-// Validation (Valid, Invalid, Duplicate, No proper info) and KAM Feedback (free text) can be set by the named KAM.
+// Validation (Valid, Invalid, Duplicate, No proper info) and KAM Feedback (free text, with quick replies) can be set by the named KAM.
 
 const STATUS_PILL = { Raised: 'p-urg', Picked: 'p-wait', 'In Progress': 'p-wait', Resolved: 'p-ok', 'Not Resolved': 'p-crit' };
 const VALIDATION_PILL = { Valid: 'p-ok', Invalid: 'p-urg', Duplicate: 'p-crit', 'No proper info': 'p-crit' };
@@ -143,6 +143,7 @@ function opsCardNext(issue, due, facts) {
 
 function DetailPanel({ issue, now, viewer, onClose, onChange }) {
   const [text, setText] = useState(issue.kam_feedback || '');
+  const [quickReply, setQuickReply] = useState('');
   const [validation, setValidation] = useState(issue.validation || '');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
@@ -197,6 +198,11 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
       busyRef.current = false;
       setBusy(false);
     }
+  }
+
+  function chooseQuickReply(value) {
+    setQuickReply(value);
+    setText(value);
   }
 
   function runAction(action) {
@@ -353,8 +359,29 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
                 {issue.can_edit ? (
                   <div className="id-form-card">
                     <div className="id-field">
+                      <label htmlFor="kam-feedback-quick-reply">Quick response</label>
+                      <select
+                        id="kam-feedback-quick-reply"
+                        className="inp"
+                        value={quickReply}
+                        onChange={(e) => chooseQuickReply(e.target.value)}
+                        disabled={busy}
+                      >
+                        <option value="">Choose a quick response or write your own</option>
+                        {KAM_FEEDBACK_QUICK_REPLIES.map((reply) => <option key={reply} value={reply}>{reply}</option>)}
+                      </select>
+                    </div>
+                    <div className="id-field">
                       <label htmlFor="kam-feedback">Feedback</label>
-                      <textarea id="kam-feedback" className="inp" rows={5} maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Add the outcome, customer update, or next step…" />
+                      <textarea
+                        id="kam-feedback"
+                        className="inp"
+                        rows={5}
+                        maxLength={KAM_FEEDBACK_MAX}
+                        value={text}
+                        onChange={(e) => { setText(e.target.value); setQuickReply(''); }}
+                        placeholder="Choose a quick response above, or add the outcome, customer update, or next step…"
+                      />
                     </div>
                     <div className="id-form-actions">
                       <button type="button" className="id-btn id-btn-bee" onClick={() => send({ kam_feedback: text }, 'Feedback saved')} disabled={busy || !feedbackDirty}>{busy ? 'Saving…' : 'Save feedback'}</button>
