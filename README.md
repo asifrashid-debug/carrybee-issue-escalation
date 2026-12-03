@@ -64,3 +64,67 @@ This returns the recipient list and portfolio counts. Nothing is sent.
 - the build output (if npm run build fails)
 - the dry-run JSON from step 8
 - the error text shown in the Send report dialog
+
+## Performance and request-timeout settings
+
+These are the environment variables introduced for the performance/reliability work:
+
+| Variable | Default / use | Where to set it |
+|---|---|---|
+| `OUTBOUND_API_TIMEOUT_MS` | `15000` ms. Default deadline for user-facing outbound requests. | Optional in local `.env.local` or the Vercel project's Environment Variables. |
+| `BACKGROUND_API_TIMEOUT_MS` | `60000` ms. Longer default for cron, import, sheet-sync, and Drive/Gmail attachment work. | Optional in local `.env.local` or the Vercel project's Environment Variables. |
+| `ANALYZE` | Set to the literal `true` only to enable the Next bundle analyzer. | Run locally as `ANALYZE=true npm run build -- --webpack`; don't add it as a production setting. Reports are written to `.next/analyze/`. |
+
+If the CI **Bundle size check** workflow needs build-time Supabase/app configuration, add these GitHub repository Actions secrets under **Settings → Secrets and variables → Actions**:
+
+- `NEXT_PUBLIC_SUPABASE_URL`
+- One of `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY` (the workflow prefers the publishable key and falls back to the anon key)
+- `NEXT_PUBLIC_APP_URL`
+
+Do not put secret values in this README or in the workflow. `npm run check:bundle` is enforced in CI after the build; it is not part of the normal build command.
+
+## Operator validation: tracker badge and analytics indexes
+
+Run these only against the intended, populated Supabase project whose schema is used by the deployed tracker. PR #62 does not apply migration 038 automatically; keep the migration unapplied until the project/schema and plans have been reviewed.
+
+### 1. Validate the badge candidate filter against real rows
+
+1. In that project's Supabase SQL Editor, open `docs/performance-report-what-was-done.md` and run the **Real-DB badge-filter validation** SQL. Replace `REPLACE_WITH_VIEWER_EMAIL`, `REPLACE_WITH_DISPLAY_NAME`, and `REPLACE_WITH_ALIAS` with the test viewer's values. Select the correct role in the `viewer` CTE.
+2. Confirm the output has `wildcard_candidate_count >= exact_rule_count`. Inspect `wildcard_only_issue_ids`; those rows are the wildcard-only candidates that the endpoint's small-set exact-match pass excludes.
+3. To verify the deployed endpoint for the same signed-in viewer, export a Netscape-format `cookies.txt` cookie jar from that app session, then run (replace only the domain):
+
+   ```sh
+   APP_URL='https://your-deployed-app.example'
+   curl --fail-with-body --silent --show-error \
+     --cookie ./cookies.txt \
+     --header 'Accept: application/json' \
+     "$APP_URL/api/tracker-badge"
+   ```
+
+   Expected response is JSON containing `count` and `viewer`. A `401` means the cookie jar is not an active signed-in session. Do not paste session cookies into chat or commit them.
+
+### 2. Capture baseline query plans, apply migration 038, and compare
+
+1. Verify the Supabase dashboard project selector or `TARGET_SUPABASE_DB_URL` is the intended project. Check the target schema first in SQL Editor:
+
+   ```sql
+   SELECT current_database() AS database_name,
+          to_regclass('public.escalations') AS escalations_table;
+   ```
+
+   Stop if `escalations_table` is null or this is not the populated tracker project.
+2. Capture the **before** plans by running `docs/performance-index-explain.sql` in the SQL Editor, or with a `psql` URL for that exact database:
+
+   ```sh
+   psql "$TARGET_SUPABASE_DB_URL" -X -v ON_ERROR_STOP=1 \
+     -f docs/performance-index-explain.sql
+   ```
+3. Only after review/approval, apply **only** migration 038. In Supabase SQL Editor, run the full contents of `supabase/migrations/038_analytics_route_indexes.sql`. Alternatively, with the same verified database URL:
+
+   ```sh
+   psql "$TARGET_SUPABASE_DB_URL" -X -v ON_ERROR_STOP=1 \
+     -f supabase/migrations/038_analytics_route_indexes.sql
+   ```
+4. Re-run `docs/performance-index-explain.sql` using the same method. Compare execution time, chosen indexes, and shared buffer reads with the before plans. Save the outputs for review. Do not run `supabase db push` for this check; it may apply unrelated pending migrations.
+
+The SQL statements and EXPLAIN queries are also available as standalone files under `docs/`. No migration or live-database request should be run against a project until its identity and schema are confirmed.

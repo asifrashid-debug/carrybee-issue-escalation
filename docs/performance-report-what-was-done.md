@@ -12,11 +12,11 @@ Measurements below come from local development/profiling environments, not produ
 - The escalation list projection is defined in `lib/escalationCardColumns.mjs` and tested against card/CSV/IR consumers; drawers load detail-only fields from the per-issue endpoint.
 - Route and IR analytics request exact counts only after a full first page and bound later reads to four concurrent requests.
 - Login has a route-specific neutral loading state.
-- Shared tracker/demo pill maps preserve the original priority-pill mapping: P1 → Urgent (`p-urg`), P2 → Critical (`p-crit`), P3 → Regular (`p-reg`), P4 → existing `p-res` class. No priority-pill semantics were intentionally changed.
+- Shared `components/demo.js` / `TrackerPills` maps match `main`: P1 → Critical (`p-crit`), P2 → Urgent (`p-urg`), P3/P4 → Regular (`p-reg`). `app/page.js` keeps its own local `PRI_PILL` map for that tracker's existing card styling; it does not import or redefine the shared semantic labels.
 - Logo CSS preserves intrinsic ratios. The bundle budget checker is run in CI after the production build; it is **not** part of `npm run build`.
 - `/api/web-vitals` reports approved first-party metrics. Migration `038_analytics_route_indexes.sql` is present but unapplied; do not apply it without authorization.
 - User-facing outbound calls default to 15 seconds (`OUTBOUND_API_TIMEOUT_MS`); background cron, import, sheet-sync, and Drive/Gmail attachment work defaults to 60 seconds (`BACKGROUND_API_TIMEOUT_MS`). Both are environment-configurable. Middleware role lookup failures return 503.
-- Service worker policy is cache-first for `/_next/static/` without background refetch; non-fingerprinted cached resources revalidate, and old `cb-static-*` caches are removed at activation.
+- Service worker policy is cache-first for `/_next/static/` without background refetch; non-fingerprinted cached resources revalidate, old `cb-static-*` caches are removed at activation, and the current static cache is capped at 100 Next static entries with pruning on activation and each cache write.
 - `VirtualizedList` and `@tanstack/react-virtual` are removed. `CopyButton`, `EscalateButton`, `RetrySheetButton`, and `HiveStatus` are statically imported. Memoization is retained. Queue charts have been restored inline after the measured split showed no CLS benefit; the comparison is documented in [performance-profile.md](./performance-profile.md).
 
 ## Queue chart CLS comparison and TBT investigation
@@ -38,23 +38,29 @@ WITH viewer AS (
     'requester'::text AS role
 ),
 names AS (
-  SELECT lower(regexp_replace(btrim(name), '\s+', ' ', 'g')) AS exact_name,
-         '%' || regexp_replace(btrim(name), '\s+', '%', 'g') || '%' AS wildcard_pattern
+  SELECT
+    lower(regexp_replace(btrim(alias_name), '[[:space:]]+', ' ', 'g')) AS exact_name,
+    '%' || regexp_replace(btrim(alias_name), '[[:space:]]+', '%', 'g') || '%' AS wildcard_pattern
   FROM viewer v
-  CROSS JOIN LATERAL unnest(ARRAY[v.display_name] || v.aliases) AS x(name)
-  WHERE btrim(name) <> '' AND lower(btrim(name)) <> 'cm'
+  CROSS JOIN LATERAL unnest(ARRAY[v.display_name] || v.aliases) AS x(alias_name)
+  WHERE btrim(alias_name) <> '' AND lower(btrim(alias_name)) <> 'cm'
 ),
-rows AS (
-  SELECT e.*,
+candidates AS (
+  SELECT
+    e.issue_id,
+    e.email,
+    e.cm_owner_email,
+    e.kam_name,
     EXISTS (
       SELECT 1 FROM names n
-      WHERE lower(regexp_replace(btrim(coalesce(e.kam_name, '')), '\s+', ' ', 'g')) = n.exact_name
+      WHERE lower(regexp_replace(btrim(coalesce(e.kam_name, '')), '[[:space:]]+', ' ', 'g')) = n.exact_name
     ) AS exact_kam_match,
     EXISTS (
       SELECT 1 FROM names n
       WHERE e.kam_name ILIKE n.wildcard_pattern
     ) AS wildcard_kam_match
-  FROM public.escalations e CROSS JOIN viewer v
+  FROM public.escalations e
+  CROSS JOIN viewer v
   WHERE e.channel = 'MX'
     AND e.is_archived = false
     AND (e.route_hub = true OR e.route_ir = true OR e.route_central_sort = true OR e.route_tnl = true)
@@ -70,18 +76,17 @@ rows AS (
       OR nullif(btrim(coalesce(e.layer2_response, '')), '') IS NOT NULL
       OR nullif(btrim(coalesce(e.layer3_response, '')), '') IS NOT NULL
     )
-),
-scored AS (
-  SELECT r.* FROM rows r
 )
 SELECT
   count(*) AS wildcard_candidate_count,
-  count(*) FILTER (WHERE lower(btrim(coalesce(email, ''))) = (SELECT email FROM viewer)
-                    OR lower(btrim(coalesce(cm_owner_email, ''))) = (SELECT email FROM viewer)
-                    OR ((SELECT role FROM viewer) IN ('requester', 'team_lead', 'mx') AND exact_kam_match)) AS exact_rule_count,
+  count(*) FILTER (
+    WHERE lower(btrim(coalesce(email, ''))) = (SELECT email FROM viewer)
+       OR lower(btrim(coalesce(cm_owner_email, ''))) = (SELECT email FROM viewer)
+       OR ((SELECT role FROM viewer) IN ('requester', 'team_lead', 'mx') AND exact_kam_match)
+  ) AS exact_rule_count,
   count(*) FILTER (WHERE wildcard_kam_match AND NOT exact_kam_match) AS wildcard_only_kam_candidates,
   array_agg(issue_id ORDER BY issue_id) FILTER (WHERE wildcard_kam_match AND NOT exact_kam_match) AS wildcard_only_issue_ids
-FROM scored;
+FROM candidates;
 ```
 
 `wildcard_candidate_count` should be greater than or equal to `exact_rule_count`; inspect any wildcard-only rows to confirm expected behavior for that viewer's name/aliases. This SQL does not model browser `seen` fingerprints; it validates candidate filtering and exact KAM matching against live rows. If the table/columns are absent, stop and use the correct populated project/schema rather than applying the migration or substituting an empty test database.

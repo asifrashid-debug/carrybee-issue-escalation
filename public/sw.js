@@ -1,6 +1,7 @@
 // CarryBee tracker service worker. Live app/API data is never served from cache.
 // Cache-first for static assets; immutable fingerprinted Next assets are never refetched in the background.
 const STATIC_CACHE = 'cb-static-v3';
+const MAX_NEXT_STATIC_CACHE_ENTRIES = 100;
 const STATIC_FILES = new Set([
   '/favicon.ico', '/manifest.webmanifest', '/logo-light.png', '/logo-dark.png',
   '/logo-light-sm.webp', '/logo-dark-sm.webp', '/carrybee-logo.png',
@@ -8,9 +9,18 @@ const STATIC_FILES = new Set([
 const FINGERPRINTED_ASSET = /(?:^|[._-])[a-z0-9_-]{8,}(?=[._-]|$)/i;
 
 self.addEventListener('install', () => self.skipWaiting());
+async function pruneNextStaticEntries(cache) {
+  const requests = await cache.keys();
+  const nextStatic = requests.filter((request) => new URL(request.url).pathname.startsWith('/_next/static/'));
+  const excess = nextStatic.length - MAX_NEXT_STATIC_CACHE_ENTRIES;
+  if (excess > 0) await Promise.all(nextStatic.slice(0, excess).map((request) => cache.delete(request)));
+}
+
 self.addEventListener('activate', (event) => event.waitUntil((async () => {
   const names = await caches.keys();
   await Promise.all(names.filter((name) => name.startsWith('cb-static-') && name !== STATIC_CACHE).map((name) => caches.delete(name)));
+  const current = await caches.open(STATIC_CACHE);
+  await pruneNextStaticEntries(current);
   await self.clients.claim();
 })()));
 
@@ -27,7 +37,10 @@ function isFingerprintImmutable(url) {
 
 async function fetchAndCache(request, cache) {
   const response = await fetch(request);
-  if (response.ok && response.type === 'basic') await cache.put(request, response.clone());
+  if (response.ok && response.type === 'basic') {
+    await cache.put(request, response.clone());
+    await pruneNextStaticEntries(cache);
+  }
   return response;
 }
 

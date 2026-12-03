@@ -16,5 +16,10 @@ const nextConfig = {
     return [{ source: '/:path*', headers: securityHeaders }];
   },
 };
-const withBundleAnalyzer = require('@next/bundle-analyzer')({ enabled: process.env.ANALYZE === 'true' });
-module.exports = withBundleAnalyzer(nextConfig);
+
+if (process.env.ANALYZE === 'true') {
+  const withBundleAnalyzer = require('@next/bundle-analyzer')({ enabled: true });
+  module.exports = withBundleAnalyzer(nextConfig);
+} else {
+  module.exports = nextConfig;
+}

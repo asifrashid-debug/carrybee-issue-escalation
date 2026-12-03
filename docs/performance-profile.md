@@ -22,13 +22,15 @@ The split did not demonstrate a CLS improvement. TBT remains high (about 6.1–7
 |---|---:|---:|---:|
 | `3794-5f961eeeccc20c84.js` (Next segment cache) | 998.4 KiB | 236.1 KiB | 65.5 KiB |
 | Framework chunk | 649.4 KiB | 213.8 KiB | 67.1 KiB |
-| `417-6567df7c6ac74964.js` (includes Supabase) | 631.7 KiB | 156.4 KiB | 43.1 KiB |
+| `417-6567df7c6ac74964.js` (Supabase auth, login entry) | 631.7 KiB | 156.4 KiB | 43.1 KiB |
 | React DOM chunk | 611.4 KiB | 198.9 KiB | 62.4 KiB |
 | Main chunk | 400.0 KiB | 134.4 KiB | 39.5 KiB |
 
 The Chrome sampling profile's top sampled scripts were `25gqng1951q3t.js` (204 ms), `25s5uv8dk-ye5.js` (53 ms), `137i6mloq5gqc.js` (47 ms), `turbopack-2u1d16houkiyo.js` (37 ms), and `3oznc2qnhkwo7.js` (22 ms). Top sampled function entries were inline `fetch` (66 ms), `I` in the Turbopack runtime (32 ms), an anonymous function in `25gqng1951q3t.js` (29 ms), `up` in that script (28 ms), and `e` in `137i6mloq5gqc.js` (22 ms).
 
 These are sampled attribution totals, with mostly minified/runtime names; they do not explain the multi-second Lighthouse TBT. The trace also contained overlapping compositor/GPU `RunTask` events, which are not renderer main-thread execution. **No reliable TBT root cause or fix has been established.** Do not treat these profile results as a confirmed diagnosis.
+
+The analyzer identified `417-6567df7c6ac74964.js` as an initial chunk for `app/login/page`, not for `/`. Its import chain is `app/login/page.js` → `createBrowserClient` from `@supabase/ssr` → `@supabase/supabase-js` (including Supabase auth modules). The analyzer marks this chunk `isInitialByEntrypoint: { "app/login/page": true }`; it is not loaded by the Tracker `/` entrypoint. No Supabase browser-client import needs to be removed from the tracker route. The Edge warning is likewise from middleware's server-side `@supabase/ssr` import chain, not the root page client bundle.
 
 The analyzer reports and raw local trace artifacts are generated outputs under `.next/analyze/` and `/tmp/perf/`; they are not source deliverables.
 
