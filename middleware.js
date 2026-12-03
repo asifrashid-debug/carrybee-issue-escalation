@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { canOpenTab, tabForPath, tabsFor } from './lib/access';
 import { fetchWithTimeout } from './lib/fetchTimeout.mjs';
-import { guardedRoleLookup } from './lib/roleLookup.mjs';
+import { roleLookupForMiddleware } from './lib/roleLookup.mjs';
 
 // Everything except the sign-in page, auth endpoints, the sheet webhooks (secret-checked), the MX CRM API (API-key checked in the route) and static assets needs a session.
 // Routes that check their own bearer secret are public, because Vercel cron and the Apps Script triggers send that header, not a session:
@@ -61,10 +61,13 @@ export async function middleware(req) {
     login.search = pathname === '/' ? '' : `?next=${encodeURIComponent(pathname + req.nextUrl.search)}`;
     return NextResponse.redirect(login);
   }
-  const roleResult = await guardedRoleLookup(() => roleFor((user.email || '').toLowerCase()));
-  if (roleResult.status === 503) {
+  const roleResult = await roleLookupForMiddleware(
+    () => roleFor((user.email || '').toLowerCase()),
+    (body, init) => NextResponse.json(body, init),
+  );
+  if (roleResult.response) {
     console.error('Role lookup unavailable:', roleResult.cause?.message || roleResult.cause);
-    return NextResponse.json({ error: roleResult.error }, { status: 503 });
+    return roleResult.response;
   }
   const role = roleResult.role;
 

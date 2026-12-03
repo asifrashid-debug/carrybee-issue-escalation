@@ -12,7 +12,7 @@ This was the original audit plan. Historical baseline measurements are not descr
 | 2 | Audit escalation card projection consumers | Implemented. `lib/escalationCardColumns.mjs` and tests record the summary-field contract; drawers load detail-only fields from the per-issue endpoint. |
 | 3 | Bound analytics page reads and exact counts | Implemented. Route and IR analytics request exact counts only if page 1 is full and bound later reads to at most four concurrent requests. |
 | 4 | Login loading fallback | Implemented in `app/login/loading.js`. |
-| 5 | Pill maps | Shared maps preserve the original mapping: P1 → Urgent (`p-urg`), P2 → Critical (`p-crit`), P3 → Regular (`p-reg`), P4 → existing `p-res` class. |
+| 5 | Pill maps | Shared maps match `main`: P1 → Critical (`p-crit`), P2 → Urgent (`p-urg`), P3/P4 → Regular (`p-reg`). `app/page.js` keeps a separate local `PRI_PILL` for its existing tracker card styles. |
 | 6 | Logo sizing and font variables | CSS sizing preserves intrinsic logo ratios. Font styling uses the app's configured local-font variables. |
 | 7 | Stale performance docs | Updated to separate historical measurements from current code and to remove the obsolete project-specific profile narrative. |
 | 8 | Index SQL, Web Vitals, bundle budget | SQL-only migration 038 and first-party Web Vitals reporting are present. Bundle-size enforcement runs in CI after build, not in `npm run build`. Migration 038 remains unapplied. |
