@@ -153,6 +153,21 @@ function DetailPanel({ issue, now, onClose, onChange }) {
   const current = stepIndex(issue.issue_status);
   const due = now ? dueState(issue, now) : { pick: 'n/a', resolve: 'n/a', minutesToPick: null, hoursToResolve: null, overdue: false };
   const closed = CLOSED_STATUSES.includes(issue.issue_status);
+  const isMx = String(issue.channel || '').trim().toUpperCase() === 'MX';
+  const raisedBy = issue.routing?.raisedBy || (issue.raised_by ? {
+    name: issue.raised_by,
+    email: issue.raised_by_email || null,
+    label: isMx ? 'MX Team' : 'Reporter',
+    role: isMx ? 'MX' : null,
+  } : null);
+  const assignedTo = issue.routing?.assignedTo || (issue.assigned_to ? {
+    name: issue.assigned_to,
+    email: issue.assigned_to_email || null,
+    role: issue.assigned_to_role || null,
+    label: issue.assigned_to_role === 'CM'
+      ? (issue.assigned_to_email ? 'CM owner' : 'CM queue')
+      : 'KAM owner',
+  } : null);
 
   async function send(body, done) {
     setBusy(true);
@@ -236,7 +251,7 @@ function DetailPanel({ issue, now, onClose, onChange }) {
       : null;
 
   const activity = [
-    { title: 'Issue raised', meta: issue.kam_name || 'Ops sheet', time: issue.raised_at ? formatDhaka(issue.raised_at) : '', tone: 'done' },
+    { title: 'Issue raised', meta: raisedBy?.name || 'Ops sheet', time: issue.raised_at ? formatDhaka(issue.raised_at) : '', tone: 'done' },
     ...(issue.picked_at ? [{ title: 'Picked by Ops', meta: issue.picked_by || 'Ops queue', time: formatDhaka(issue.picked_at), tone: due.pick === 'picked_late' ? 'bad' : 'good' }] : []),
     ...(issue.in_progress_at ? [{ title: 'Moved to In Progress', meta: 'Lifecycle updated', time: formatDhaka(issue.in_progress_at), tone: 'done' }] : []),
     ...(issue.validated_at ? [{ title: `Validation: ${issue.validation || 'Updated'}`, meta: issue.validated_by || 'KAM', time: formatDhaka(issue.validated_at), tone: 'good' }] : []),
@@ -259,7 +274,11 @@ function DetailPanel({ issue, now, onClose, onChange }) {
         <DrawerHero
           title={issue.merchant_name || 'Merchant to be confirmed'}
           subtitle={[issue.issue_category, issue.issue_sub_category].filter(Boolean).join(' · ') || 'Category to be uploaded'}
-          meta={`${issue.consignment_id || 'No consignment'} · ${issue.hub_name || 'No hub'} · Raised by ${issue.kam_name || '—'}`}
+          meta={[
+            issue.consignment_id || 'No consignment',
+            issue.hub_name || 'No hub',
+            raisedBy ? `Raised by ${raisedBy.name}${raisedBy.role === 'MX' ? ' (MX)' : ''}` : null,
+          ].filter(Boolean).join(' · ')}
         >
           <DrawerStepper steps={steps} />
           <SlaStrip items={[
@@ -368,9 +387,11 @@ function DetailPanel({ issue, now, onClose, onChange }) {
 
               <InfoCard title="People">
                 <div className="id-people">
-                  <div className="id-person"><Avatar name={issue.kam_name} /><span><strong>{issue.kam_name || 'KAM'}</strong><small>Named KAM</small></span></div>
+                  {raisedBy && <div className="id-person"><Avatar name={raisedBy.name} /><span><strong title={raisedBy.email || undefined}>{raisedBy.name}</strong><small>Raised by{raisedBy.label ? ` · ${raisedBy.label}` : ''}</small></span></div>}
+                  {assignedTo && <div className="id-person"><Avatar name={assignedTo.name} tone="neutral" /><span><strong title={assignedTo.email || undefined}>{assignedTo.name}</strong><small>Assigned to{assignedTo.label ? ` · ${assignedTo.label}` : ''}</small></span></div>}
                   {issue.picked_by && <div className="id-person"><Avatar name={issue.picked_by} tone="neutral" /><span><strong>{issue.picked_by}</strong><small>Picked by</small></span></div>}
                 </div>
+                {issue.routing && <div className="people-note">Raised by is the MX reporter. Assigned to is the KAM or CM owner responsible for the next action.</div>}
               </InfoCard>
             </aside>
           </div>
@@ -589,7 +610,8 @@ export default function KamIssues() {
                   nextAction={next}
                   facts={facts}
                   latestUpdate={i.hub_feedback || null}
-                  owner={{ initials: initials(i.kam_name), label: 'Named KAM', name: i.kam_name || '—' }}
+                  routing={i.routing}
+                  owner={i.routing ? undefined : { initials: initials(i.assigned_to || i.kam_name), label: 'Assigned to', name: i.assigned_to || i.kam_name || '—' }}
                   ageLabel={i.raised_at ? spanText(hoursSince(i.raised_at)) : ''}
                   compact={cardView === 'compact'}
                   onOpen={() => openIssue(i)}

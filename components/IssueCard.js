@@ -1,5 +1,21 @@
 'use client';
 
+function RoutingPeople({ routing }) {
+  if (!routing?.raisedBy || !routing?.assignedTo) return null;
+  return (
+    <div className="icard-routing" aria-label="Issue routing">
+      <div className="icard-route-person">
+        <span className="avatar">{routing.raisedBy.initials}</span>
+        <span><small>Raised by</small><strong title={routing.raisedBy.email || undefined}>{routing.raisedBy.name}</strong><em>{routing.raisedBy.label}</em></span>
+      </div>
+      <div className="icard-route-person assigned">
+        <span className="avatar">{routing.assignedTo.initials}</span>
+        <span><small>Assigned to</small><strong title={routing.assignedTo.email || undefined}>{routing.assignedTo.name}</strong><em>{routing.assignedTo.label}</em></span>
+      </div>
+    </div>
+  );
+}
+
 // Shared issue-card shell for all operational tracker lists.
 // Comfortable cards lead with the next action; compact cards keep the queue scannable.
 export default function IssueCard({
@@ -18,6 +34,7 @@ export default function IssueCard({
   extraLines = [],
   footer = null,
   owner,
+  routing = null,
   ageLabel,
   progress,
   compact = false,
@@ -36,7 +53,7 @@ export default function IssueCard({
     }
   };
   const highlighted = !!update?.recent;
-  const rootClassName = `icard${compact ? ' icard-compact' : ''}${urgency?.tone ? ` icard-${urgency.tone}` : ''}${highlighted ? ' icard-updated' : ''}${leading ? '' : ' icard-no-leading'} ${className}`.trim();
+  const rootClassName = `icard${compact ? ' icard-compact' : ''}${routing ? ' icard-routed' : ''}${urgency?.tone ? ` icard-${urgency.tone}` : ''}${highlighted ? ' icard-updated' : ''}${leading ? '' : ' icard-no-leading'} ${className}`.trim();
   const updateBadge = highlighted ? (
     <span className="icard-update-badge" title={`${update.label} · ${update.at}`}>
       <span aria-hidden="true" /> New · {update.label}
@@ -70,6 +87,7 @@ export default function IssueCard({
             {subtitle && <span className="icard-subtitle">{subtitle}</span>}
           </div>
           {meta && <div className="icard-meta">{meta}</div>}
+          <RoutingPeople routing={routing} />
           {extraLines.length > 0 && <div className="icard-details">{extraLines.map((line, index) => <div key={index} className={line.cls}>{line.text}</div>)}</div>}
           {footer && <div className="icard-details" onClick={stop} onKeyDown={stop}>{footer}</div>}
         </div>
@@ -117,6 +135,7 @@ export default function IssueCard({
         </div>
 
         {meta && <div className="icard-meta">{meta}</div>}
+        <RoutingPeople routing={routing} />
 
         {nextAction && (
           <div className={`icard-next tone-${nextAction.tone || 'neutral'}`}>
@@ -165,7 +184,7 @@ export default function IssueCard({
 
       <div className="icard-side">
         {tools && <div className="icard-tools" onClick={stop} onKeyDown={stop}>{tools}</div>}
-        {owner && (
+        {owner && !routing && (
           <div className="icard-owner">
             <span className="avatar" title={owner.label || owner.name}>{owner.initials}</span>
             <span>
