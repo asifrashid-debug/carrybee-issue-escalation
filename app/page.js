@@ -607,7 +607,7 @@ export default function Tracker() {
                     facts={[
                       { label: 'Hub response', value: hubValue, tone: hubValue === 'Overdue' ? 'sla-bad' : hubValue === 'Responded' ? 'sla-ok' : '' },
                       { label: 'KAM feedback', value: feedbackValue, tone: e.feedback_phase === 'justification_due' || e.feedback_phase === 'escalated' ? 'sla-bad' : e.feedback_phase === 'pending' ? 'sla-warn' : e.kam_feedback_status ? 'sla-ok' : '' },
-                      { label: 'Ops status', value: e.ops_issue_status || e.ops_status || '—', tone: ['Resolved', 'Completed'].includes(e.ops_issue_status || e.ops_status) ? 'sla-ok' : '' },
+                      { label: 'Ops status', value: e.ops_status || '—', tone: e.ops_status === 'Completed' ? 'sla-ok' : '' },
                     ]}
                     latestUpdate={hubText(e) || null}
                     update={e.tracker_update}
