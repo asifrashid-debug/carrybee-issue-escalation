@@ -48,3 +48,9 @@ test('recent tracker updates are visible on shared cards', () => {
   assert.match(css, /\.icard-updated\{/);
   assert.match(css, /@keyframes icard-update-glow/);
 });
+
+test('cards anchor injected absolute status controls to the card', () => {
+  const css = read('app/issue-cards.css');
+  const rule = css.match(/(?:^|\n)\s*\.icard\{([^}]+)\}/)?.[1] || '';
+  assert.match(rule, /(?:^|;)\s*position:relative(?:;|$)/);
+});
