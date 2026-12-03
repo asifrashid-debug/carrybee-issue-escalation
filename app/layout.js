@@ -3,6 +3,7 @@ import './cw-live.css';
 import './issue-drawer.css';
 import './issue-cards.css';
 import './mobile.css';
+import './analytics-v2.css';
 import AppHeader from '../components/AppHeader';
 import PageMotion from '../components/PageMotion';
 import InstallApp from '../components/InstallApp';

@@ -82,6 +82,17 @@ test('All time trend covers 14 days ending today (Dhaka)', () => {
   assert.equal(a.avg_pick_hours, null);
 });
 
+test('shared rule rates exclude skipped and no-target IR rows', () => {
+  const a = buildIrAnalytics(rows, { now: NOW, env: ENV });
+  assert.equal(a.rules.pick.decided, 2);
+  assert.equal(a.rules.pick.met, 1);
+  assert.equal(a.rules.pick.overdue, 1);
+  assert.equal(a.rules.pick.not_applicable, 2);
+  assert.equal(a.rules.pick.onTimePct, 50);
+  assert.equal(a.rules.resolve.unknown, 2);
+  assert.equal(a.rules.resolve.decided, 1); // only C has both a target and a completed resolution
+});
+
 test('IR resolve target uses the env default when the category has no days', () => {
   const r = [{ issue_id: 'E', submitted_at: '2026-11-13T00:00:00Z', ir_status: 'Resolved', ir_resolved_at: '2026-11-13T20:00:00Z', ir_resolve_sla_days: null }];
   assert.equal(buildIrAnalytics(r, { now: NOW, env: { IR_RESOLVE_SLA_HOURS: '12' } }).resolve.breached, 1);

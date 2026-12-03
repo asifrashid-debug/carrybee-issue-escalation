@@ -23,6 +23,7 @@ const PRI_COLOR = { P1: BRAND.flare, P2: BRAND.bee, P3: BRAND.mint, P4: '#A3A1A8
 const PRI_PILL = { P1: 'p-urg', P2: 'p-crit', P3: 'p-reg', P4: 'p-res' };
 
 import { formatDhaka, hoursSince } from '../lib/time';
+import { businessPickAt } from '../lib/analyticsRules.js';
 
 const PAGE = 20;
 const ZONES = ['ISD', 'OSD', 'CTG'];
@@ -51,9 +52,9 @@ function spanText(h) {
 // unpicked past 4h; open past the category resolution SLA (days per zone, from the API).
 function sla(e) {
   const age = hoursSince(e.submitted_at);
-  if (e.ops_issue_status === 'Resolved') return { state: 'ok', text: 'Resolved' };
+  if (isResolutionComplete(e)) return { state: 'ok', text: 'Resolved' };
   if (!e.issue_response_datetime && age > 2) return { state: 'br', text: `No comment · ${fmtN(Math.round(age - 2))}h over` };
-  if (!e.business_pick_time && age > 4) return { state: 'br', text: `Unpicked · ${Math.round(age)}h` };
+  if (!businessPickAt(e) && age > 4) return { state: 'br', text: `Unpicked · ${Math.round(age)}h` };
   if (!e.issue_response_datetime) return { state: 'risk', text: `${Math.max(0, 2 - age).toFixed(1)}h to limit` };
   const limitH = (e.resolution_days || 3) * 24;
   if (e.resolution_breach) return { state: 'br', text: `Resolution overdue · ${spanText(age - limitH)}` };
@@ -416,9 +417,9 @@ export default function Tracker() {
   const btDelta = bt ? (bt.delta > 0 ? `+${fmtN(bt.delta)} vs last week` : bt.delta < 0 ? `−${fmtN(-bt.delta)} vs last week` : 'No change vs last week') : null;
   const kpiItems = [
     { label: 'Open escalations', value: fmtN(k?.open), sub: stats ? zoneOpen : '…', icon: 'escalation' },
-    { label: 'Unpicked queue', value: fmtN(k?.unpicked), sub: 'waiting for hub pick', icon: 'pick' },
-    { label: 'Awaiting first response', value: fmtN(k?.awaitingResponse), sub: 'open, no comment yet', icon: 'sla' },
-    { label: 'Past SLA', value: fmtN(k?.breaches), sub: 'breaches in scope', icon: 'breach', delta: btDelta, spark: bt?.daily, good: bt ? bt.delta <= 0 : false },
+    { label: 'Awaiting business pick', value: fmtN(k?.unpicked), sub: 'CM-assigned issues waiting for Pick', icon: 'pick' },
+    { label: 'Awaiting first response', value: fmtN(k?.awaitingResponse), sub: 'open, no first comment yet', icon: 'sla' },
+    { label: 'Current SLA overdue', value: fmtN(k?.breaches), sub: 'comment, pick, resolution, feedback or follow-up', icon: 'breach', good: false },
   ];
   const kpiHtml = kpiStrip(kpiItems);
   const pieHtml = pie({ segments: priRows.map((p) => ({ value: p.open, color: p.color })), size: 120 });
@@ -644,7 +645,7 @@ export default function Tracker() {
               <div className="card-h"><div><h2>At a glance</h2><small>live · this scope</small></div></div>
               <div className="grid g2" style={{ gap: 12 }}>
                 <div><div className="muted small">Open</div><div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em' }}>{fmtN(k?.open)}</div></div>
-                <div><div className="muted small">Past SLA</div><div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em', color: 'var(--bad)' }}>{fmtN(k?.breaches)}</div></div>
+                <div><div className="muted small">Current SLA overdue</div><div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em', color: 'var(--bad)' }}>{fmtN(k?.breaches)}</div></div>
               </div>
             </div>
             {stats && (

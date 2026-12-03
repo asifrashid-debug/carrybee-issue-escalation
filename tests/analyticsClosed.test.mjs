@@ -12,7 +12,7 @@ test('funnel Resolved counts ops Resolved or Closed issues', () => {
     { ...base, issue_id: 'C', issue_status: 'Open', ops_issue_status: 'Picked' },
   ];
   const r = computeAnalytics({ escalations: rows, now });
-  assert.equal(r.kpi.resolved, 1);          // ops Resolved only (unchanged KPI)
+  assert.equal(r.kpi.resolved, 2);          // canonical completion: Tracker Closed or Ops Resolved
   assert.equal(r.kpi.funnelResolved, 2);    // ops Resolved + Closed
   assert.equal(r.kpi.closed, 1);
 });

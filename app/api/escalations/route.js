@@ -107,7 +107,7 @@ export async function GET(req) {
     if (ids.length) parts.push(`issue_id.in.(${ids.map((i) => `"${i}"`).join(',')})`);
     q = q.or(parts.join(','));
   }
-  if (view === 'unpicked') q = q.is('issue_pick_time', null);
+  if (view === 'unpicked') q = q.eq('cm_assigned', true).is('business_pick_time', null);
   if (view === 'awaiting') q = q.is('issue_response_datetime', null).neq('ops_issue_status','Resolved');
   if (view === 'resolved_week') { const d = new Date(); d.setDate(d.getDate()-7); q = q.eq('ops_issue_status','Resolved').gte('updated_at', d.toISOString()); }
   const search = searchParams.get('search');

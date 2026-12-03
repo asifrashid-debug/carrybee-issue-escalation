@@ -21,7 +21,7 @@ export function useAnalytics(view) {
       const qs = new URLSearchParams();
       if (from) qs.set('from', from);
       if (to) qs.set('to', to);
-    if (view) qs.set('view', view);
+      if (view) qs.set('view', view);
       const r = await fetch(`/api/analytics?${qs}`, { cache: 'no-store' });
       const j = await r.json();
       if (id !== latest.current) return;
