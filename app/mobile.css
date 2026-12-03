@@ -21,6 +21,28 @@ html {
   .site-foot {
     padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   }
+
+  /* Let the wordmark shrink into the space between the menu and tools while
+     preserving its intrinsic 204:52 aspect ratio. A fixed HTML width combined
+     with a CSS height was squeezing the logo on phones. */
+  .hdr .brand {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .hdr .brand a {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .hdr .logo {
+    width: auto;
+    max-width: 100%;
+    height: 26px;
+    object-fit: contain;
+  }
 }
 
 @media (max-width: 640px) {
