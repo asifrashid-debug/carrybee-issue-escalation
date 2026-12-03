@@ -24,6 +24,7 @@ const PRI_PILL = { P1: 'p-urg', P2: 'p-crit', P3: 'p-reg', P4: 'p-res' };
 
 import { formatDhaka, hoursSince } from '../lib/time';
 import { businessPickAt } from '../lib/analyticsRules.js';
+import { isResolutionComplete } from '../lib/categorySla.js';
 
 const PAGE = 20;
 const ZONES = ['ISD', 'OSD', 'CTG'];
