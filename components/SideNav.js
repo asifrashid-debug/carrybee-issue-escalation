@@ -85,7 +85,7 @@ export default function SideNav({ groups = [], activeTab, counts = {}, user = nu
                 >
                   {icon(g.icon)}
                   <span className="side-lab">{g.label}</span>
-                  {badge(n, 'new')}
+                  {!isOpen && badge(n, 'new across this group')}
                   <svg className={`ic side-chev${isOpen ? ' up' : ''}`} viewBox="0 0 24 24" aria-hidden="true">{CHEV}</svg>
                 </button>
                 {isOpen && (
