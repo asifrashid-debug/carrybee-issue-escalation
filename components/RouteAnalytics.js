@@ -36,7 +36,7 @@ export default function RouteAnalytics({ route, label }) {
 
   if (!data) {
     return (
-      <section aria-label={`${label} analytics`} className="trk-page" style={{ padding: '12px 24px 0' }}>
+      <section aria-label={`${label} analytics`} className="trk-page">
         {toolbar}
         {error ? <div className="box box-bad" role="alert"><b>Could not load data.</b> {error}</div> : <div className="empty">{loading ? 'Loading live data…' : 'Waiting for data'}</div>}
       </section>
@@ -60,7 +60,7 @@ export default function RouteAnalytics({ route, label }) {
   const valSegs = data.validation.filter((s) => s.value > 0).map((s, i) => ({ label: s.label, value: s.value, color: valColor(s, i) }));
 
   return (
-    <section aria-label={`${label} analytics`} className="trk-page" style={{ padding: '12px 24px 0' }}>
+    <section aria-label={`${label} analytics`} className="trk-page">
       {toolbar}
       {error && <div className="card" role="alert" style={{ marginBottom: 12 }}>Could not refresh: {error}</div>}
       <div style={{ opacity: loading ? 0.6 : 1 }}>
@@ -124,38 +124,42 @@ export default function RouteAnalytics({ route, label }) {
           <div className="card" style={{ padding: '12px 8px 8px' }}>
             <div className="card-h" style={{ padding: '0 12px' }}><div><h2>By zone</h2><small>Issues, open and past target</small></div></div>
             {data.zones.length === 0 ? <div className="empty">No issues in this period</div> : (
-              <table>
-                <thead><tr><th>Zone</th><th>Issues</th><th>Open</th><th>Past target</th><th>On time</th></tr></thead>
-                <tbody>
-                  {data.zones.map((z) => (
-                    <tr key={z.label}>
-                      <td>{z.label}</td>
-                      <td className="mono">{fmtN(z.total)}</td>
-                      <td className="mono">{fmtN(z.open)}</td>
-                      <td className="mono" style={{ color: z.late ? '#FF5470' : undefined, fontWeight: z.late ? 700 : 400 }}>{fmtN(z.late)}</td>
-                      <td className="mono">{fmtPct(pctOf(z.total - z.late, z.total) ?? 0)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="tbl-wrap" role="region" aria-label="Issues by zone" tabIndex={0}>
+                <table>
+                  <thead><tr><th scope="col">Zone</th><th scope="col">Issues</th><th scope="col">Open</th><th scope="col">Past target</th><th scope="col">On time</th></tr></thead>
+                  <tbody>
+                    {data.zones.map((z) => (
+                      <tr key={z.label}>
+                        <td>{z.label}</td>
+                        <td className="mono">{fmtN(z.total)}</td>
+                        <td className="mono">{fmtN(z.open)}</td>
+                        <td className="mono" style={{ color: z.late ? '#FF5470' : undefined, fontWeight: z.late ? 700 : 400 }}>{fmtN(z.late)}</td>
+                        <td className="mono">{fmtPct(pctOf(z.total - z.late, z.total) ?? 0)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
           <div className="card" style={{ padding: '12px 8px 8px' }}>
             <div className="card-h" style={{ padding: '0 12px' }}><div><h2>Top HUBs</h2><small>Top 10 by issues</small></div></div>
             {data.hubs.length === 0 ? <div className="empty">No issues in this period</div> : (
-              <table>
-                <thead><tr><th>HUB</th><th>Issues</th><th>Open</th><th>Past target</th></tr></thead>
-                <tbody>
-                  {data.hubs.map((h) => (
-                    <tr key={h.label}>
-                      <td>{h.label}</td>
-                      <td className="mono">{fmtN(h.total)}</td>
-                      <td className="mono">{fmtN(h.open)}</td>
-                      <td className="mono" style={{ color: h.late ? '#FF5470' : undefined, fontWeight: h.late ? 700 : 400 }}>{fmtN(h.late)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="tbl-wrap" role="region" aria-label="Top hubs" tabIndex={0}>
+                <table>
+                  <thead><tr><th scope="col">HUB</th><th scope="col">Issues</th><th scope="col">Open</th><th scope="col">Past target</th></tr></thead>
+                  <tbody>
+                    {data.hubs.map((h) => (
+                      <tr key={h.label}>
+                        <td>{h.label}</td>
+                        <td className="mono">{fmtN(h.total)}</td>
+                        <td className="mono">{fmtN(h.open)}</td>
+                        <td className="mono" style={{ color: h.late ? '#FF5470' : undefined, fontWeight: h.late ? 700 : 400 }}>{fmtN(h.late)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>

@@ -115,14 +115,16 @@ export default function Analytics() {
         <div className="card" style={{ padding: '12px 8px 8px' }}>
           <div className="card-h" style={{ padding: '0 12px' }}><div><h2>Categories</h2><small>Share of all issues</small></div></div>
           {data.categories.length === 0 ? <div className="empty">No categories yet</div> : (
-            <table>
-              <thead><tr><th>Category</th><th>Count</th><th>Share</th></tr></thead>
-              <tbody>
-                {data.categories.map((c) => (
-                  <tr key={c.label}><td>{c.label}</td><td className="mono">{fmtN(c.count)}</td><td className="mono">{pct(c.count, k.total)}%</td></tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="tbl-wrap" role="region" aria-label="Issue categories" tabIndex={0}>
+              <table>
+                <thead><tr><th scope="col">Category</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead>
+                <tbody>
+                  {data.categories.map((c) => (
+                    <tr key={c.label}><td>{c.label}</td><td className="mono">{fmtN(c.count)}</td><td className="mono">{pct(c.count, k.total)}%</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       </div>

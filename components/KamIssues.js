@@ -499,7 +499,7 @@ export default function KamIssues() {
           <p className="sub">Ops Issues named to you. Pick each one, move it through to closed, validate it, and add your feedback.</p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <label className="search" style={{ minWidth: 340, flex: '1 1 340px', maxWidth: 460 }}>
+          <label className="search kam-search" style={{ flex: '1 1 340px', maxWidth: 460 }}>
             <span aria-hidden="true">⌕</span>
             <input
               type="search"

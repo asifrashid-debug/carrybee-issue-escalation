@@ -44,7 +44,7 @@ export default function IrAnalytics() {
 
   if (!data) {
     return (
-      <section aria-label="IR analytics" className="trk-page" style={{ padding: '12px 24px 0' }}>
+      <section aria-label="IR analytics" className="trk-page">
         {toolbar}
         {error ? <div className="box box-bad" role="alert"><b>Could not load data.</b> {error}</div> : <div className="empty">{loading ? 'Loading live data…' : 'Waiting for data'}</div>}
       </section>
@@ -61,7 +61,7 @@ export default function IrAnalytics() {
   const every = labels.length > 30 ? 7 : labels.length > 14 ? 2 : 1;
 
   return (
-    <section aria-label="IR analytics" className="trk-page" style={{ padding: '12px 24px 0' }}>
+    <section aria-label="IR analytics" className="trk-page">
       {toolbar}
       {error && <div className="card" role="alert" style={{ marginBottom: 12 }}>Could not refresh: {error}</div>}
       <div style={{ opacity: loading ? 0.6 : 1 }}>
@@ -117,33 +117,37 @@ export default function IrAnalytics() {
           <div className="card" style={{ padding: '12px 8px 8px' }}>
             <div className="card-h" style={{ padding: '0 12px' }}><div><h2>Categories</h2><small>Share of IR issues</small></div></div>
             {data.categories.length === 0 ? <div className="empty">No categories yet</div> : (
-              <table>
-                <thead><tr><th>Category</th><th>Count</th><th>Share</th></tr></thead>
-                <tbody>
-                  {data.categories.map((c) => (
-                    <tr key={c.label}><td>{c.label}</td><td className="mono">{fmtN(c.value)}</td><td className="mono">{fmtPct(pctOf(c.value, data.total) ?? 0)}</td></tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="tbl-wrap" role="region" aria-label="IR categories" tabIndex={0}>
+                <table>
+                  <thead><tr><th scope="col">Category</th><th scope="col">Count</th><th scope="col">Share</th></tr></thead>
+                  <tbody>
+                    {data.categories.map((c) => (
+                      <tr key={c.label}><td>{c.label}</td><td className="mono">{fmtN(c.value)}</td><td className="mono">{fmtPct(pctOf(c.value, data.total) ?? 0)}</td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
           <div className="card" style={{ padding: '12px 8px 8px' }}>
             <div className="card-h" style={{ padding: '0 12px' }}><div><h2>By IR team member</h2><small>Assigned, open, resolved and late</small></div></div>
             {data.members.length === 0 ? <div className="empty">No members assigned yet</div> : (
-              <table>
-                <thead><tr><th>Member</th><th>Assigned</th><th>Open</th><th>Resolved</th><th>Late</th></tr></thead>
-                <tbody>
-                  {data.members.map((m) => (
-                    <tr key={m.name}>
-                      <td>{m.name}</td>
-                      <td className="mono">{fmtN(m.assigned)}</td>
-                      <td className="mono">{fmtN(m.open)}</td>
-                      <td className="mono">{fmtN(m.resolved)}</td>
-                      <td className="mono" style={{ color: m.late ? '#FF5470' : undefined, fontWeight: m.late ? 700 : 400 }}>{fmtN(m.late)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="tbl-wrap" role="region" aria-label="IR team member performance" tabIndex={0}>
+                <table>
+                  <thead><tr><th scope="col">Member</th><th scope="col">Assigned</th><th scope="col">Open</th><th scope="col">Resolved</th><th scope="col">Late</th></tr></thead>
+                  <tbody>
+                    {data.members.map((m) => (
+                      <tr key={m.name}>
+                        <td>{m.name}</td>
+                        <td className="mono">{fmtN(m.assigned)}</td>
+                        <td className="mono">{fmtN(m.open)}</td>
+                        <td className="mono">{fmtN(m.resolved)}</td>
+                        <td className="mono" style={{ color: m.late ? '#FF5470' : undefined, fontWeight: m.late ? 700 : 400 }}>{fmtN(m.late)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>
