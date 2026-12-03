@@ -4,6 +4,7 @@ import { supabaseOsdAdmin } from '../../../lib/supabaseOsd';
 import { requireUser } from '../../../lib/session';
 import { canOpenTab } from '../../../lib/access';
 import { visibleOpsIssues, canEditKamFeedback, withHubZone, opsKamPatterns, withOpsSource } from '../../../lib/opsIssues.mjs';
+import { canProvideOpsFeedback } from '../../../lib/opsLifecycle.mjs';
 import { fetchAll, sourceIds } from '../../../lib/opsIssueSync';
 import { listView, listCounts, raisedRefs } from '../../../lib/opsListView.mjs';
 import { withOpsPeople } from '../../../lib/opsPeople.mjs';
@@ -148,7 +149,7 @@ export async function GET(req) {
     sort: searchParams.get('sort') || 'newest',
     size: searchParams.get('size'),
   }, now);
-  const issues = view.issues.map((i) => ({ ...i, can_edit: !i._osd_read_only && canEditKamFeedback(user, i) }));
+  const issues = view.issues.map((i) => ({ ...i, can_edit: !i._osd_read_only && canEditKamFeedback(user, i) && canProvideOpsFeedback(i) }));
   return NextResponse.json({
     issues,
     total: view.total,

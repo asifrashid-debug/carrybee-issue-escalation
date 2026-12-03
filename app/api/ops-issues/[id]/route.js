@@ -3,7 +3,7 @@ import { supabaseAdmin } from '../../../../lib/supabase';
 import { requireUser } from '../../../../lib/session';
 import { canOpenTab } from '../../../../lib/access';
 import { canEditKamFeedback, cleanKamFeedback } from '../../../../lib/opsIssues.mjs';
-import { applyAction, applyValidation } from '../../../../lib/opsLifecycle.mjs';
+import { applyAction, applyValidation, requirePickedForFeedback } from '../../../../lib/opsLifecycle.mjs';
 import { saveKamFeedback, applyLifecycle, applyValidationChange, OpsError } from '../../../../lib/opsIssueSync';
 import { mirrorOpsIssueToOsdQueued } from '../../../../lib/opsMirror.mjs';
 import { invalidateOpsIssuesCache } from '../../../../lib/opsIssuesCache.js';
@@ -64,6 +64,8 @@ export async function PATCH(req, ctx) {
       const patch = await applyValidationChange(issue, plan);
       return saved(issue, patch);
     }
+    const pickRequired = requirePickedForFeedback(issue);
+    if (pickRequired) return fail(pickRequired.status, pickRequired.error);
     const parsed = cleanKamFeedback(body.kam_feedback);
     if (parsed.error) return fail(400, parsed.error);
     await saveKamFeedback(issue, parsed.value);

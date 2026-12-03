@@ -5,7 +5,7 @@ import IssueCard from './IssueCard';
 import IssueCardViewToggle, { useIssueCardView } from './IssueCardViewToggle';
 import { fmtN } from './cw/format';
 import { formatDhaka, hoursSince } from '../lib/time';
-import { VALIDATIONS, CLOSED_STATUSES, applyAction, dueState } from '../lib/opsLifecycle.mjs';
+import { VALIDATIONS, CLOSED_STATUSES, PICK_REQUIRED_FEEDBACK_ERROR, applyAction, canProvideOpsFeedback, dueState } from '../lib/opsLifecycle.mjs';
 import ErrorBoundary from './ErrorBoundary';
 import { markOpsIssuesSeen, readOpsSeen } from './useOpsBadge';
 import { OPS_SOURCE_TABS, OPS_SORT_OPTIONS, KAM_FEEDBACK_QUICK_REPLIES, KAM_FEEDBACK_MAX } from '../lib/opsIssues.mjs';
@@ -61,6 +61,7 @@ function initials(n) {
 
 function feedbackLine(i) {
   if (i.kam_feedback) return { cls: 'sla-ok', text: 'KAM feedback saved' };
+  if (!canProvideOpsFeedback(i)) return { cls: 'muted small', text: 'Pick the issue before adding feedback' };
   if (i.can_edit) return { cls: 'sla-bad', text: 'KAM feedback needed' };
   return { cls: 'muted small', text: 'No KAM feedback yet' };
 }
@@ -112,9 +113,11 @@ function opsCardFacts(issue, due) {
           : { value: '—', tone: '' };
   const feedback = issue.kam_feedback
     ? { value: 'Saved', tone: 'sla-ok' }
-    : issue.can_edit
-      ? { value: 'Needed', tone: 'sla-warn' }
-      : { value: 'Pending', tone: '' };
+    : !canProvideOpsFeedback(issue)
+      ? { value: 'Pick first', tone: '' }
+      : issue.can_edit
+        ? { value: 'Needed', tone: 'sla-warn' }
+        : { value: 'Pending', tone: '' };
   return [
     { label: 'Pick SLA', ...pick },
     { label: 'Close SLA', ...close },
@@ -175,6 +178,12 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
     // State updates are batched, so a ref is needed to stop a double click from
     // sending two guarded writes before the buttons re-render as disabled.
     if (busyRef.current) return;
+    if (Object.prototype.hasOwnProperty.call(body, 'validation') || Object.prototype.hasOwnProperty.call(body, 'kam_feedback')) {
+      if (!canProvideOpsFeedback(issue)) {
+        setMsg({ tone: 'bad', text: PICK_REQUIRED_FEEDBACK_ERROR });
+        return;
+      }
+    }
     busyRef.current = true;
     setBusy(true);
     setMsg(null);
@@ -238,9 +247,11 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
 
   const feedbackSla = issue.kam_feedback
     ? { value: 'Saved', tone: 'good' }
-    : issue.can_edit
-      ? { value: 'Needed', tone: 'warn' }
-      : { value: 'Pending', tone: '' };
+    : !canProvideOpsFeedback(issue)
+      ? { value: 'Pick first', tone: '' }
+      : issue.can_edit
+        ? { value: 'Needed', tone: 'warn' }
+        : { value: 'Pending', tone: '' };
 
   const steps = STEPS.map((label, index) => ({
     label: index === 3 && closed ? issue.issue_status : label,
@@ -336,17 +347,20 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
 
               <section className="id-section">
                 <SectionTitle>Validation</SectionTitle>
+                {issue.can_edit && !canProvideOpsFeedback(issue) && (
+                  <div className="id-inline-note"><b>Pick the issue first.</b> Validation can be submitted after the issue is picked.</div>
+                )}
                 {issue.can_edit ? (
                   <div className="id-form-card">
                     <div className="id-field">
                       <label htmlFor="kam-validation">Validation outcome</label>
-                      <select id="kam-validation" className="inp" value={validation} onChange={(e) => setValidation(e.target.value)}>
+                      <select id="kam-validation" className="inp" value={validation} onChange={(e) => setValidation(e.target.value)} disabled={busy || !canProvideOpsFeedback(issue)}>
                         <option value="">Not validated</option>
                         {VALIDATIONS.map((v) => <option key={v} value={v}>{v}</option>)}
                       </select>
                     </div>
                     <div className="id-form-actions">
-                      <button type="button" className="id-btn id-btn-bee" disabled={busy || !validation || !validationDirty} onClick={() => send({ validation }, 'Validation saved')}>Save validation</button>
+                      <button type="button" className="id-btn id-btn-bee" disabled={busy || !canProvideOpsFeedback(issue) || !validation || !validationDirty} onClick={() => send({ validation }, 'Validation saved')}>Save validation</button>
                     </div>
                   </div>
                 ) : (
@@ -356,6 +370,9 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
 
               <section className="id-section">
                 <SectionTitle>KAM feedback</SectionTitle>
+                {issue.can_edit && !canProvideOpsFeedback(issue) && (
+                  <div className="id-inline-note"><b>Pick the issue first.</b> Feedback and quick responses are available after the issue is picked.</div>
+                )}
                 {issue.can_edit ? (
                   <div className="id-form-card">
                     <div className="id-field">
@@ -365,7 +382,7 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
                         className="inp"
                         value={quickReply}
                         onChange={(e) => chooseQuickReply(e.target.value)}
-                        disabled={busy}
+                        disabled={busy || !canProvideOpsFeedback(issue)}
                       >
                         <option value="">Choose a quick response or write your own</option>
                         {KAM_FEEDBACK_QUICK_REPLIES.map((reply) => <option key={reply} value={reply}>{reply}</option>)}
@@ -380,11 +397,12 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
                         maxLength={KAM_FEEDBACK_MAX}
                         value={text}
                         onChange={(e) => { setText(e.target.value); setQuickReply(''); }}
+                        disabled={busy || !canProvideOpsFeedback(issue)}
                         placeholder="Choose a quick response above, or add the outcome, customer update, or next step…"
                       />
                     </div>
                     <div className="id-form-actions">
-                      <button type="button" className="id-btn id-btn-bee" onClick={() => send({ kam_feedback: text }, 'Feedback saved')} disabled={busy || !feedbackDirty}>{busy ? 'Saving…' : 'Save feedback'}</button>
+                      <button type="button" className="id-btn id-btn-bee" onClick={() => send({ kam_feedback: text }, 'Feedback saved')} disabled={busy || !canProvideOpsFeedback(issue) || !feedbackDirty}>{busy ? 'Saving…' : 'Save feedback'}</button>
                     </div>
                   </div>
                 ) : (

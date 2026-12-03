@@ -90,6 +90,35 @@ test('KAM lifecycle clicks are optimistic, duplicate-safe and reload fresh', () 
   assert.match(ui, /if \(mutationRef\.current\) return/);
 });
 
+test('Raised issues cannot submit validation or feedback through the API', () => {
+  const route = read('app/api/ops-issues/[id]/route.js');
+  assert.match(route, /requirePickedForFeedback/);
+  assert.match(route, /const pickRequired = requirePickedForFeedback\(issue\);\s*if \(pickRequired\) return fail\(pickRequired\.status, pickRequired\.error\);/);
+  assert.match(route, /await saveKamFeedback\(issue, parsed\.value\)/);
+  assert.ok(route.indexOf('const pickRequired') < route.indexOf('await saveKamFeedback'), 'feedback is gated before any write');
+
+  const lifecycle = read('lib/opsLifecycle.mjs');
+  assert.match(lifecycle, /const pickRequired = requirePickedForFeedback\(issue\);\s*if \(pickRequired\) return pickRequired;/);
+});
+
+test('the issue list does not offer editing on Raised issues', () => {
+  const route = read('app/api/ops-issues/route.js');
+  assert.match(route, /canProvideOpsFeedback/);
+  assert.match(route, /canEditKamFeedback\(user, i\) && canProvideOpsFeedback\(i\)/);
+});
+
+test('the drawer disables validation, quick replies and feedback until picking', () => {
+  const ui = read('components/KamIssues.js');
+  assert.match(ui, /PICK_REQUIRED_FEEDBACK_ERROR, applyAction, canProvideOpsFeedback/);
+  assert.match(ui, /if \(!canProvideOpsFeedback\(issue\)\) \{\s*setMsg\(\{ tone: 'bad', text: PICK_REQUIRED_FEEDBACK_ERROR \}\);\s*return;\s*\}/);
+  assert.match(ui, /id="kam-validation"[\s\S]*?disabled=\{busy \|\| !canProvideOpsFeedback\(issue\)\}/);
+  assert.match(ui, /disabled=\{busy \|\| !canProvideOpsFeedback\(issue\) \|\| !validation \|\| !validationDirty\}/);
+  assert.match(ui, /id="kam-feedback-quick-reply"[\s\S]*?disabled=\{busy \|\| !canProvideOpsFeedback\(issue\)\}/);
+  assert.match(ui, /id="kam-feedback"[\s\S]*?disabled=\{busy \|\| !canProvideOpsFeedback\(issue\)\}/);
+  assert.match(ui, /send\(\{ kam_feedback: text \}, 'Feedback saved'\)[^>]*disabled=\{busy \|\| !canProvideOpsFeedback\(issue\) \|\| !feedbackDirty\}/);
+  assert.match(ui, /Pick the issue first\./);
+});
+
 test('KAM feedback offers both quick replies and an editable text box', () => {
   const ui = read('components/KamIssues.js');
   assert.match(ui, /KAM_FEEDBACK_QUICK_REPLIES\.map/);

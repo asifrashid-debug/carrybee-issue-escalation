@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   RAISED, STATUSES, CLOSED_STATUSES, VALIDATIONS, PICK_WINDOW_MIN, RESOLVE_WINDOW_H, ACTIONS,
-  windowsFrom, newIssueLifecycle, applyAction, applyValidation, dueState, planSyncLifecycle,
+  windowsFrom, newIssueLifecycle, applyAction, applyValidation, canProvideOpsFeedback, requirePickedForFeedback, dueState, planSyncLifecycle,
 } from '../lib/opsLifecycle.mjs';
 
 const MIN = 60e3;
@@ -100,23 +100,37 @@ test('ACTIONS keys are the only accepted actions', () => {
   assert.deepEqual(Object.keys(ACTIONS).sort(), ['not_resolved', 'pick', 'resolve', 'start']);
 });
 
-test('KAM validation: one of the four values, any time, recorded with who and when', () => {
+test('KAM validation: one of the four values after picking, recorded with who and when', () => {
   const v = applyValidation(raised({ issue_status: 'Resolved' }), 'Valid', EMAIL, at(HOUR));
   assert.equal(v.patch.validation, 'Valid');
   assert.equal(v.patch.validated_at, at(HOUR).toISOString());
   assert.equal(v.patch.validated_by, EMAIL);
   assert.deepEqual(v.cells, { K: 'Valid' });
-  assert.equal(applyValidation(raised(), '  Duplicate ', EMAIL, T0).patch.validation, 'Duplicate');
+  assert.equal(applyValidation(raised({ issue_status: 'Picked' }), '  Duplicate ', EMAIL, T0).patch.validation, 'Duplicate');
+});
+
+test('Raised issues block validation and KAM feedback until they are picked', () => {
+  assert.equal(canProvideOpsFeedback(raised()), false);
+  const error = requirePickedForFeedback(raised());
+  assert.equal(error.status, 409);
+  assert.match(error.error, /Pick the issue before/);
+  assert.deepEqual(applyValidation(raised(), 'Valid', EMAIL, T0), error);
+  for (const status of ['Picked', 'In Progress', 'Resolved', 'Not Resolved']) {
+    const issue = raised({ issue_status: status });
+    assert.equal(canProvideOpsFeedback(issue), true);
+    assert.equal(requirePickedForFeedback(issue), null);
+    assert.equal(applyValidation(issue, 'Valid', EMAIL, T0).patch.validation, 'Valid');
+  }
 });
 
 test('KAM validation rejects values outside the list, including the blank value', () => {
-  assert.equal(applyValidation(raised(), 'Maybe', EMAIL, T0).status, 400);
-  assert.equal(applyValidation(raised(), '', EMAIL, T0).status, 400);
+  assert.equal(applyValidation(raised({ issue_status: 'Picked' }), 'Maybe', EMAIL, T0).status, 400);
+  assert.equal(applyValidation(raised({ issue_status: 'Picked' }), '', EMAIL, T0).status, 400);
   assert.equal(applyValidation(null, 'Valid', EMAIL, T0).status, 404);
 });
 
 test('validation rollback restores the previous value', () => {
-  const v = applyValidation(raised({ validation: 'Invalid', validated_at: '2026-11-22T09:00:00Z', validated_by: 'x@y' }), 'Valid', EMAIL, T0);
+  const v = applyValidation(raised({ issue_status: 'Picked', validation: 'Invalid', validated_at: '2026-11-22T09:00:00Z', validated_by: 'x@y' }), 'Valid', EMAIL, T0);
   assert.deepEqual(v.rollback, { validation: 'Invalid', validated_at: '2026-11-22T09:00:00Z', validated_by: 'x@y' });
 });
 
