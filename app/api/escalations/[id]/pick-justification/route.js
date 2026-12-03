@@ -1,16 +1,16 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../../lib/supabase';
 import { requireUser } from '../../../../../lib/session';
-import { pickWriteBlock, pickJustifyDueFrom, PICK_JUSTIFICATION_LIMIT } from '../../../../../lib/pickSla';
+import { pickWriteBlock, pickJustifyDueFrom, PICK_JUSTIFICATION_LIMIT, isPickJustificationReason } from '../../../../../lib/pickSla';
 export const dynamic = 'force-dynamic';
 
-// POST { justification } — a CM member explains a missed or late pick. Asked twice; each has a 24h window.
+// POST { justification } — a CM member selects a reason for a missed or late pick. Asked twice; each has a 24h window.
 export async function POST(req, ctx) {
   const params = await ctx.params;
   const auth = await requireUser(); if (auth.response) return auth.response; const session = auth.user;
   const body = await req.json().catch(() => ({}));
   const text = String(body.justification || '').trim();
-  if (text.length < 20) return NextResponse.json({ error: 'Justification must be at least 20 characters.' }, { status: 400 });
+  if (!isPickJustificationReason(text)) return NextResponse.json({ error: 'Select a valid justification reason.' }, { status: 400 });
   const sb = supabaseAdmin();
   const { data: esc } = await sb.from('escalations').select('*').eq('issue_id', params.id).single();
   if (!esc) return NextResponse.json({ error: 'Not found' }, { status: 404 });

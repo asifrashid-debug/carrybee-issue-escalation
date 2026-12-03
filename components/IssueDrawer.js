@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatDhaka, hoursSince } from '../lib/time';
 import { canPick } from '../lib/roles';
+import { PICK_JUSTIFICATION_REASONS } from '../lib/pickSla';
 import { getMe } from './cw/meClient';
 import { markTrackerSeen } from './useTrackerBadge';
 import {
@@ -164,7 +165,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
   let primaryAction = null;
 
   if (e && pk?.phase === 'justification_due' && pk.can_justify && !hubReadOnly) {
-    next = { tone: 'warn', title: 'Add a pick justification', detail: `Justification ${pk.justifications_used + 1} of ${pk.justification_limit} is due within 24h.` };
+    next = { tone: 'warn', title: 'Select a pick justification reason', detail: `Justification ${pk.justifications_used + 1} of ${pk.justification_limit} is due within 24h.` };
     primaryAction = { label: 'Add justification', jumpTarget: 'sec-pick', disabled: !!busy };
   } else if (e && e.cm_assigned && !e.business_pick_time && !hubReadOnly && canPick(user, e)) {
     next = { tone: 'warn', title: 'CM picked is required', detail: 'This issue is assigned to CM. The pick is recorded once.' };
@@ -294,7 +295,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
                       meta={pk?.applies ? `${pk.priority} within ${pk.minutes_limit} min · due by ${formatDhaka(pk.deadline_at)} · ${pk.phase_label || ''}` : 'Waiting for CM picked.'}
                       action={canPick(user, e) && !hubReadOnly ? <button type="button" className="btn y sm" disabled={!!busy} onClick={pick}>{busy === 'pick' ? 'Saving…' : 'CM picked'}</button> : null}
                     >
-                      {pk?.phase === 'justification_due' && <div className="id-inline-note warn">{pk.missed && pk.picked_at ? 'The pick was late' : 'The pick was missed'}. Give a justification ({pk.justifications_used + 1} of {pk.justification_limit}) within 24h.</div>}
+                      {pk?.phase === 'justification_due' && <div className="id-inline-note warn">{pk.missed && pk.picked_at ? 'The pick was late' : 'The pick was missed'}. Select a justification reason ({pk.justifications_used + 1} of {pk.justification_limit}) within 24h.</div>}
                       {pk?.phase === 'escalated' && <div className="id-inline-note bad">Pick failure. The justification window passed. Raised to the CM Lead.</div>}
                       {pk?.justifications?.length > 0 && (
                         <ul className="audit">
@@ -305,11 +306,14 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
                       )}
                       {pk?.can_justify && !hubReadOnly && (
                         <div className="fgrid" style={{ marginTop: 10 }}>
-                          <label className="field full" style={{ display: 'grid', gap: 6, fontSize: 12.5, fontWeight: 700 }}>Why the pick was missed (at least 20 characters)
-                            <textarea className="inp" rows={3} value={drafts.pjust ?? ''} onChange={(ev) => setDrafts({ ...drafts, pjust: ev.target.value })} />
+                          <label className="field full" style={{ display: 'grid', gap: 6, fontSize: 12.5, fontWeight: 700 }}>Reason for missed pick
+                            <select className="inp" value={drafts.pjust ?? ''} onChange={(ev) => setDrafts({ ...drafts, pjust: ev.target.value })}>
+                              <option value="">Select a reason</option>
+                              {PICK_JUSTIFICATION_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
+                            </select>
                           </label>
                           <div className="full" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                            <button type="button" className="btn y sm" disabled={!!busy} onClick={submitPickJustification}>{busy === 'pjust' ? 'Submitting…' : 'Submit justification'}</button>
+                            <button type="button" className="btn y sm" disabled={!!busy || !drafts.pjust} onClick={submitPickJustification}>{busy === 'pjust' ? 'Submitting…' : 'Submit justification'}</button>
                           </div>
                         </div>
                       )}
