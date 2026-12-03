@@ -5,7 +5,7 @@ import IssueCard from './IssueCard';
 import IssueCardViewToggle, { useIssueCardView } from './IssueCardViewToggle';
 import { fmtN } from './cw/format';
 import { formatDhaka, hoursSince } from '../lib/time';
-import { VALIDATIONS, CLOSED_STATUSES, PICK_REQUIRED_FEEDBACK_ERROR, applyAction, canProvideOpsFeedback, dueState } from '../lib/opsLifecycle.mjs';
+import { VALIDATIONS, CLOSED_STATUSES, PICK_REQUIRED_FEEDBACK_ERROR, applyAction, canManageOpsLifecycle, canProvideOpsFeedback, dueState } from '../lib/opsLifecycle.mjs';
 import ErrorBoundary from './ErrorBoundary';
 import { markOpsIssuesSeen, readOpsSeen } from './useOpsBadge';
 import { OPS_SOURCE_TABS, OPS_SORT_OPTIONS, KAM_FEEDBACK_QUICK_REPLIES, KAM_FEEDBACK_MAX } from '../lib/opsIssues.mjs';
@@ -129,13 +129,13 @@ function opsCardNext(issue, due, facts) {
   if (CLOSED_STATUSES.includes(issue.issue_status)) {
     return { tone: 'good', label: 'Closed', title: `Issue ${issue.issue_status.toLowerCase()}`, detail: issue.closed_at ? `Closed ${formatDhaka(issue.closed_at)}` : 'No further lifecycle action is required.' };
   }
-  if (issue.can_edit && issue.issue_status === 'Raised') {
+  if (issue.can_manage && issue.issue_status === 'Raised') {
     return { tone: due.pick === 'pick_overdue' ? 'bad' : 'warn', label: 'Next action', title: 'Pick issue', detail: facts[0].value === '—' ? 'Assign this issue to the Ops queue.' : `Pick SLA · ${facts[0].value}` };
   }
-  if (issue.can_edit && issue.issue_status === 'Picked') {
+  if (issue.can_manage && issue.issue_status === 'Picked') {
     return { tone: due.resolve === 'resolve_overdue' ? 'bad' : 'warn', label: 'Next action', title: 'Mark In Progress', detail: `Close SLA · ${facts[1].value}` };
   }
-  if (issue.can_edit && issue.issue_status === 'In Progress') {
+  if (issue.can_manage && issue.issue_status === 'In Progress') {
     return { tone: due.resolve === 'resolve_overdue' ? 'bad' : 'warn', label: 'Next action', title: 'Choose resolution', detail: `Close SLA · ${facts[1].value}` };
   }
   if (issue.can_edit && !issue.kam_feedback) {
@@ -261,7 +261,7 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
   let nextCopy = { tone: 'calm', title: 'No action needed from you yet', detail: 'Waiting for the next lifecycle update.' };
   if (closed) {
     nextCopy = { tone: 'calm', title: 'This issue is closed', detail: `Closed ${issue.closed_at ? formatDhaka(issue.closed_at) : ''}`.trim() };
-  } else if (issue.can_edit && next.length) {
+  } else if (issue.can_manage && next.length) {
     nextCopy = {
       tone: due.overdue ? 'bad' : 'warn',
       title: next[0].label,
@@ -275,9 +275,9 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
     nextCopy = { tone: 'warn', title: 'Add KAM feedback', detail: 'Feedback helps close the loop on this issue.' };
   }
 
-  const primary = issue.can_edit && next.length
+  const primary = issue.can_manage && next.length
     ? { label: next[0].label, action: next[0].action, disabled: busy }
-    : issue.can_edit && feedbackDirty
+    : issue.can_edit && canProvideOpsFeedback(issue) && feedbackDirty
       ? { label: 'Save feedback', feedback: true, disabled: busy }
       : null;
 
@@ -410,7 +410,7 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
                 )}
               </section>
 
-              {issue.can_edit && next.length > 1 && (
+              {issue.can_manage && next.length > 1 && (
                 <section className="id-section">
                   <SectionTitle>Other actions</SectionTitle>
                   <div className="id-form-actions" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
@@ -684,6 +684,7 @@ export default function KamIssues() {
                   tags={[
                     { label: i.validation || 'Validation pending', className: `pill ${VALIDATION_PILL[i.validation] || 'p-res'}` },
                     ...(i.kam_feedback ? [{ label: 'Feedback added', className: 'pill p-ok' }] : i.can_edit ? [{ label: 'Feedback needed', className: 'pill p-urg' }] : []),
+                    ...(i.can_manage && !CLOSED_STATUSES.includes(i.issue_status) ? [{ label: i.issue_status === 'Raised' ? 'Pick available' : 'Lifecycle action available', className: 'pill p-wait' }] : []),
                   ]}
                   urgency={urgency}
                   nextAction={next}

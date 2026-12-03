@@ -101,15 +101,26 @@ test('Raised issues cannot submit validation or feedback through the API', () =>
   assert.match(lifecycle, /const pickRequired = requirePickedForFeedback\(issue\);\s*if \(pickRequired\) return pickRequired;/);
 });
 
-test('the issue list does not offer editing on Raised issues', () => {
+test('the issue list separates Raised lifecycle actions from locked feedback editing', () => {
   const route = read('app/api/ops-issues/route.js');
-  assert.match(route, /canProvideOpsFeedback/);
-  assert.match(route, /canEditKamFeedback\(user, i\) && canProvideOpsFeedback\(i\)/);
+  assert.match(route, /canManageOpsLifecycle, canProvideOpsFeedback/);
+  assert.match(route, /can_edit: !i\._osd_read_only && namedOwner && canProvideOpsFeedback\(i\)/);
+  assert.match(route, /can_manage: !i\._osd_read_only && namedOwner && canManageOpsLifecycle\(i\)/);
+});
+
+test('Raised issues still show the Pick action in the drawer and on cards', () => {
+  const ui = read('components/KamIssues.js');
+  assert.match(ui, /issue\.can_manage && issue\.issue_status === 'Raised'/);
+  assert.match(ui, /\} else if \(issue\.can_manage && next\.length\) \{/);
+  assert.match(ui, /const primary = issue\.can_manage && next\.length/);
+  assert.match(ui, /issue\.can_manage && next\.length > 1/);
+  assert.match(ui, /Pick available/);
+  assert.match(ui, /onClick=\{\(\) => primary\.feedback \? send\(\{ kam_feedback: text \}, 'Feedback saved'\) : runAction\(primary\.action\)\}/);
 });
 
 test('the drawer disables validation, quick replies and feedback until picking', () => {
   const ui = read('components/KamIssues.js');
-  assert.match(ui, /PICK_REQUIRED_FEEDBACK_ERROR, applyAction, canProvideOpsFeedback/);
+  assert.match(ui, /PICK_REQUIRED_FEEDBACK_ERROR, applyAction, canManageOpsLifecycle, canProvideOpsFeedback/);
   assert.match(ui, /if \(!canProvideOpsFeedback\(issue\)\) \{\s*setMsg\(\{ tone: 'bad', text: PICK_REQUIRED_FEEDBACK_ERROR \}\);\s*return;\s*\}/);
   assert.match(ui, /id="kam-validation"[\s\S]*?disabled=\{busy \|\| !canProvideOpsFeedback\(issue\)\}/);
   assert.match(ui, /disabled=\{busy \|\| !canProvideOpsFeedback\(issue\) \|\| !validation \|\| !validationDirty\}/);

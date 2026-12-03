@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   RAISED, STATUSES, CLOSED_STATUSES, VALIDATIONS, PICK_WINDOW_MIN, RESOLVE_WINDOW_H, ACTIONS,
-  windowsFrom, newIssueLifecycle, applyAction, applyValidation, canProvideOpsFeedback, requirePickedForFeedback, dueState, planSyncLifecycle,
+  windowsFrom, newIssueLifecycle, applyAction, applyValidation, canManageOpsLifecycle, canProvideOpsFeedback, requirePickedForFeedback, dueState, planSyncLifecycle,
 } from '../lib/opsLifecycle.mjs';
 
 const MIN = 60e3;
@@ -107,6 +107,14 @@ test('KAM validation: one of the four values after picking, recorded with who an
   assert.equal(v.patch.validated_by, EMAIL);
   assert.deepEqual(v.cells, { K: 'Valid' });
   assert.equal(applyValidation(raised({ issue_status: 'Picked' }), '  Duplicate ', EMAIL, T0).patch.validation, 'Duplicate');
+});
+
+test('Raised issues keep lifecycle management available while feedback stays blocked', () => {
+  assert.equal(canManageOpsLifecycle(raised()), true);
+  for (const status of ['Picked', 'In Progress', 'Resolved', 'Not Resolved']) {
+    assert.equal(canManageOpsLifecycle(raised({ issue_status: status })), !CLOSED_STATUSES.includes(status));
+  }
+  assert.equal(canManageOpsLifecycle(null), false);
 });
 
 test('Raised issues block validation and KAM feedback until they are picked', () => {
