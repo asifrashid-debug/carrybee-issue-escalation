@@ -190,6 +190,28 @@ html[data-theme=dark] .id-field .inp{background:#0E0F12;border-color:#2A2E36;col
   .id-side-col .id-info-card:last-child:nth-child(odd){grid-column:1/-1}
 }
 
+/* Browser zoom and short laptop windows reduce the CSS viewport height without
+   changing the drawer's content. In that state a fixed header plus footer can
+   leave no usable content area (and can push the footer off-screen). Let the
+   whole drawer scroll instead, keeping the actions reachable in a sticky footer. */
+@media (max-height:760px) and (min-width:641px){
+  .id-drawer{overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  .id-drawer-head{flex:0 0 auto}
+  .id-topbar{padding:12px 20px 0}
+  .id-hero{padding:10px 20px 0}
+  .id-hero h2{font-size:24px}
+  .id-hero-sub{font-size:14px}
+  .id-hero-meta{font-size:12px}
+  .id-stepper{margin-top:12px}
+  .id-sla-strip{margin-top:12px}
+  .id-sla-item{padding:8px 10px}
+  .id-next{margin:10px 20px 12px;padding:10px 12px}
+  .id-tabs-wrap{padding:0 20px}
+  .id-tabs button{height:42px}
+  .id-content{flex:0 0 auto;overflow:visible;padding:18px 20px 96px;scrollbar-gutter:auto}
+  .id-footer{position:sticky;bottom:0;z-index:6;padding:10px 20px;box-shadow:0 -6px 18px -14px rgba(15,23,42,.45)}
+}
+
 @media (max-width:640px){
   .id-scrim{display:none!important}
   /* On small screens the drawer is the scroll container. A fixed header plus a

@@ -107,8 +107,13 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
 
   function jump(id) {
     const el = document.getElementById(id);
-    const box = el?.closest('.id-content');
-    if (!el || !box) return;
+    const content = el?.closest('.id-content');
+    if (!el || !content) return;
+    // Normally the content pane scrolls. Phone and zoomed/short-viewport layouts
+    // make the drawer itself the scroll container, so jump there instead.
+    const contentScrolls = ['auto', 'scroll'].includes(getComputedStyle(content).overflowY);
+    const box = contentScrolls ? content : el.closest('.id-drawer');
+    if (!box) return;
     const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 18;
     box.scrollTo({ top, behavior: 'smooth' });
   }
