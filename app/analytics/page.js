@@ -71,7 +71,8 @@ export default function Analytics() {
             { label: 'Response rate (2h)', value: fmtPct(data.lifecycle.responseRatePct), sub: `Median first reply ${fmtH(data.lifecycle.medianResponseHours)}`, icon: 'sla' },
             { label: 'Pick rate (4h)', value: fmtPct(data.lifecycle.pickRatePct), sub: `Median pick ${fmtH(data.lifecycle.medianPickHours)}`, icon: 'escalation' },
             { label: 'Resolution rate', value: fmtPct(data.lifecycle.resolutionRatePct), sub: `Median resolve ${fmtH(data.lifecycle.medianResolutionHours)}`, icon: 'sla' },
-            { label: 'Closing rate', value: fmtPct(data.lifecycle.closingRatePct), sub: `Median close ${fmtH(data.lifecycle.medianCloseHours)} · ${fmtN(data.lifecycle.resolvedNotClosed)} resolved, awaiting close`, icon: 'followup' },
+            { label: 'Closing rate', value: fmtPct(data.lifecycle.closingRatePct), sub: `Median close ${fmtH(data.lifecycle.medianCloseHours)} · ${fmtN(data.lifecycle.resolvedNotClosed)} awaiting close`, icon: 'followup' },
+            { label: 'Re-escalated', value: fmtN(data.lifecycle.reescalatedCount), sub: `${fmtPct(data.lifecycle.reescalatedPct)} of total issues`, icon: 'breach', good: false },
           ])} />
         </div>
       )}
