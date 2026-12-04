@@ -19,7 +19,7 @@ test('the TNL branch in sheets.js does not call the route script', () => {
   const fields = src.slice(src.indexOf('async function pushRouteFields'), src.indexOf('export async function readSheetOps'));
   const directPush = push.slice(0, push.indexOf('const res = await callRouteScript'));
   const directFields = fields.slice(0, fields.indexOf('const res = await callRouteScript'));
-  assert.match(directPush, /writeEscToSheet\(esc, sid\)/);
+  assert.match(directPush, /writeEscToSheet\(esc, sid, \{ timeoutMs \}\)/);
   assert.match(directFields, /not_on_sheet/);
   assert.doesNotMatch(directPush + directFields, /callRouteScript/);
 });

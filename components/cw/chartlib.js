@@ -64,6 +64,7 @@ function wave(o){
 
 /* Mini wave for KPI cards: no axes */
 function spark(data, color){
+  if(!Array.isArray(data) || data.length < 2 || !data.every(Number.isFinite)) return '';
   const W = 160, H = 40;
   const max = Math.max(...data), min = Math.min(...data), span = (max - min) || 1;
   const pts = data.map((v, i) => [i * W / (data.length - 1), 4 + (H - 8) * (1 - (v - min) / span)]);

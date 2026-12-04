@@ -1,6 +1,10 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import { formatDhaka, hoursSince } from '../lib/time';
+arena/b0af6070-carrybee-issue-escalation
+=======
+import { PriPill, SlaPill, StatusPill, Zc } from './TrackerPills';
+main
 import { canPick } from '../lib/roles';
 import { PICK_JUSTIFICATION_REASONS } from '../lib/pickSla';
 import { getMe } from './cw/meClient';
@@ -72,6 +76,7 @@ function TL({ id, state, title, meta, action, children }) {
 export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen }) {
   const [d, setD] = useState(null);
   const [plan, setPlan] = useState(null);
+  const [planPermissions, setPlanPermissions] = useState({ kam: false, cm: false });
   const [err, setErr] = useState(null);
   const [msg, setMsg] = useState(null);
   const [drafts, setDrafts] = useState({});
@@ -95,13 +100,18 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
       setD({ data: ja.data, audit: ja.audit || [], feedback: ja.feedback || null, pick: ja.pick || null });
       getMe().then((me) => markTrackerSeen(me?.email, ja.data)).catch(() => {});
       setPlan(b.ok ? jb.plan : null);
+      setPlanPermissions(b.ok ? (jb.permissions || { kam: false, cm: false }) : { kam: false, cm: false });
     } catch (e) {
       setErr(String(e.message || e));
     }
   }, [issueId]);
 
   useEffect(() => {
+arena/b0af6070-carrybee-issue-escalation
     setD(null); setPlan(null); setMsg(null); setErr(null); setDrafts({}); setTab('overview');
+=======
+    setD(null); setPlan(null); setPlanPermissions({ kam: false, cm: false }); setMsg(null); setErr(null); setDrafts({}); setTab('case');
+main
     load();
   }, [issueId, load]);
 
@@ -396,6 +406,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
                       />
                       {isCmFunctionViewer && plan.cm.map((c, i) => (
                         <TL
+arena/b0af6070-carrybee-issue-escalation
                           key={i}
                           state={FU_STATE[c.status] || 'wait'}
                           title={`CM ${['1st', '2nd', '3rd'][i]} follow-up`}
@@ -421,6 +432,32 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
                   { label: 'Open for', value: `${Math.round(age)}h` },
                 ]} />
               </InfoCard>
+=======
+                          id="sec-followups"
+                          state={FU_STATE[kamStatus(plan.kam)]}
+                          title="KAM follow-up"
+                          meta={`${FU_LABEL[kamStatus(plan.kam)]}${plan.kam.dueAt ? ` · due ${formatDhaka(plan.kam.dueAt)}` : ''}${plan.kam.hiddenReason && kamStatus(plan.kam) === 'hidden' ? ` · ${plan.kam.hiddenReason}` : ''}`}
+                          action={!hubReadOnly && planPermissions.kam && plan.kam.available && !plan.kam.done
+                            ? <button type="button" className="btn y sm" disabled={!!busy} onClick={() => followup(0)}>{busy === 'fu-0' ? 'Recording…' : 'Record'}</button>
+                            : null}
+                        />
+                        {isCmFunctionViewer && plan.cm.map((c, i) => (
+                          <TL
+                            key={i}
+                            state={FU_STATE[c.status] || 'wait'}
+                            title={`CM ${['1st', '2nd', '3rd'][i]} follow-up`}
+                            meta={`${FU_LABEL[c.status] || c.status}${c.dueAt ? ` · due ${formatDhaka(c.dueAt)}` : ''}`}
+                            action={!hubReadOnly && planPermissions.cm && c.unlocked && !c.done
+                              ? <button type="button" className="btn y sm" disabled={!!busy} onClick={() => followup(i + 1)}>{busy === `fu-${i + 1}` ? 'Recording…' : 'Record'}</button>
+                              : null}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </ol>
+                </>
+              )}
+main
 
               <InfoCard title="Escalation layers">
                 <ul className="id-activity-list">

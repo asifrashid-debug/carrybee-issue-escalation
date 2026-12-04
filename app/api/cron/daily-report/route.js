@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '../../../../lib/supabase';
+import { BACKGROUND_API_TIMEOUT_MS, supabaseAdmin } from '../../../../lib/supabase';
 import { buildDailyReport, buildMessages } from '../../../../lib/dailyReport';
 import { sendAll, mailerConfigured } from '../../../../lib/mailer';
 
@@ -31,7 +31,7 @@ export async function GET(req) {
     return NextResponse.json({ error: 'Email not configured (GMAIL_USER / GMAIL_APP_PASSWORD)' }, { status: 500 });
   }
   try {
-    const sb = supabaseAdmin();
+    const sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS });
     const now = new Date();
     const [escalations, usersRes, hubsRes, catsRes] = await Promise.all([
       loadAll(sb),
@@ -47,7 +47,7 @@ export async function GET(req) {
     if (dry) {
       return NextResponse.json({ dry: true, recipients: messages.map((m) => ({ to: m.to, subject: m.subject })), portfolio: report.portfolio });
     }
-    const results = await sendAll(messages);
+    const results = await sendAll(messages, { timeoutMs: BACKGROUND_API_TIMEOUT_MS });
     const failed = results.filter((r) => !r.ok);
     return NextResponse.json({ sent: results.length - failed.length, failed, portfolio: report.portfolio, at: now.toISOString() }, { status: failed.length ? 207 : 200 });
   } catch (err) {

@@ -1,6 +1,8 @@
 'use client';
 import { useId } from 'react';
 import { Spark } from './charts';
+import { PRI_NAME, PRI_CLASS, SLA_PILL, STAT_PILL } from '../lib/trackerPillMaps.mjs';
+export { PRI_NAME, PRI_CLASS, SLA_PILL, STAT_PILL } from '../lib/trackerPillMaps.mjs';
 
 // Shared building blocks for the v7 page layout (ported from the v5 demo).
 // Every page wraps its markup in <div className="dm"> so the demo styles in app/demo.css apply only there.
@@ -181,22 +183,17 @@ export function LineChart({ labels, series, max, h = 230, step }) {
 }
 
 // Priority word for the P-scale (Critical is P1, Urgent is P2, Regular is P3).
-export const PRI_NAME = { P1: 'Critical', P2: 'Urgent', P3: 'Regular', P4: 'Regular' };
-export const PRI_CLASS = { P1: 'p-crit', P2: 'p-urg', P3: 'p-reg', P4: 'p-reg' };
-
 export function PriPill({ p }) {
   if (!p) return <span className="pillc p-reg">—</span>;
   return <span className={`pillc ${PRI_CLASS[p] || 'p-reg'}`}>{p} · {PRI_NAME[p] || ''}</span>;
 }
 
 // Live SLA state (ok, risk, br) in the demo's pill wording.
-export const SLA_PILL = { ok: ['OK', 'p-ok'], risk: ['AT RISK', 'p-risk'], br: ['BREACHED', 'p-br'] };
 export function SlaPill({ state }) {
   const [label, cls] = SLA_PILL[state] || SLA_PILL.ok;
   return <span className={`pillc ${cls}`}>{label}</span>;
 }
 
-export const STAT_PILL = { Open: 'p-open', Reopened: 'p-re', Resolved: 'p-res', Closed: 'p-res' };
 export function StatusPill({ s }) {
   return <span className={`pillc ${STAT_PILL[s] || 'p-reg'}`}>{s || '—'}</span>;
 }

@@ -175,7 +175,7 @@ test('division webhook applies the Final Response guard before the DB write', ()
 test('division webhook pushes the applied changes to OSD Active (pushFields), after the DB write', () => {
   const src = read('app/api/webhook/division-sheet/route.js');
   assert.match(src, /import \{ pushFields \} from '..\/..\/..\/..\/lib\/sheets'/);
-  assert.match(src, /await pushFields\(res\.updated, osdFields\)/);
+  assert.match(src, /await pushFields\(res\.updated, osdFields, null, \{ timeoutMs: BACKGROUND_API_TIMEOUT_MS \}\)/);
   assert.ok(src.indexOf('applyRowChanges(') < src.indexOf('pushFields(res.updated'), 'OSD push must follow the DB write');
   assert.ok(src.indexOf('pushFields(res.updated') < src.indexOf('batchByOption(sid, writes)'), 'OSD push before the division stamp');
   assert.match(src, /osd_sync_error/);

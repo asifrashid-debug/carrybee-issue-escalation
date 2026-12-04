@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '../../../../lib/supabase';
+import { BACKGROUND_API_TIMEOUT_MS, supabaseAdmin } from '../../../../lib/supabase';
 import { mapLegacyRow } from '../../../../lib/legacyImport';
 import { appendLegacyRows, withDerived } from '../../../../lib/sheets';
 
@@ -19,7 +19,7 @@ export async function POST(req) {
   const rows = Array.isArray(body.rows) ? body.rows : [];
   if (rows.length > MAX_ROWS) return NextResponse.json({ error: `Max ${MAX_ROWS} rows per request` }, { status: 400 });
   const dryRun = body.dryRun === true;
-  const sb = supabaseAdmin();
+  const sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS });
 
   const { data: hubs, error: hubErr } = await sb.from('hub_master').select('hub_name').limit(1000);
   if (hubErr) return NextResponse.json({ error: hubErr.message }, { status: 500 });
@@ -67,7 +67,7 @@ export async function POST(req) {
   if (toSheet.length) {
     const { data: full, error: fullErr } = await sb.from('escalations').select('*').in('issue_id', toSheet);
     if (fullErr) return NextResponse.json({ error: fullErr.message }, { status: 500 });
-    const derived = await Promise.all((full || []).map((e) => withDerived(e)));
+    const derived = await Promise.all((full || []).map((e) => withDerived(e, { timeoutMs: BACKGROUND_API_TIMEOUT_MS })));
     const byZone = new Map();
     for (const e of derived) {
       if (!byZone.has(e.zone)) byZone.set(e.zone, []);
@@ -75,7 +75,7 @@ export async function POST(req) {
     }
     for (const [zone, escs] of byZone) {
       try {
-        const placed = await appendLegacyRows(zone, escs);
+        const placed = await appendLegacyRows(zone, escs, { timeoutMs: BACKGROUND_API_TIMEOUT_MS });
         const now = new Date().toISOString();
         for (const p of placed) {
           await sb.from('escalations').update({ sheet_row_number: p.row, last_synced_at: now }).eq('issue_id', p.issue_id);

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { google } from 'googleapis';
+import { loadGoogle } from '../../../../lib/googleLazy.js';
 import { requireUser, requireRole } from '../../../../lib/session';
 import { gmailEnvStatus, sameMailbox, hasReadonlyScope, describeGoogleError } from '../../../../lib/gmailCheck.mjs';
 
@@ -17,6 +17,7 @@ export async function GET() {
     return NextResponse.json({ ok: false, step: 'config', env, error: `Missing in Vercel: ${env.missing.join(', ')}` });
   }
 
+  const google = await loadGoogle();
   const client = new google.auth.OAuth2(process.env.GOOGLE_OAUTH_CLIENT_ID, process.env.GOOGLE_OAUTH_CLIENT_SECRET);
   client.setCredentials({ refresh_token: process.env.GMAIL_OAUTH_REFRESH_TOKEN });
 

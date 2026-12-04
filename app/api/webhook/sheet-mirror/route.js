@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseOsdAdmin } from '../../../../lib/supabaseOsd';
+import { BACKGROUND_API_TIMEOUT_MS } from '../../../../lib/fetchTimeout.mjs';
 import { mapOperationalRow } from '../../../../lib/osdSheetMapping.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -35,7 +36,7 @@ export async function POST(req) {
   }
 
   let sb;
-  try { sb = supabaseOsdAdmin(); }
+  try { sb = supabaseOsdAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS }); }
   catch (error) { return json({ error: error.message }, 503); }
 
   const operationalTable = sheetTitle === 'Active' ? 'osd_escalations'

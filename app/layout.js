@@ -7,7 +7,9 @@ import './analytics-v2.css';
 import AppHeader from '../components/AppHeader';
 import PageMotion from '../components/PageMotion';
 import InstallApp from '../components/InstallApp';
+import WebVitals from '../components/WebVitals';
 import { sprite } from '../components/cw/chartlib';
+import { Analytics } from '@vercel/analytics/next';
 import localFont from 'next/font/local';
 
 const inter = localFont({
@@ -55,6 +57,8 @@ export default function RootLayout({ children }) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body>
+        <WebVitals />
+        <Analytics />
         <div dangerouslySetInnerHTML={{ __html: sprite() }} />
         <div className="shell">
           <AppHeader />

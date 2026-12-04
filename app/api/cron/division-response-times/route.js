@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabaseAdmin } from '../../../../lib/supabase';
+import { BACKGROUND_API_TIMEOUT_MS, supabaseAdmin } from '../../../../lib/supabase';
 import { sheetsClient, withRetry } from '../../../../lib/divisionSync';
 import { DIVISIONS, divisionSheetId } from '../../../../lib/divisionRows.mjs';
 import { mirrorDivisionResponseTimes } from '../../../../lib/divisionResponseTimeMirror.mjs';
@@ -32,7 +32,7 @@ export async function GET(req) {
   const startedAt = new Date().toISOString();
   let sb = null;
   if (schedule) {
-    try { sb = supabaseAdmin(); } catch (e) { console.error('division response mirror init failed:', e?.message || e); }
+    try { sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS }); } catch (e) { console.error('division response mirror init failed:', e?.message || e); }
     await recordRun(sb, { started_at: startedAt, schedule, status: authorized ? 'started' : 'unauthorized' });
   }
   if (!authorized) {
@@ -45,8 +45,8 @@ export async function GET(req) {
   }
   const dryRun = url.searchParams.get('dry') === '1';
   const list = requested ? [requested] : DIVISIONS;
-  if (!sb) sb = supabaseAdmin();
-  const sheets = sheetsClient();
+  if (!sb) sb = supabaseAdmin({ timeoutMs: BACKGROUND_API_TIMEOUT_MS });
+  const sheets = sheetsClient(BACKGROUND_API_TIMEOUT_MS);
   const nowIso = new Date().toISOString();
   const results = [];
   for (const division of list) {

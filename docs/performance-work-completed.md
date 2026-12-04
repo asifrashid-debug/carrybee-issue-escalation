@@ -1,139 +1,28 @@
-# Performance audit — work completed
+# Performance audit — work status
 
-Date: 2026-12-02
+Updated: 2026-12-02
 Branch: `arena/2c92348c-carrybee-issue-escalation`
-Pull request: [#59](https://github.com/asifrashid-debug/carrybee-issue-escalation/pull/59)
+Pull request: [#62](https://github.com/asifrashid-debug/carrybee-issue-escalation/pull/62)
 
-## Purpose
+## Current implementation
 
-This document records what has been completed so far in the performance review of the CarryBee Issue Escalation Tracker. It is a progress record, not the final optimization report.
+- Tracker badge uses DB-side candidate filtering, the shared route predicate, wildcard KAM-name matching, exact fallback for small candidate sets, and a capped newest-first seen map. Same-fixture tests cover whitespace-only layer responses, multi-word names, aliases, and changed fingerprints. Live validation remains pending; runnable SQL is in [performance-report-what-was-done.md](./performance-report-what-was-done.md).
+- Escalation list projections are defined in `lib/escalationCardColumns.mjs` and tested against tracker/CSV/IR card consumers. Drawers fetch detail-only data from the per-issue endpoint.
+- Route and IR analytics conditionally request exact counts and bound later page reads to four concurrent requests.
+- Login uses a route-specific neutral loading state.
+- Shared demo/`TrackerPills` maps match `main`: P1 → Critical (`p-crit`), P2 → Urgent (`p-urg`), P3/P4 → Regular (`p-reg`). `app/page.js` retains an independent local `PRI_PILL` map for its tracker card styling.
+- Logo CSS preserves intrinsic ratios. Bundle budget checking is CI-only and runs after the production build; it is not integrated into `npm run build`.
+- First-party Web Vitals reporting is implemented. Migration 038 contains SQL-only indexes and remains unapplied.
+- User-facing outbound requests default to 15 seconds (`OUTBOUND_API_TIMEOUT_MS`); background cron/import/sheet-sync and Drive/Gmail attachment work defaults to 60 seconds (`BACKGROUND_API_TIMEOUT_MS`). Both durations are environment-configurable. Middleware role lookup failures return 503.
+- The service worker serves `/_next/static/` cache-first without background refetch, revalidates non-fingerprinted cached resources, removes old `cb-static-*` caches on activation, and caps the current static cache at 100 Next static entries (pruned on activation and each cache write).
+- Virtualization and `@tanstack/react-virtual` are removed. The named row/action components are statically imported; memoization remains. Queue charts were restored inline after the dynamic split produced no measurable CLS improvement.
 
-The detailed checklist assessment and implementation order are in [performance-audit-plan.md](./performance-audit-plan.md).
+## Verification and performance evidence
 
-## Summary
+Verification after restoring inline charts: `npm test` passed 939/939, `npm run build` passed, `npm run check:bundle` passed at 1,295.6 KiB raw / 395.9 KiB gzip across 32 chunks (largest chunk 229.0 KiB), and `git diff --check` passed.
 
-The application has been audited and a repeatable local measurement setup has been created. Baseline browser, JavaScript, API and database evidence has been collected, and the findings have been converted into a phased plan.
+The analyzer reports and Chrome trace were collected, but do not diagnose Lighthouse TBT, which remains roughly 6.1–7.3 seconds in recent runs. The profile report records top sampled scripts/functions and explicitly treats them as attribution, not a confirmed root cause. Three inline-chart and three split-chart Lighthouse runs all had CLS 0.198; LCP and TBT varied in both directions.
 
-**No production optimization has been implemented yet.** There are no runtime code changes, database migrations, environment-variable changes, or new services in this PR. The only repository change is documentation. Optimization work is waiting for approval of the plan and confirmation of the 31-item numbering.
+## Scope and operator actions
 
-## Work completed
-
-### 1. Repository and stack review
-
-- Confirmed Next.js 16.4.6 App Router, React 19.3.1 and Supabase/PostgREST.
-- Reviewed Vercel `sin1`, Cloudflare/OpenNext configuration, cron schedules and security headers.
-- Confirmed Google Sheets, Gmail, Drive, nodemailer and Web Push integrations.
-- Confirmed there is no Redis or dedicated worker. An existing Supabase-backed sheet queue has leases, retries and a cron drain, so another queue is not justified.
-- Reviewed the tracker, analytics, IR, Central Sort, TNL, Ops-KAM, masters, export, notification, badge, feedback, SLA, cron and sheet-sync paths.
-
-### 2. Build and test verification
-
-- Installed the locked dependencies with `npm ci`.
-- Ran the test suite: **926/926 tests passed**.
-- Ran production builds successfully, including TypeScript and static generation.
-- The only build warning is the existing Next.js `middleware`-to-`proxy` deprecation warning.
-
-### 3. Local measurement environment
-
-A local-only harness was created outside the repository to make measurements repeatable:
-
-- Supabase-compatible mock with deterministic data: **12,000 escalations** and **3,000 Ops Issues**.
-- Real production Next.js server on port 3000.
-- Chromium and Lighthouse mobile measurements.
-- Authenticated browser sessions using a mock Supabase cookie.
-- API timing scripts using the same data and production server.
-
-This harness is not part of the PR. Its measurements are useful for before/after comparisons, but **local API timings are not production Vercel + Supabase latency**.
-
-### 4. Baseline measurements
-
-#### Lighthouse, mobile emulation, production build
-
-| Route | Score | FCP | LCP | TBT | CLS | Transfer |
-|---|---:|---:|---:|---:|---:|---:|
-| `/` | 59 | 1.0 s | 3.3 s | 5,540 ms | 0.013 | 418 KiB |
-| `/analytics` | 84 | 1.0 s | 1.0 s | 300 ms | 0.192 | 388 KiB |
-| `/dashboard` | 54 | 1.0 s | 1.0 s | 2,210 ms | 0.355 | 341 KiB |
-| `/ir` | 66 | 1.0 s | 3.3 s | 1,140 ms | 0.096 | 406 KiB |
-| `/kam/issues` | 63 | 1.0 s | 3.3 s | 2,310 ms | 0 | 361 KiB |
-| `/login` | 73–74 | 0.9 s | 0.9 s | 1,640–1,690 ms | 0.038 | 249 KiB |
-
-#### JavaScript
-
-- `/` first-load JavaScript: **787,951 bytes uncompressed**, approximately **300.5 KiB transferred**.
-- `/analytics`: **792,439 bytes uncompressed**.
-- `/dashboard`: **768,512 bytes uncompressed**.
-- A **242,825-byte Supabase browser chunk** is loaded on every route, including `/login`.
-- On `/login`, Lighthouse attributes approximately **60 KiB of unused JavaScript** to that chunk.
-
-#### API timings, local production server and mock
-
-| Endpoint | Time | Response |
-|---|---:|---:|
-| `/api/analytics` | 510–638 ms | 33 KiB |
-| `/api/escalations?pageSize=20` | 73 ms | 41.7 KiB |
-| `/api/escalations?pageSize=20&zone=ISD` | 36 ms | 41.7 KiB |
-| `/api/escalations?pageSize=100&view=unpicked` | 65 ms | 205.3 KiB |
-| `/api/ops-issues?size=100` | 35 ms | 58.8 KiB |
-| `/api/route-analytics?route=central_sort` | 49 ms | 1.9 KiB |
-| `/api/ir/analytics` | 72 ms | 1.6 KiB |
-| `/api/kam/analytics?source=hub` | 79 ms | 0.8 KiB |
-| `/api/tracker-badge` | 113 ms | 0 KiB |
-| `/api/notifications` | 15 ms | 0 KiB |
-| `/api/masters` | 27 ms | 26.7 KiB |
-
-### 5. Main findings
-
-1. **Shared Supabase JavaScript:** `AppHeader` imports `createBrowserClient` only to sign out. This places the Supabase browser SDK on every route.
-2. **Large list payloads:** `/api/escalations` uses `select('*')`, returning long text fields that the card list does not need.
-3. **Badge query cost:** `/api/tracker-badge` reads all matching MX rows before applying exact in-memory filtering.
-4. **Sequential analytics reads:** route and IR analytics read 1,000-row pages sequentially; `/api/analytics` also computes over the full selected range.
-5. **Index coverage:** only six explicit secondary indexes exist beyond the base schema. Hot filters and sorts do not have matching composite or partial indexes.
-6. **Fonts and images:** Google Fonts are loaded through a render-blocking third-party stylesheet. Logos are 1415×361 but displayed at 20–24 px high, and both variants can be downloaded.
-7. **Avoidable browser work:** tracker search requests on every keystroke; badge timers continue in hidden tabs.
-8. **No browser observability:** no Web Vitals reporting, API timing instrumentation or bundle-size budget was found.
-
-### 6. Existing good patterns confirmed
-
-These should be preserved rather than replaced:
-
-- Lazy `googleapis` and JSZip loading.
-- Dynamic `IssueDrawer`.
-- Shared `/api/me` request deduplication.
-- 30-second analytics micro-cache with bounded windows.
-- Debounced merchant and Ops-KAM searches.
-- Visibility-aware tracker list polling.
-- Bounded notification and sync-health reads.
-- Batched/settled Web Push delivery.
-- Leased, retrying and idempotent sheet queue behavior.
-- Parallel list, resolved-count and category lookups in the escalations API.
-
-### 7. Documentation and PR
-
-- Created `docs/performance-audit-plan.md` with the applicability matrix and impact/effort order.
-- Created this work-completed record.
-- Removed the temporary untracked `app/api/debug-fetch` diagnostic route before committing.
-- Opened PR [#59](https://github.com/asifrashid-debug/carrybee-issue-escalation/pull/59) from `arena/2c92348c-carrybee-issue-escalation` into `main`.
-
-## What has not been done
-
-- No optimization item has been implemented or marked `done` yet.
-- No production database has been queried or changed.
-- No index migration has been applied or validated with production `EXPLAIN` output.
-- No production Vercel/Supabase latency or real-user Web Vitals have been measured.
-- No environment variables, infrastructure, Redis, queues, CDN or paid services have been added.
-- No final before/after optimization report exists yet; that requires implementation and re-measurement.
-
-## Next steps
-
-1. Confirm the 31-item numbering. The original numbered checklist was not available in the repository, so the plan uses a reconstructed mapping based on the five requested categories.
-2. Approve the phased plan in `docs/performance-audit-plan.md`.
-3. Implement approved items in small, separate commits, starting with:
-   - removing the shared Supabase browser SDK from `AppHeader`;
-   - correctly sizing logo assets;
-   - self-hosting/subsetting fonts;
-   - search debounce and visibility-aware badge polling;
-   - explicit list-column projections.
-4. Run tests, production builds and targeted manual verification for each item.
-5. Re-run the same Lighthouse, bundle and API measurements and publish the before/after table.
-6. Treat DB indexes and larger analytics/bulk-write changes as separate reviewed work, with exact migration steps and production query-plan evidence.
+No database migration was executed. Run the live badge-filter SQL in the intended populated project. Do not apply `supabase/migrations/038_analytics_route_indexes.sql` or merge PR #62 without authorization. The untracked PDF performance summary is not modified or included.
