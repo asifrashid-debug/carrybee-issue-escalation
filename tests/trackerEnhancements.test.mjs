@@ -98,6 +98,20 @@ test('admin Data Archive archives a Dhaka-day range out of the tracker and sheet
   assert.match(route, /readAllPages/);
   // Archived rows stay readable here.
   assert.match(route, /archived_rows/);
+  // Stop/undo: unarchive clears flags, cancels queued blanks, re-queues writes for executed blanks.
+  assert.match(route, /action === 'unarchive'/);
+  assert.match(route, /async function unarchive\(/);
+  assert.match(route, /update\(\{ is_archived: false \}\)/);
+  assert.match(route, /\.eq\('payload->>blank', 'true'\)/);
+  assert.match(route, /blank_jobs_cancelled/);
+  assert.match(route, /restore_jobs/);
+  // Restore set comes from executed blank jobs (status success), not from the archive flag.
+  assert.match(route, /\.eq\('status', 'success'\)/);
+  // Archive POST now carries an explicit action.
+  assert.match(admin, /action: 'archive'/);
+  assert.match(admin, /action: 'unarchive'/);
+  assert.match(admin, /runUnarchive/);
+  assert.match(admin, /Unarchive all archived/);
 });
 
 test('sheet layer keeps archived issues out and blanks their rows in place', () => {
