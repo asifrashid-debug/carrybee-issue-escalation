@@ -114,6 +114,32 @@ test('admin Data Archive archives a Dhaka-day range out of the tracker and sheet
   assert.match(admin, /Unarchive all archived/);
 });
 
+test('active queue excludes resolved issues; Resolved view separates them; bulk resolve is team leads', () => {
+  const route = read('app/api/escalations/route.js');
+  // Default queue (and the Open KPI) share the isResolutionComplete test; explicit status filters win.
+  assert.match(route, /const defaultQueue = !view \|\| view === 'all';/);
+  assert.match(route, /const explicitStatus = /);
+  assert.match(route, /view === 'open' \|\| \(defaultQueue && !explicitStatus\)/);
+  // The separated Resolved view is the exact complement.
+  assert.match(route, /view === 'resolved'/);
+  assert.match(route, /completed_at\.not\.is\.null/);
+  const bulk = read('app/api/escalations/bulk-resolve/route.js');
+  assert.match(bulk, /\['team_lead', 'admin'\]\.includes\(session\.role\)/);
+  assert.match(bulk, /Only team leads can bulk resolve/);
+  assert.match(bulk, /issue_status: 'Closed'/);
+  assert.match(bulk, /BULK_LIMIT/);
+  // Bulk feedback Resolved now closes the issue (mirrors the single-issue PATCH).
+  const fb = read('app/api/escalations/bulk-feedback/route.js');
+  assert.match(fb, /patch\.issue_status = 'Closed'/);
+  assert.match(fb, /patch\.issue_status = 'Reopened'/);
+  const page = read('app/page.js');
+  assert.match(page, /\{ key: 'all', label: 'Active issues', n: k\?\.open \}/);
+  assert.match(page, /\{ key: 'resolved', label: 'Resolved', n: k\?\.resolved \}/);
+  assert.match(page, /canBulkResolve/);
+  assert.match(page, /\/api\/escalations\/bulk-resolve/);
+  assert.match(page, /Mark resolved/);
+});
+
 test('sheet layer keeps archived issues out and blanks their rows in place', () => {
   const jobs = read('lib/sheetJobs.js');
   assert.match(jobs, /payload\?\.blank/);

@@ -27,11 +27,21 @@ export async function POST(req) {
   const failed = [];
   for (const cur of plan.allowed) {
     const patch = { kam_feedback_status: body.outcome, feedback_given_at: now, row_version: (cur.row_version || 1) + 1 };
+    // Same as the single-issue PATCH: a Resolved feedback closes the issue, Not Resolved reopens it —
+    // so bulk-resolved issues leave the active queue exactly like individually resolved ones.
+    const audits = [{ issue_id: cur.issue_id, field_name: 'kam_feedback_status', old_value: cur.kam_feedback_status, new_value: body.outcome, actor_email: session.email, source: 'tracker_bulk' }];
+    if (body.outcome === 'Resolved' && cur.issue_status !== 'Closed') {
+      patch.issue_status = 'Closed';
+      audits.push({ issue_id: cur.issue_id, field_name: 'issue_status', old_value: cur.issue_status, new_value: 'Closed', actor_email: session.email, source: 'tracker_bulk' });
+    } else if (body.outcome === 'Not Resolved' && cur.issue_status === 'Closed') {
+      patch.issue_status = 'Reopened';
+      audits.push({ issue_id: cur.issue_id, field_name: 'issue_status', old_value: cur.issue_status, new_value: 'Reopened', actor_email: session.email, source: 'tracker_bulk' });
+    }
     const { data, error: upErr } = await sb.from('escalations').update(patch).eq('issue_id', cur.issue_id).select().single();
     if (upErr) { failed.push({ issue_id: cur.issue_id, reason: upErr.message }); continue; }
-    await sb.from('audit_log').insert({ issue_id: cur.issue_id, field_name: 'kam_feedback_status', old_value: cur.kam_feedback_status, new_value: body.outcome, actor_email: session.email, source: 'tracker_bulk' });
+    await sb.from('audit_log').insert(audits);
     try {
-      const r = await pushFields(data, ['kam_feedback_status']);
+      const r = await pushFields(data, patch.issue_status ? ['kam_feedback_status', 'issue_status'] : ['kam_feedback_status']);
       await sb.from('escalations').update({ last_synced_at: new Date().toISOString(), sheet_row_number: r.row }).eq('issue_id', cur.issue_id);
       await sb.from('sync_log').insert({ direction: 'db_to_sheet', issue_id: cur.issue_id, status: 'success', payload: { action: r.action, row: r.row, bulk: true } });
     } catch (e) {

@@ -41,7 +41,7 @@ import {
 
 const PAGE = 20;
 const ZONES = ['ISD', 'OSD', 'CTG'];
-const LIST_VIEWS = ['mine', 'unpicked', 'awaiting', 'resolved_week', 'open', 'breaches', ESCALATED_VIEW];
+const LIST_VIEWS = ['mine', 'unpicked', 'awaiting', 'resolved_week', 'resolved', 'open', 'breaches', ESCALATED_VIEW];
 const OPS_STATUSES = ['New', 'Picked', 'In Progress', 'On Hold', 'Resolved', 'Unresolved'];
 // KAM-OPS segment tabs (update: role-based KAM / CM sections). KAM roles see the KAM tab, CM roles
 // the CM tab; every other role (ops, leads, admin) sees both.
@@ -190,6 +190,7 @@ export default function Tracker() {
   const canSeeFailures = ['team_lead', 'cm_lead', 'admin', 'management'].includes(user.role);
   const canSeePickFailures = ['cm_lead', 'admin', 'management'].includes(user.role);
   const isLead = ['team_lead', 'cm_lead', 'admin'].includes(user.role); // bulk KAM feedback: team leads, CM leads, admin
+  const canBulkResolve = ['team_lead', 'admin'].includes(user.role); // bulk resolve: team leads (and admin) only
   const filterCount = [prio, channel, istat, ostat].filter(Boolean).length;
   // Segment tabs per role: KAM roles get the KAM tab only, CM roles the CM tab only, everyone else both.
   const segTabs = !me ? [] : KAM_ROLES.includes(me.role) ? ['kam'] : CM_ROLES.includes(me.role) ? ['cm'] : ['kam', 'cm'];
@@ -362,6 +363,31 @@ export default function Tracker() {
     }
   }
 
+  // Team leads resolve selected issues in bulk (status only) — they leave the active queue at once.
+  async function bulkResolve() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const ok = window.confirm(`Mark ${ids.length} issue${ids.length === 1 ? '' : 's'} as resolved?\n\nThey leave the active queue and appear under the Resolved view.`);
+    if (!ok) return;
+    setBulkBusy(true);
+    setBulkMsg(null);
+    try {
+      const r = await fetch('/api/escalations/bulk-resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ issue_ids: ids }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Resolve failed.');
+      const parts = [`${j.updated.length} resolved`];
+      if (j.skipped.length) parts.push(`${j.skipped.length} skipped`);
+      if (j.failed.length) parts.push(`${j.failed.length} failed`);
+      setBulkMsg(`${parts.join(' · ')}.`);
+      setSelected(new Set());
+      load();
+    } catch (e) {
+      setBulkMsg(`Could not resolve: ${e.message}`);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   const pageIds = list.rows.map((r) => r.issue_id);
   const pageAllSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   function toggleSel(id) {
@@ -413,7 +439,7 @@ export default function Tracker() {
   const k = stats?.kpi;
   const zoneOpen = stats ? stats.zones.map((z) => `${z.zone}: ${fmtN(z.open)}`).join(' · ') : '';
   const lastSynced = updated ? formatDhaka(updated.toISOString()) : '—';
-  const showList = ['all', 'mine', 'unpicked', 'awaiting', 'resolved_week', 'open', 'breaches', ESCALATED_VIEW, 'failures', 'pick_failures'].includes(view);
+  const showList = ['all', 'mine', 'unpicked', 'awaiting', 'resolved_week', 'resolved', 'open', 'breaches', ESCALATED_VIEW, 'failures', 'pick_failures'].includes(view);
   const total = k?.total || 0;
   const stages = k ? [
     { label: 'Picked', value: k.picked },
@@ -425,10 +451,11 @@ export default function Tracker() {
   const zoneBarTotal = zoneBars.reduce((a, b) => a + b.value, 0) || 1;
   const priRows = (stats?.priorities || []).map((p) => ({ label: p.label, open: p.open, color: PRI_COLOR[p.label] }));
   const chipDefs = [
-    { key: 'all', label: 'All escalations', n: k?.total },
+    { key: 'all', label: 'Active issues', n: k?.open },
     { key: 'mine', label: 'My escalations', n: viewCounts.mine },
     { key: 'unpicked', label: 'Unpicked queue', n: k?.unpicked },
     { key: 'awaiting', label: 'Awaiting 1st response', n: k?.awaitingResponse },
+    { key: 'resolved', label: 'Resolved', n: k?.resolved },
     { key: 'resolved_week', label: 'Resolved this week', n: resolvedWeek },
     { key: ESCALATED_VIEW, label: 'Escalated', n: viewCounts[ESCALATED_VIEW] },
     { key: 'ISD', label: 'ISD zone', n: zoneTotal('ISD') },
@@ -606,12 +633,13 @@ export default function Tracker() {
             {view === 'pick_failures' && <div className="box box-bad" style={{ marginBottom: 12 }}>Pick failures: a CM member missed the pick SLA and did not justify it within 24h, twice. Raised to the CM Lead.</div>}
             {view === 'failures' && <div className="box box-bad" style={{ marginBottom: 12 }}>Feedback failures: the KAM or CM owner missed the 24h window after 2 justifications. Raised to the Team Lead to record feedback.</div>}
             {isLead && selected.size > 0 && (
-              <div className="bulk-bar" role="region" aria-label="Bulk KAM feedback">
+              <div className="bulk-bar" role="region" aria-label="Bulk actions">
                 <b>{selected.size} selected</b>
-                <button type="button" className="btn bee sm" disabled={bulkBusy} onClick={() => reviewBulk('Resolved')}>{bulkBusy ? 'Checking…' : 'Review: mark Resolved'}</button>
+                {canBulkResolve && <button type="button" className="btn bee sm" disabled={bulkBusy} onClick={bulkResolve}>{bulkBusy ? 'Working…' : `Mark resolved (${selected.size})`}</button>}
+                <button type="button" className="btn sm" disabled={bulkBusy} onClick={() => reviewBulk('Resolved')}>{bulkBusy ? 'Checking…' : 'Review: mark Resolved'}</button>
                 <button type="button" className="btn sm" disabled={bulkBusy} onClick={() => reviewBulk('Not Resolved')}>Review: mark Not Resolved</button>
                 <button type="button" className="btn sm" disabled={bulkBusy} onClick={() => { setSelected(new Set()); setReview(null); }}>Clear</button>
-                <span className="muted small">Team leads, CM leads, admin · up to 50 at a time</span>
+                <span className="muted small">Resolve: team leads, admin · Feedback: team leads, CM leads, admin · up to 50 at a time</span>
               </div>
             )}
             {isLead && review && (
@@ -656,7 +684,7 @@ export default function Tracker() {
             ) : (
             <div className="q icard-list" id="queue" aria-label="Escalation queue">
               {list.rows.length === 0 && !loading && (
-                <div className="card muted">{view === ESCALATED_VIEW ? 'No escalated issues. Issues escalated to IR, Central Sort or TNL appear here.' : view === 'failures' ? 'No feedback failures. Every owner is within the window or has given feedback.' : view === 'pick_failures' ? 'No pick failures. Every missed pick is justified or within its window.' : view === 'mine' ? 'No escalations are assigned to you.' : 'No issues match these filters.'}</div>
+                <div className="card muted">{view === ESCALATED_VIEW ? 'No escalated issues. Issues escalated to IR, Central Sort or TNL appear here.' : view === 'resolved' ? 'No resolved issues in this view.' : view === 'failures' ? 'No feedback failures. Every owner is within the window or has given feedback.' : view === 'pick_failures' ? 'No pick failures. Every missed pick is justified or within its window.' : view === 'mine' ? 'No escalations are assigned to you.' : 'No issues match these filters.'}</div>
               )}
               {list.rows.map((e) => {
                 const s = sla(e);

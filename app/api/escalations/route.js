@@ -18,7 +18,7 @@ import { nextCmOwner } from '../../../lib/cmAssign';
 import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteListFilter } from '../../../lib/irEscalation.mjs';
 import { routesForCategory, zoneSlaDays } from '../../../lib/categoryRouting.mjs';
 import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
-import { trackerUpdate, sortTrackerUpdates } from '../../../lib/trackerUpdates.mjs';
+import { trackerUpdate } from '../../../lib/trackerUpdates.mjs';
 import { evaluateTrackerRules, hasCurrentBreach } from '../../../lib/analyticsRules.js';
 import { consignmentHubError } from '../../../lib/reescalationIdentity.mjs';
 
@@ -74,11 +74,12 @@ export async function GET(req) {
   const from = (page-1)*pageSize, to = from+pageSize-1;
   const isIr = searchParams.get('route') === 'ir';
   const columns = isIr ? [...CARD_COLUMNS, ...IR_CARD_COLUMNS].join(',') : CARD_COLUMNS.join(',');
-  // Recently updated issues float above the created-at queue; cards additionally pin qualifying updates.
+  // Newest issue first, by creation only: an update to an existing issue must never move its card
+  // (KAM edits bump updated_at; ordering by it made cards jump to the top on every save).
   // Archived issues are out of the tracker entirely: they live in Admin & Masters (Data Archive) and the DB only.
   let q = sb.from('escalations').select(columns, { count: 'exact' })
     .eq('is_archived', false)
-    .order('updated_at', { ascending: false }).order('created_at', { ascending: false });
+    .order('created_at', { ascending: false });
   const eq = (k, col) => { const v = searchParams.get(k); if (v) q = q.eq(col, v); };
   eq('zone','zone'); eq('channel','channel'); eq('issue_status','issue_status'); eq('ops_issue_status','ops_issue_status');
   eq('ops_status','ops_status'); eq('validation','validation'); eq('priority_scale','priority_scale'); eq('week','week');
@@ -119,8 +120,18 @@ export async function GET(req) {
   if (view === 'unpicked') q = q.eq('cm_assigned', true).is('business_pick_time', null);
   if (view === 'awaiting') q = q.is('issue_response_datetime', null).neq('ops_issue_status','Resolved');
   if (view === 'resolved_week') { const d = new Date(); d.setDate(d.getDate()-7); q = q.eq('ops_issue_status','Resolved').gte('updated_at', d.toISOString()); }
-  // KPI "Open escalations": the same completion test as lib/categorySla isResolutionComplete.
-  if (view === 'open') q = q.neq('issue_status', 'Closed').neq('ops_issue_status', 'Resolved').neq('ops_status', 'Completed').is('completed_at', null);
+  // Active queue vs resolved: the default queue and the Open KPI share the isResolutionComplete test
+  // (lib/categorySla), so the list count always equals the tile. Resolved issues live in view='resolved'.
+  // An explicit status filter in the Filters panel wins — that is how you look at Closed issues on purpose.
+  const explicitStatus = searchParams.get('issue_status') || searchParams.get('ops_issue_status') || searchParams.get('ops_status');
+  const defaultQueue = !view || view === 'all';
+  if (view === 'open' || (defaultQueue && !explicitStatus)) {
+    q = q.neq('issue_status', 'Closed').neq('ops_issue_status', 'Resolved').neq('ops_status', 'Completed').is('completed_at', null);
+  }
+  // Separated resolved view: the exact complement of the active filter.
+  if (view === 'resolved') {
+    q = q.or('issue_status.eq.Closed,ops_issue_status.eq.Resolved,ops_status.eq.Completed,completed_at.not.is.null');
+  }
   // KPI "Current SLA overdue": SQL prefilters the rows that could possibly breach, then the exact
   // dashboard rules (lib/analyticsRules.js) decide membership below — counts match the KPI one for one.
   // Rules are evaluated as of the range end when a date range is set, like the analytics route does.
@@ -176,9 +187,8 @@ export async function GET(req) {
       evaluateTrackerRules(e, { now: evalNow, catIndex, followups: followupsByIssue.get(e.issue_id) || [] }),
     ));
     outCount = sourceRows.length;
-    sourceRows = sortTrackerUpdates(sourceRows, evalNow.getTime()).slice(from, to + 1);
-  } else {
-    sourceRows = sortTrackerUpdates(sourceRows, now.getTime());
+    // Candidates arrive in creation order (newest first) and keep it — updates never reorder the list.
+    sourceRows = sourceRows.slice(from, to + 1);
   }
   const rows = sourceRows.map((e) => {
     const r = resolutionCheck(e, catIndex, now.getTime());
