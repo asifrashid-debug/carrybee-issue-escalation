@@ -38,12 +38,15 @@ test('recent updates sort first, newest first, while other rows keep their order
   assert.deepEqual(sortTrackerUpdates(rows, NOW).map((r) => r.issue_id), ['newer-update', 'older-update', 'normal-1', 'normal-2']);
 });
 
-test('tracker API requests update timestamps and orders recently updated issues first', () => {
+test('tracker API keeps creation order — an update never moves a card, glow data still attached', () => {
   const src = readFileSync(new URL('../app/api/escalations/route.js', import.meta.url), 'utf8');
   for (const field of ['layer1_response_time', 'layer2_response_time', 'layer3_response_time', 'completed_at', 'updated_at']) {
     assert.ok(src.includes(`'${field}'`), `${field} should be selected`);
   }
-  assert.match(src, /\.order\('updated_at', \{ ascending: false \}\)/);
+  // Newest by creation only: ordering by updated_at made KAM edits float issues to the top.
+  assert.match(src, /\.order\('created_at', \{ ascending: false \}\)/);
+  assert.doesNotMatch(src, /\.order\('updated_at'/);
+  // The recent-update re-sort is gone from the route (the lib helper stays for its unit tests).
+  assert.doesNotMatch(src, /sortTrackerUpdates\(/);
   assert.match(src, /tracker_update: trackerUpdate\(e, now\.getTime\(\)\)/);
-  assert.match(src, /sortTrackerUpdates\(/);
 });
