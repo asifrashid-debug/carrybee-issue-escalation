@@ -498,6 +498,30 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
   );
 }
 
+// Search box owns its keystrokes: typing re-renders only this input, and the
+// query lifts 250ms after typing stops, so the KPIs and card list stay still.
+function KamSearchInput({ onQuery }) {
+  const [value, setValue] = useState('');
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const onChange = (e) => {
+    const v = e.target.value;
+    setValue(v);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => onQuery(v), 250);
+  };
+  return (
+    <input
+      type="search"
+      placeholder="Search ID, consignment or merchant"
+      aria-label="Search issues"
+      value={value}
+      onChange={onChange}
+      style={{ border: 0, background: 'transparent', outline: 'none', flex: 1, minWidth: 0, font: 'inherit', color: 'inherit' }}
+    />
+  );
+}
+
 export default function KamIssues() {
   // The page of issues, the counts for every tab, and the Raised references, all from the server.
   const [view, setView] = useState(null);
@@ -513,7 +537,6 @@ export default function KamIssues() {
   const [qd, setQd] = useState('');
   const [viewer, setViewer] = useState('');
   const [seen, setSeen] = useState(null);
-  const [q, setQ] = useState('');
   const [openId, setOpenId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(null);
@@ -524,21 +547,14 @@ export default function KamIssues() {
   const cardBusyRef = useRef(false);
   const queryStringRef = useRef('');
 
-  // The countdowns refresh every 30 seconds. The first value is set after mount, so server and browser render the same.
-  useEffect(() => {
-    setNow(new Date());
-    const t = setInterval(() => setNow(new Date()), 30000);
-    return () => clearInterval(t);
-  }, []);
-
-  // Search waits 250 ms after typing stops, so each keystroke does not send a request.
-  useEffect(() => { const t = setTimeout(() => setQd(q), 250); return () => clearTimeout(t); }, [q]);
+  // The countdowns refresh every 30 seconds while the tab is visible. The first value is set after mount, so server and browser render the same.
+  useEffect(() => { setNow(new Date()); }, []);
+  useVisibleInterval(() => setNow(new Date()), 30000);
 
   // A change of view starts again at the first page.
   const pickSource = (k) => { setSource(k); setPages(1); };
   const pickFilter = (k) => { setFilter(k); setPages(1); };
   const pickSort = (k) => { setSortOrder(k); setPages(1); };
-  const pickQuery = (v) => { setQ(v); setPages(1); };
 
   const queryString = useMemo(
     () => new URLSearchParams({ source, filter, sort: sortOrder, q: qd, size: String(shownCount) }).toString(),
@@ -649,14 +665,7 @@ export default function KamIssues() {
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <label className="search kam-search" style={{ flex: '1 1 340px', maxWidth: 460 }}>
             <span aria-hidden="true">⌕</span>
-            <input
-              type="search"
-              placeholder="Search ID, consignment or merchant"
-              aria-label="Search issues"
-              value={q}
-              onChange={(e) => pickQuery(e.target.value)}
-              style={{ border: 0, background: 'transparent', outline: 'none', flex: 1, minWidth: 0, font: 'inherit', color: 'inherit' }}
-            />
+            <KamSearchInput onQuery={(v) => { setQd(v); setPages(1); }} />
           </label>
           <button type="button" className="btn" onClick={() => load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
         </div>

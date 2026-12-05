@@ -10,6 +10,10 @@ import NotificationBell from './NotificationBell';
 import { getMe } from './cw/meClient';
 import { useOpsBadge } from './useOpsBadge';
 import { useTrackerBadge } from './useTrackerBadge';
+import { useVisibleInterval } from './cw/useVisibleInterval';
+
+// One formatter for the header clock, built once instead of on every tick.
+const clockFmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', minute: '2-digit', hour12: false });
 
 function initials(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
@@ -54,13 +58,13 @@ export default function AppHeader() {
     document.documentElement.dataset.menu = mobileOpen ? 'open' : 'closed';
   }, [collapsed, mobileOpen]);
 
+  const tick = () => setNow(clockFmt.format(new Date()));
   useEffect(() => {
     setTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
-    const tick = () => setNow(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Dhaka', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date()));
     tick();
-    const t = setInterval(tick, 30000);
-    return () => clearInterval(t);
   }, []);
+  // The clock only needs updating while the tab is visible.
+  useVisibleInterval(tick, 30000);
 
   // On phones the button opens or closes the overlay; on desktop it collapses or opens the drawer.
   function toggleMenu() {
