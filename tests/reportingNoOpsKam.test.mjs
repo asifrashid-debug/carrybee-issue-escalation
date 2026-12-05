@@ -17,12 +17,17 @@ test('the Ops-KAM component file is gone', () => {
   assert.equal(existsSync(new URL('../components/OpsKamAnalytics.js', import.meta.url)), false);
 });
 
-test('/api/analytics no longer computes or returns opsKam', () => {
+test('/api/analytics keeps the heavy Ops-KAM section out, but serves the dashboard averages', () => {
   const src = read('app/api/analytics/route.js');
+  // The old Ops-KAM section (computeOpsKam / OpsKamAnalytics payload) stays out of
+  // Reporting. The dashboard revamp only needs the light per-KAM pick/close
+  // averages (metric #2), read through the cached readOpsIssues helper.
   assert.equal(src.includes('opsKam'), false);
   assert.equal(src.includes('computeOpsKam'), false);
-  assert.equal(src.includes("from('ops_issues')"), false);
-  assert.ok(src.includes("return NextResponse.json({ mode: 'live', ...result });"));
+  assert.equal(src.includes('OpsKamAnalytics'), false);
+  assert.ok(src.includes('buildKamOpsPerformance'));
+  assert.ok(src.includes('readOpsIssues'));
+  assert.ok(src.includes("return NextResponse.json({ mode: 'live', segment, kamOps, ...result });"));
 });
 
 test('the OPS-KAM Tracker analytics page still uses its own component', () => {

@@ -4,7 +4,7 @@ import { useDateRange } from './cw/useDateRange';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 // Live data only. Generated sample figures are not shown on any tracker page.
-export function useAnalytics(view) {
+export function useAnalytics(view, segment) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -22,6 +22,7 @@ export function useAnalytics(view) {
       if (from) qs.set('from', from);
       if (to) qs.set('to', to);
       if (view) qs.set('view', view);
+      if (segment && segment !== 'all') qs.set('segment', segment);
       const r = await fetch(`/api/analytics?${qs}`, { cache: 'no-store' });
       const j = await r.json();
       if (id !== latest.current) return;
@@ -34,7 +35,7 @@ export function useAnalytics(view) {
     } finally {
       if (id === latest.current) setLoading(false);
     }
-  }, [ready, from, to, view]);
+  }, [ready, from, to, view, segment]);
 
   useEffect(() => { load(); }, [load]);
   useVisibleInterval(load, 60000);
