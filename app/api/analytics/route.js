@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 
 // Ops-KAM (Ops Issues) columns for the Ops-KAM section. The lifecycle columns need migration 021.
 
-const COLS = 'issue_id,cm_assigned,submitted_at,email,channel,zone,concern_hub,division,regional_lead,issue_status,kam_feedback_status,feedback_due_at,feedback_justifications,feedback_given_at,feedback_escalated_at,issue_category,issue_sub_category,priority_scale,issue_pick_time,business_pick_time,pick_due_at,pick_missed,pick_justifications,pick_justify_due_at,pick_escalated_at,issue_response_datetime,ops_issue_status,ops_status,completed_at,is_archived,updated_at';
+const COLS = 'issue_id,cm_assigned,cm_owner_email,submitted_at,email,channel,zone,concern_hub,division,regional_lead,issue_status,kam_feedback_status,feedback_due_at,feedback_justifications,feedback_given_at,feedback_escalated_at,issue_category,issue_sub_category,priority_scale,issue_pick_time,business_pick_time,pick_due_at,pick_missed,pick_justifications,pick_justify_due_at,pick_escalated_at,issue_response_datetime,ops_issue_status,ops_status,completed_at,is_archived,updated_at';
 
 // Follow-ups are read only for the visible, in-range cohort. Chunking keeps the
 // query below PostgREST URL limits while preserving the list's viewer scope.
