@@ -9,7 +9,7 @@ import { VALIDATIONS, CLOSED_STATUSES, PICK_REQUIRED_FEEDBACK_ERROR, applyAction
 import ErrorBoundary from './ErrorBoundary';
 import { markOpsIssuesSeen, readOpsSeen } from './useOpsBadge';
 import { OPS_SOURCE_TABS, OPS_SORT_OPTIONS, KAM_FEEDBACK_QUICK_REPLIES, KAM_FEEDBACK_MAX } from '../lib/opsIssues.mjs';
-import { isOverdue } from '../lib/opsListView.mjs';
+import { isOverdue, LIST_PAGE_MAX } from '../lib/opsListView.mjs';
 import { useVisibleInterval } from './cw/useVisibleInterval';
 import { unseenCount } from '../lib/opsBadge.mjs';
 import { consignmentView } from '../lib/reescalationIdentity.mjs';
@@ -53,6 +53,26 @@ const FILTERS = [
   { key: 'closed', label: 'Closed' },
   { key: 'overdue', label: 'Overdue' },
 ];
+
+// CSV download for the current source/filter/search view (capped at LIST_PAGE_MAX = 500 rows).
+const OPS_CSV_HEAD = ['Issue ID', 'Raised (Dhaka)', 'Source', 'Consignment', 'Merchant', 'Category', 'Sub-category', 'Hub', 'KAM', 'Issue status', 'Validation', 'Picked (Dhaka)', 'Resolved (Dhaka)', 'Hub feedback', 'KAM feedback'];
+function opsExportRow(i) {
+  const src = OPS_SOURCE_TABS.find((t) => t.key === i.source)?.label || i.source || '';
+  return [i.issue_id, formatDhaka(i.raised_at), src, i.consignment_id || '', i.merchant_name || '', i.issue_category || '', i.issue_sub_category || '', i.hub_name || '', i.kam_name || '', i.issue_status || '', i.validation || '', formatDhaka(i.picked_at), formatDhaka(i.resolved_at), i.hub_feedback || '', i.kam_feedback || ''];
+}
+function opsToCsv(rows) {
+  return [OPS_CSV_HEAD, ...rows.map(opsExportRow)].map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
+}
+function download(name, text, mime) {
+  const blob = new Blob([text], { type: mime });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 
 // Owner avatar: initials only, never the full name.
 function initials(n) {
@@ -542,6 +562,7 @@ export default function KamIssues() {
   const [now, setNow] = useState(null);
   const [cardBusy, setCardBusy] = useState(null);
   const [cardError, setCardError] = useState('');
+  const [exporting, setExporting] = useState(false);
   const loadSeq = useRef(0);
   const mutationRef = useRef(false);
   const cardBusyRef = useRef(false);
@@ -589,6 +610,27 @@ export default function KamIssues() {
   useEffect(() => { load(); }, [load]);
   // Counts, overdue and badges move with time, so the list refreshes every minute while the tab is visible.
   useVisibleInterval(() => { load(); }, 60000);
+
+  // Downloads the current view as CSV: same source, filter, search and sort as the list, up to LIST_PAGE_MAX rows.
+  async function doExportCsv() {
+    setExporting(true);
+    setError('');
+    try {
+      const p = new URLSearchParams({ source, filter, sort: sortOrder, q: qd, size: String(LIST_PAGE_MAX) });
+      const r = await fetch(`/api/ops-issues?${p.toString()}`, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Export failed (${r.status})`);
+      const rows = j.issues || [];
+      if (!rows.length) throw new Error('Nothing to export in this view.');
+      const stamp = new Date().toISOString().slice(0, 10);
+      download(`ops-kam-${stamp}.csv`, opsToCsv(rows), 'text/csv');
+      if (rows.length < (j.total || 0)) setError(`CSV includes the first ${rows.length} of ${j.total} rows. Narrow the filters to get the rest.`);
+    } catch (e) {
+      setError(e.message || 'Export failed.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
   // Opening a source tab marks its Raised issues as seen, so that tab's badge clears. The All tab marks nothing.
   useEffect(() => {
@@ -668,6 +710,7 @@ export default function KamIssues() {
             <KamSearchInput onQuery={(v) => { setQd(v); setPages(1); }} />
           </label>
           <button type="button" className="btn" onClick={() => load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
+          <button type="button" className="btn" onClick={() => doExportCsv()} disabled={exporting}>{exporting ? 'Preparing…' : 'Download CSV'}</button>
         </div>
       </div>
 

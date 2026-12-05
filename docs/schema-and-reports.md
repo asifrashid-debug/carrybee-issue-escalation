@@ -29,10 +29,9 @@ averages, SLA buckets, league floor, CM-owner grouping).
 
 ### Caveats
 
-- **`038_analytics_route_indexes.sql` is NOT applied to production** (its own
-  header forbids applying without review). It is included in the replay so a
-  fresh database matches the intended schema — remove those three indexes if
-  you need to mirror production exactly today.
+- **`038_analytics_route_indexes.sql` was applied to production on 2026-12-05**
+  (three partial route-analytics indexes, applied via the Supabase connector
+  after review). The replay and production now match.
 - The live database has a few columns created outside this repo's migrations
   (e.g. `escalations.business_pick_time`). Views read those through
   `to_jsonb(...)->>'…'` so they work on both a fresh replay and production.

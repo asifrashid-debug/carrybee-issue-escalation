@@ -74,6 +74,10 @@ h3{font-size:13px;font-weight:600;margin:0 0 6px}
 .kpis{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
 .kpi{padding:18px 20px;border-right:1px solid var(--line);min-width:0}
 .kpi:last-child{border-right:0}
+.kpi.kpi-click{cursor:pointer;transition:background .15s ease}
+.kpi.kpi-click:hover,.kpi.kpi-click:focus-visible{background:var(--paper)}
+.kpi.kpi-click:focus-visible{outline:2px solid #FFCC00;outline-offset:-2px}
+html[data-theme=dark] .kpi.kpi-click:hover,html[data-theme=dark] .kpi.kpi-click:focus-visible{background:#1C1F25}
 .kpi .lab{display:flex;align-items:center;gap:8px;color:var(--mut);font-size:12.5px;font-weight:500}
 .kpi .num{font:700 34px/1.1 var(--font);letter-spacing:-.03em;margin:10px 0 2px;font-variant-numeric:tabular-nums}
 .delta{font-size:12px;font-weight:600}

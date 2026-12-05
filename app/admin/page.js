@@ -9,6 +9,7 @@ const TABS = [
   { key: 'users', label: 'Users & RBAC' },
   { key: 'sla', label: 'SLA & Policy' },
   { key: 'kam', label: 'KAM Funnel' },
+  { key: 'archive', label: 'Data Archive' },
 ];
 const SHEET_LINK_DEFAULT = 'https://docs.google.com/spreadsheets/d/1YBOhdN5r6dPFfYg19ebSEsu0I0_cusZ-HrWVAgbm6UE/edit';
 const CHANGE_FIELD_LABEL = { added: 'Added', kam_name: 'KAM', business_name: 'Name', is_active: 'Active' };
@@ -165,6 +166,91 @@ function KamFunnelPanel() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// Data Archive (super admin): pick a Dhaka-day range, archive those issues out of the tracker, analytics,
+// reports and sheet syncs, and read the archived rows back here. Nothing is deleted — is_archived only.
+function ArchivePanel() {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [preview, setPreview] = useState(null); // { pending_count, archived_count, truncated }
+  const [rows, setRows] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+
+  async function loadPreview() {
+    if (!from || !to) { setMsg({ kind: 'bad', text: 'Pick both dates first.' }); return; }
+    setMsg(null);
+    try {
+      const r = await fetch(`/api/admin/archive?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Preview failed.');
+      setPreview(j); setRows(j.archived_rows || []);
+    } catch (e) {
+      setMsg({ kind: 'bad', text: e.message || 'Preview failed.' });
+    }
+  }
+
+  async function runArchive() {
+    if (!from || !to) { setMsg({ kind: 'bad', text: 'Pick both dates first.' }); return; }
+    const ok = window.confirm(`Archive every issue submitted ${from} to ${to} (Dhaka days)?\n\nThey will disappear from the tracker, analytics and sheets. Archived data stays readable here and in the database.`);
+    if (!ok) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const r = await fetch('/api/admin/archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Archive failed.');
+      setMsg({ kind: 'ok', text: `Archived ${fmtN(j.archived)} issues · ${fmtN(j.blank_jobs)} sheet rows queued for blanking.` });
+      await loadPreview();
+    } catch (e) {
+      setMsg({ kind: 'bad', text: e.message || 'Archive failed.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <div className="box" style={{ marginBottom: 12 }}>
+        <b>Archive a date range.</b> Archived issues leave the tracker, analytics, reports and sheet syncs. Their sheet rows are blanked in place, so row numbers below stay valid. Nothing is deleted — archived data stays in the database and in this list.
+      </div>
+      <div className="grid g4" role="group" aria-label="Archive range" style={{ marginBottom: 12 }}>
+        <Field id="arch-from" label="From (Dhaka)" required><input id="arch-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field id="arch-to" label="To (Dhaka)" required><input id="arch-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', paddingBottom: 2 }}>
+          <button type="button" className="btn" onClick={loadPreview}>Preview</button>
+          <button type="button" className="btn bee" disabled={busy} onClick={runArchive}>{busy ? 'Archiving…' : 'Archive range'}</button>
+        </div>
+      </div>
+      {msg && <div className={`box ${msg.kind === 'ok' ? 'box-ok' : 'box-bad'}`} role={msg.kind === 'ok' ? 'status' : 'alert'} style={{ marginBottom: 12 }}>{msg.text}</div>}
+      {preview && (
+        <div className="kpis" style={{ gridTemplateColumns: 'repeat(2, 1fr)', marginBottom: 12 }}>
+          <div className="kpi"><div className="lab">Live in range</div><div className="num">{fmtN(preview.pending_count)}</div><div className="delta muted">not archived yet</div></div>
+          <div className="kpi" style={{ borderRight: 0 }}><div className="lab">Archived in range</div><div className="num">{fmtN(preview.archived_count)}</div><div className="delta muted">readable here and in the DB</div></div>
+        </div>
+      )}
+      {rows.length > 0 && (
+        <div style={{ overflowX: 'auto' }}>
+          <table>
+            <thead><tr><th>Issue ID</th><th>Submitted (Dhaka)</th><th>Zone</th><th>Hub</th><th>Status</th></tr></thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.issue_id}>
+                  <td className="mono">{r.issue_id}</td>
+                  <td>{formatDhaka(r.submitted_at)}</td>
+                  <td>{r.zone}</td>
+                  <td>{r.concern_hub || '—'}</td>
+                  <td>{r.issue_status}{r.ops_issue_status ? ` · ${r.ops_issue_status}` : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {preview?.truncated && <p className="muted small">Showing the newest {rows.length} of {fmtN(preview.archived_count)} archived issues in this range.</p>}
+        </div>
+      )}
     </div>
   );
 }
@@ -468,6 +554,7 @@ export default function Admin() {
         )}
 
         {tab === 'kam' && <KamFunnelPanel />}
+        {tab === 'archive' && <ArchivePanel />}
       </div>
       <p className="note2">Last loaded {loadedAt ? formatDhaka(loadedAt) : '—'} (Dhaka). Refresh to see the latest masters.</p>
     </div>
