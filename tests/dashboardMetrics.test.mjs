@@ -130,6 +130,26 @@ test('cohort response/completion averages and the CM leaderboard are safe', () =
   assert.equal(r.cms.some((c) => c.email === true), false);
 });
 
+test('missing or inverted timestamps stay out of the averages', () => {
+  const rows = [
+    // All three end timestamps empty -> `new Date(null)` is 1970; must not count.
+    { ...base, issue_id: 'N1', issue_status: 'Closed', completed_at: null, feedback_given_at: null, issue_response_datetime: null },
+    { ...base, issue_id: 'N2', email: 'b@x', issue_status: 'Closed', completed_at: iso(T0 + 5 * 3600e3), feedback_given_at: iso(T0 + 7 * 3600e3), issue_response_datetime: iso(T0 + 2 * 3600e3) },
+    { ...base, issue_id: 'N3', email: 'c@x', issue_response_datetime: iso(T0 - 48 * 3600e3) }, // before submit -> dropped
+  ];
+  const r = computeAnalytics({ escalations: rows, now });
+  assert.deepEqual(r.responseTime, { count: 1, avgResponseHours: 2 });
+  assert.deepEqual(r.completionTime, { count: 1, avgCompletionHours: 5 });
+  assert.deepEqual(r.resolutionTime, { count: 1, avgResolveHours: 7, lagCount: 1, avgKamLagHours: 2 });
+  const h = r.hubs.find((x) => x.hub === 'Uttara');
+  assert.equal(h.responded, 1);
+  assert.equal(h.avgResponseHours, 2);
+  assert.equal(h.completed, 1);
+  assert.equal(h.avgCompletionHours, 5);
+  const kam = r.kams.find((k) => k.email === 'a@x');
+  assert.equal(kam.medianResponseHours, null); // only an inverted pair -> no median
+});
+
 test('dashboard page is wired to the segment switcher and the revamp panels', () => {
   const src = readFileSync(new URL('../app/dashboard/page.js', import.meta.url), 'utf8');
   assert.ok(src.includes('useAnalytics(null, segment)'));
