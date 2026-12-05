@@ -18,7 +18,6 @@ import { nextCmOwner } from '../../../lib/cmAssign';
 import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteListFilter } from '../../../lib/irEscalation.mjs';
 import { routesForCategory, zoneSlaDays } from '../../../lib/categoryRouting.mjs';
 import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
-arena/b0af6070-carrybee-issue-escalation
 import { trackerUpdate, sortTrackerUpdates } from '../../../lib/trackerUpdates.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -41,12 +40,6 @@ const IR_CARD_COLUMNS = [
   'ir_feedback', 'ir_lead_feedback', 'ir_picked_at', 'ir_resolved_at', 'ir_resolve_sla_days',
 ];
 
-=======
-import { CARD_COLUMNS, IR_CARD_COLUMNS } from '../../../lib/escalationCardColumns.mjs';
-
-export const dynamic = 'force-dynamic';
-
-main
 // Pick failure: first time an issue is seen as escalated for the CM lead, stamp it and audit once.
 async function stampPickFailures(sb, rows, now) {
   const todo = rows.filter((r) => r.pick_phase === 'escalated' && !r.pick_escalated_at);
