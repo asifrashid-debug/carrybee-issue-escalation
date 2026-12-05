@@ -11,8 +11,8 @@
 --            psql "$DATABASE_URL" -f docs/schema-and-reports.sql
 --          Not idempotent (mirrors the migrations themselves) — run on a fresh
 --          database only. Includes the migrations' own data backfills/seeds.
---          Note: 038_analytics_route_indexes.sql is intentionally NOT applied
---          to production yet (its header forbids applying without review).
+--          Note: 038_analytics_route_indexes.sql was applied to production on
+--          2026-12-05 after review (three partial route-analytics indexes).
 --
 -- PART 2 — REPORTING VIEWS: one view per reporting format (daily email report,
 --          dashboard six-metric cards, hub league, leaderboards, analytics
