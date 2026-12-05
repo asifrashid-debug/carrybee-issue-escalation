@@ -10,10 +10,20 @@ const securityHeaders = [
   { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
 ];
 
+// Static images (PWA icons, logos) rarely change: cache them for a day in the
+// browser and let the CDN revalidate in the background instead of refetching.
+const assetHeaders = [
+  { key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' },
+];
+
 const nextConfig = {
   reactStrictMode: true,
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      { source: '/icons/:path*', headers: assetHeaders },
+      { source: '/:file(carrybee-logo\\.png|logo-[^/]+|favicon\\.ico)', headers: assetHeaders },
+    ];
   },
 };
 

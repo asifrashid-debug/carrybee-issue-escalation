@@ -9,7 +9,7 @@ import ErrorBoundary from '../components/ErrorBoundary';
 const IssueDrawer = dynamic(() => import('../components/IssueDrawer'), { ssr: false });
 import CopyButton from '../components/CopyButton';
 import EscalateButton from '../components/EscalateButton';
-import ReescalateModal from '../components/ReescalateModal';
+const ReescalateModal = dynamic(() => import('../components/ReescalateModal'), { ssr: false });
 import { consignmentView, consignmentMatchesHub } from '../lib/reescalationIdentity.mjs';
 import { ESCALATED_VIEW, escalatedLabel, isOnTeamSheet } from '../lib/escalateTo.mjs';
 import RetrySheetButton from '../components/RetrySheetButton';
@@ -99,14 +99,36 @@ function toSpreadsheetML(rows) {
   return `<?xml version="1.0"?>\n<?mso-application progid="Excel.Sheet"?>\n<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Escalations"><Table>${body}</Table></Worksheet></Workbook>`;
 }
 
+// Search box owns its keystrokes: typing re-renders only this input, and the
+// query lifts to the tracker 350ms after typing stops, so the list, KPIs and
+// chips stay still while someone is mid-word on mobile.
+function TrackerSearchInput({ onRaw, onQuery }) {
+  const [value, setValue] = useState('');
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const onChange = (e) => {
+    const v = e.target.value;
+    setValue(v);
+    onRaw(v);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => onQuery(v), 350);
+  };
+  return (
+    <label className="search">
+      <span aria-hidden="true">⌕</span>
+      <input type="search" placeholder="Search issue ID, consignment or merchant" aria-label="Search issues" value={value} onChange={onChange} style={{ border: 0, background: 'transparent', outline: 'none', flex: 1, minWidth: 0, font: 'inherit', color: 'inherit' }} />
+    </label>
+  );
+}
+
 export default function Tracker() {
   const analytics = useAnalytics();
   const { data: stats } = analytics;
   const [me, setMe] = useState(null);
   const [view, setView] = useState('all');
   const [zone, setZone] = useState('');
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [search, setSearch] = useState(''); // the query, lifted 350ms after typing stops
+  const searchRef = useRef(''); // raw text as typed, so exports never lag the input
   const listRequestRef = useRef(null);
   const [prio, setPrio] = useState('');
   const [channel, setChannel] = useState('');
@@ -117,6 +139,7 @@ export default function Tracker() {
   const [page, setPage] = useState(1);
   const [board, setBoard] = useState(null);
   const [list, setList] = useState({ rows: [], count: 0 });
+  const [loaded, setLoaded] = useState(false); // true after the first successful list load
   const [resolvedWeek, setResolvedWeek] = useState(null);
   const [viewCounts, setViewCounts] = useState({});
   const [exportOpen, setExportOpen] = useState(false);
@@ -139,21 +162,13 @@ export default function Tracker() {
   const isLead = ['team_lead', 'cm_lead', 'admin'].includes(user.role); // bulk KAM feedback: team leads, CM leads, admin
   const filterCount = [prio, channel, istat, ostat].filter(Boolean).length;
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedSearch(search);
-      setPage(1);
-    }, 350);
-    return () => clearTimeout(timer);
-  }, [search]);
-
   const load = useCallback(async () => {
     if (!ready) return;
     const controller = new AbortController();
     listRequestRef.current?.abort();
     listRequestRef.current = controller;
     setLoading(true);
-    const f = { zone, view, search: debouncedSearch, prio, channel, istat, ostat, page, from: range.from, to: range.to };
+    const f = { zone, view, search, prio, channel, istat, ostat, page, from: range.from, to: range.to };
     try {
       if (view === 'board') {
         const res = await Promise.all(COLUMNS.map((c) =>
@@ -173,6 +188,7 @@ export default function Tracker() {
       }
       setError(null);
       setUpdated(new Date());
+      setLoaded(true);
     } catch (e) {
       if (!controller.signal.aborted) setError(String(e.message || e));
     } finally {
@@ -181,7 +197,7 @@ export default function Tracker() {
         setLoading(false);
       }
     }
-  }, [zone, view, debouncedSearch, prio, channel, istat, ostat, page, ready, range.from, range.to]);
+  }, [zone, view, search, prio, channel, istat, ostat, page, ready, range.from, range.to]);
 
   useEffect(() => {
     getMe().then(setMe).catch(() => {});
@@ -210,7 +226,7 @@ export default function Tracker() {
   // One timer for the list (or board) and the chip counts, every 60s while the tab is visible (it was two 30s timers).
   // The tab coming back into view after a long gap still refreshes straight away.
   useVisibleInterval(() => { load(); loadCounts(); }, 60000);
-  useEffect(() => { setPage(1); }, [debouncedSearch, prio, channel, istat, ostat, zone, view]);
+  useEffect(() => { setPage(1); }, [search, prio, channel, istat, ostat, zone, view]);
   useEffect(() => { setSelected(new Set()); setReview(null); }, [zone, view, page, search, prio, channel, istat, ostat]);
 
   // Views bar: zone chips set the zone; the other views set the view. Zone and view stay in step.
@@ -235,7 +251,7 @@ export default function Tracker() {
   async function exportRows() {
     const out = [];
     for (let p = 1; p <= 10; p++) {
-      const j = await fetch(`/api/escalations?${buildQuery({ zone, view, search, prio, channel, istat, ostat, page: p, from: range.from, to: range.to }, { pageSize: 100 })}`, { cache: 'no-store' }).then((r) => r.json());
+      const j = await fetch(`/api/escalations?${buildQuery({ zone, view, search: searchRef.current, prio, channel, istat, ostat, page: p, from: range.from, to: range.to }, { pageSize: 100 })}`, { cache: 'no-store' }).then((r) => r.json());
       if (j.error) throw new Error(j.error);
       out.push(...(j.data || []));
       if ((j.data || []).length < 100) break;
@@ -329,7 +345,7 @@ export default function Tracker() {
     { key: 'ISD', label: 'ISD zone', n: zoneTotal('ISD') },
     { key: 'OSD', label: 'OSD zone', n: zoneTotal('OSD') },
     ...(canSeeFailures ? [{ key: 'failures', label: 'Feedback failures', n: viewCounts.failures }] : []),
-  ].filter((c) => typeof c.n === 'number');
+  ]; // every chip renders from the first paint (fmtN shows '—' until its count arrives)
   const moreOpts = [
     { key: 'CTG', label: 'CTG zone' },
     ...(canSeePickFailures ? [{ key: 'pick_failures', label: 'Pick failures' }] : []),
@@ -361,10 +377,10 @@ export default function Tracker() {
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <DateRangeFilter />
-          <label className="search">
-            <span aria-hidden="true">⌕</span>
-            <input type="search" placeholder="Search issue ID, consignment or merchant" aria-label="Search issues" value={search} onChange={(e) => { listRequestRef.current?.abort(); setSearch(e.target.value); }} style={{ border: 0, background: 'transparent', outline: 'none', flex: 1, minWidth: 0, font: 'inherit', color: 'inherit' }} />
-          </label>
+          <TrackerSearchInput
+            onRaw={(v) => { searchRef.current = v; listRequestRef.current?.abort(); }}
+            onQuery={setSearch}
+          />
           <button type="button" className="btn" aria-expanded={panel === 'filters'} onClick={() => setPanel(panel === 'filters' ? null : 'filters')}>
             Filters{filterCount ? ` (${filterCount})` : ''}
           </button>
@@ -490,6 +506,20 @@ export default function Tracker() {
             )}
             {isLead && bulkMsg && <div className="box" role="status" style={{ marginBottom: 12 }}>{bulkMsg}</div>}
             {escNotice && <div className={`box ${escNotice.error ? 'box-bad' : ''}`} role="status" style={{ marginBottom: 12 }}>{escNotice.text} <button type="button" className="btn sm" style={{ marginLeft: 8 }} onClick={() => setEscNotice(null)}>Dismiss</button></div>}
+            {!loaded && !error ? (
+              <div className="q icard-list" role="status" aria-label="Loading issues" aria-busy="true">
+                {Array.from({ length: 5 }, (_, i) => (
+                  <div className="icard sk-icard" key={`sk-${i}`} aria-hidden="true">
+                    <div className="icard-leading"><span className="route-skeleton__bar" style={{ width: 17, height: 17, borderRadius: 4 }} /></div>
+                    <div className="icard-body" style={{ display: 'grid', gap: 10 }}>
+                      <span className="route-skeleton__bar" style={{ width: '46%', height: 14 }} />
+                      <span className="route-skeleton__bar" style={{ width: '72%' }} />
+                      <span className="route-skeleton__bar" style={{ width: '58%' }} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
             <div className="q icard-list" aria-label="Escalation queue">
               {list.rows.length === 0 && !loading && (
                 <div className="card muted">{view === ESCALATED_VIEW ? 'No escalated issues. Issues escalated to IR, Central Sort or TNL appear here.' : view === 'failures' ? 'No feedback failures. Every owner is within the window or has given feedback.' : view === 'pick_failures' ? 'No pick failures. Every missed pick is justified or within its window.' : view === 'mine' ? 'No escalations are assigned to you.' : 'No issues match these filters.'}</div>
@@ -577,7 +607,8 @@ export default function Tracker() {
                 );
               })}
             </div>
-            {showList && (
+            )}
+            {showList && loaded && (
               <div className="pagebar" style={{ padding: '12px 4px', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <span aria-live="polite" className="muted small">{list.count ? `Showing ${(page - 1) * PAGE + 1}–${Math.min(list.count, page * PAGE)} of ${fmtN(list.count)} issues` : '0 issues'}</span>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
