@@ -22,11 +22,22 @@ import { kpiStrip, pie, stackbar } from '../components/cw/chartlib';
 const BRAND = { bee: '#FFCC00', mint: '#00E5A0', flare: '#FF5470', azure: '#37A9FF', violet: '#A78BFA' };
 const ZONE_COLOR = { ISD: BRAND.bee, OSD: BRAND.azure, CTG: BRAND.violet };
 const PRI_COLOR = { P1: BRAND.flare, P2: BRAND.bee, P3: BRAND.mint, P4: '#A3A1A8' };
-const PRI_PILL = { P1: 'p-urg', P2: 'p-crit', P3: 'p-reg', P4: 'p-res' };
-
 import { formatDhaka, hoursSince } from '../lib/time';
-import { businessPickAt } from '../lib/analyticsRules.js';
-import { isResolutionComplete } from '../lib/categorySla.js';
+import {
+  PRI_PILL,
+  initials,
+  spanText,
+  sla,
+  pickLine,
+  fbText,
+  hubText,
+  trackerCardNext,
+  cardStatus,
+  opsResponseSla,
+  slaBreachTags,
+  feedbackTag,
+  feedbackFactTone,
+} from '../lib/trackerCard.mjs';
 
 const PAGE = 20;
 const ZONES = ['ISD', 'OSD', 'CTG'];
@@ -38,46 +49,6 @@ const COLUMNS = [
   { key: 'prog', title: 'In progress', params: { ops_issue_status: 'In Progress' }, listView: 'all' },
   { key: 'done', title: 'Resolved this week', params: { view: 'resolved_week' }, listView: 'resolved_week' },
 ];
-
-// Owner avatar: initials only, never the full name.
-function initials(n) {
-  const p = String(n || '').split(/[\s@._-]+/).filter(Boolean).slice(0, 2);
-  return p.map((x) => x[0].toUpperCase()).join('') || '?';
-}
-
-// Hours as "3d 2h" for longer spans, "5h" for short ones.
-function spanText(h) {
-  const x = Math.max(0, Math.round(h));
-  return x >= 24 ? `${Math.floor(x / 24)}d ${x % 24}h` : `${x}h`;
-}
-
-// SLA state per row. Breach rules: no first comment more than 2h after being raised;
-// unpicked past 4h; open past the category resolution SLA (days per zone, from the API).
-function sla(e) {
-  const age = hoursSince(e.submitted_at);
-  if (isResolutionComplete(e)) return { state: 'ok', text: 'Resolved' };
-  if (!e.issue_response_datetime && age > 2) return { state: 'br', text: `No comment · ${fmtN(Math.round(age - 2))}h over` };
-  if (!businessPickAt(e) && age > 4) return { state: 'br', text: `Unpicked · ${Math.round(age)}h` };
-  if (!e.issue_response_datetime) return { state: 'risk', text: `${Math.max(0, 2 - age).toFixed(1)}h to limit` };
-  const limitH = (e.resolution_days || 3) * 24;
-  if (e.resolution_breach) return { state: 'br', text: `Resolution overdue · ${spanText(age - limitH)}` };
-  const left = limitH - age;
-  return { state: left < limitH * 0.2 ? 'risk' : 'ok', text: `Resolve in ${spanText(left)} · ${e.resolution_days || 3}d SLA` };
-}
-
-// CM pick SLA line (only CM-assigned MX issues). Deadline is pick_due_at from the API.
-function pickLine(e) {
-  if (!e.cm_assigned) return null;
-  if (e.business_pick_time) {
-    return e.pick_missed ? { cls: 'sla-bad', text: 'Picked late · justification' } : { cls: 'sla-ok', text: 'Picked on time' };
-  }
-  const left = (new Date(e.pick_due_at).getTime() - Date.now()) / 60e3;
-  if (left > 0) return { cls: 'sla-warn', text: `Pick due in ${Math.ceil(left)} min` };
-  if (e.pick_phase === 'escalated') return { cls: 'sla-bad', text: 'Pick failure · CM Lead' };
-  return { cls: 'sla-bad', text: `Pick overdue · ${Math.round(-left)} min` };
-}
-
-// KAM feedback line per row (phase comes from the API).
 
 // Query string for /api/escalations. Filters and view come from state; extra overrides (page, board columns).
 function buildQuery(f, extra = {}) {
@@ -126,56 +97,6 @@ function toSpreadsheetML(rows) {
   const cell = (v) => `<Cell><Data ss:Type="String">${esc(v)}</Data></Cell>`;
   const body = [EXPORT_HEAD, ...rows.map(exportRow)].map((r) => `<Row>${r.map(cell).join('')}</Row>`).join('');
   return `<?xml version="1.0"?>\n<?mso-application progid="Excel.Sheet"?>\n<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Escalations"><Table>${body}</Table></Worksheet></Workbook>`;
-}
-
-// First hub layer response on the issue, shortened for the list (full text in the cell tooltip).
-
-function fbText(e) {
-  if (e.feedback_phase === 'escalated') return { cls: 'sla-bad', text: 'Feedback failure · Team Lead' };
-  if (e.feedback_phase === 'justification_due') return { cls: 'sla-bad', text: 'Feedback overdue · justification due' };
-  if (e.feedback_phase === 'pending') {
-    const left = Math.max(0, (new Date(e.feedback_due_at).getTime() - Date.now()) / 3600e3);
-    return { cls: 'sla-warn', text: `Feedback due in ${left.toFixed(1)}h` };
-  }
-  if (e.kam_feedback_status === 'Resolved') return { cls: 'sla-ok', text: 'Closed · KAM feedback Resolved' };
-  return { cls: 'sla-ok', text: `Feedback: ${e.kam_feedback_status}` };
-}
-
-function hubText(e) {
-  const t = [e.layer1_response, e.layer2_response, e.layer3_response].map((v) => String(v || '').trim()).find(Boolean) || '';
-  return t.length > 90 ? `${t.slice(0, 87)}...` : t;
-}
-
-// The card leads with the most useful next step rather than repeating every SLA line.
-function trackerCardNext(e, s, pl, fb) {
-  if (e.escalated_to) {
-    return { tone: 'neutral', label: 'Escalated', title: `Tracking in ${escalatedLabel(e.escalated_to)}`, detail: 'Open the issue to review the handoff and latest updates.' };
-  }
-  if (e.feedback_phase === 'escalated') {
-    return { tone: 'bad', label: 'Needs attention', title: 'Feedback failure · Team Lead', detail: 'Open the issue to review the feedback window and audit trail.' };
-  }
-  if (e.feedback_phase === 'justification_due') {
-    return { tone: 'bad', label: 'Needs attention', title: 'Add feedback justification', detail: 'The 24h feedback window can be reopened with a justification.' };
-  }
-  if (e.feedback_phase === 'pending') {
-    return { tone: 'warn', label: 'Next action', title: 'Submit KAM feedback', detail: e.feedback_due_at ? `Due ${formatDhaka(e.feedback_due_at)}` : fb.text };
-  }
-  if (e.cm_assigned && !e.business_pick_time) {
-    return { tone: pl?.cls === 'sla-bad' ? 'bad' : 'warn', label: 'Next action', title: 'CM pick required', detail: pl?.text || 'This issue is assigned to CM and has not been picked.' };
-  }
-  if (s.state === 'br') {
-    return { tone: 'bad', label: 'Needs attention', title: s.text, detail: e.issue_response_datetime ? 'Review the resolution timeline and latest hub update.' : 'The first hub response is still outstanding.' };
-  }
-  if (e.ops_status === 'Completed') {
-    return { tone: 'warn', label: 'Next action', title: 'Review completed issue', detail: 'Ops marked this complete. Add or confirm the KAM feedback.' };
-  }
-  if (e.kam_feedback_status === 'Resolved' || s.text === 'Resolved') {
-    return { tone: 'good', label: 'Closed', title: 'Issue resolved', detail: 'KAM feedback is complete. No further action is required.' };
-  }
-  if (s.state === 'risk') {
-    return { tone: 'warn', label: 'Due soon', title: s.text, detail: 'Open the issue before the current SLA window closes.' };
-  }
-  return { tone: 'neutral', label: 'In progress', title: e.issue_response_datetime ? 'Resolution in progress' : 'Awaiting hub response', detail: s.text };
 }
 
 export default function Tracker() {
@@ -511,12 +432,14 @@ export default function Tracker() {
                 {col && col.rows.map((e) => {
                   const s = sla(e);
                   const pl = pickLine(e);
+                  const status = cardStatus(e, s);
+                  const showStatus = status.kind === 'ops' || status.kind === 'kam' || status.kind === 'feedback';
                   return (
                     <button key={e.issue_id} type="button" className="qi" style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', width: '100%', textAlign: 'left', marginBottom: 10, cursor: 'pointer' }} onClick={() => setOpenId(e.issue_id)}>
                       <span className="mono">{e.issue_id}</span>
                       <span className="meta">{e.issue_category || 'Uncategorised'}</span>
                       <span className="meta">{e.zone} · {e.concern_hub || '—'}</span>
-                      <span className={pl?.cls || (s.state === 'br' ? 'sla-bad' : s.state === 'risk' ? 'sla-warn' : 'sla-ok')}>{pl?.text || s.text}</span>
+                      <span className={showStatus ? (status.tone === 'p-breach' ? 'sla-bad' : status.tone === 'p-wait' ? 'sla-warn' : 'sla-ok') : (pl?.cls || (s.state === 'br' ? 'sla-bad' : s.state === 'risk' ? 'sla-warn' : 'sla-ok'))}>{showStatus ? status.label : (pl?.text || s.text)}</span>
                     </button>
                   );
                 })}
@@ -576,24 +499,27 @@ export default function Tracker() {
                 const age = hoursSince(e.submitted_at);
                 const resDays = e.resolution_days || 3;
                 const pct = Math.min(100, Math.max(4, (age / (resDays * 24)) * 100));
-                const col = s.state === 'br' ? BRAND.flare : s.state === 'risk' ? BRAND.azure : '#00C98D';
-                const stCls = s.text === 'Resolved' ? 'p-res' : s.state === 'br' ? 'p-breach' : s.state === 'risk' ? 'p-wait' : 'p-ok';
+                const ops = opsResponseSla(e);
+                const status = cardStatus(e, s);
+                const feedbackTagInfo = feedbackTag(e);
+                const breachTags = slaBreachTags(e, status);
+                const col = status.tone === 'p-breach' ? BRAND.flare : status.tone === 'p-wait' ? BRAND.azure : '#00C98D';
                 const open = () => setOpenId(e.issue_id);
                 const who = initials(e.email); // raiser: initials of the person who raised the issue
                 const pl = pickLine(e);
                 const fb = fbText(e);
                 const next = trackerCardNext(e, s, pl, fb);
                 const consignment = consignmentView(e.consignment_id, e.concern_hub);
-                const urgency = s.state === 'br'
-                  ? { label: 'SLA breached', tone: 'bad' }
+                const urgency = status.tone === 'p-breach'
+                  ? { label: status.label, tone: 'bad' }
                   : next.tone === 'bad'
                     ? { label: 'Needs attention', tone: 'bad' }
-                    : s.state === 'risk' || next.tone === 'warn'
+                    : status.tone === 'p-wait' || next.tone === 'warn'
                       ? { label: 'Action due', tone: 'warn' }
-                      : s.text === 'Resolved'
+                      : status.kind === 'resolved'
                         ? { label: 'Resolved', tone: 'good' }
                         : { label: 'On track', tone: 'neutral' };
-                const hubValue = e.issue_response_datetime ? 'Responded' : age > 2 ? 'Overdue' : 'Awaiting';
+                const hubValue = ops.breached ? 'Overdue' : ops.responded ? 'Responded' : age > 2 ? 'Overdue' : 'Awaiting';
                 const feedbackValue = e.kam_feedback_status || (e.feedback_phase === 'pending' ? 'Due' : e.feedback_phase === 'justification_due' ? 'Justification due' : 'Pending');
                 return (
                   <IssueCard
@@ -607,9 +533,10 @@ export default function Tracker() {
                         : 'No consignment'}
                     meta={<>{e.issue_category || '—'} · {e.zone || '—'}{e.concern_hub ? ` · ${e.concern_hub}` : ''}</>}
                     priority={{ label: e.priority_scale || '—', tone: PRI_PILL[e.priority_scale] || 'p-res' }}
-                    status={{ label: s.state === 'br' ? 'SLA breach' : s.state === 'risk' ? 'Due soon' : s.text === 'Resolved' ? 'Resolved' : 'On track', tone: stCls }}
+                    status={{ label: status.label, tone: status.tone }}
                     tags={[
-                      ...(e.kam_feedback_status === 'Resolved' ? [{ label: 'Closed from KAM', className: 'pill p-res' }] : []),
+                      ...breachTags,
+                      ...(feedbackTagInfo ? [feedbackTagInfo] : []),
                       ...(e.channel ? [{ label: e.channel }] : []),
                       ...(e.escalated_to ? [{ label: `Escalated to ${escalatedLabel(e.escalated_to)}`, className: 'pill p-wait' }] : []),
                       ...(e.ops_status === 'Completed' ? [{ label: 'Completed by Ops', className: 'pill p-res' }] : []),
@@ -618,7 +545,7 @@ export default function Tracker() {
                     nextAction={next}
                     facts={[
                       { label: 'Hub response', value: hubValue, tone: hubValue === 'Overdue' ? 'sla-bad' : hubValue === 'Responded' ? 'sla-ok' : '' },
-                      { label: 'KAM feedback', value: feedbackValue, tone: e.feedback_phase === 'justification_due' || e.feedback_phase === 'escalated' ? 'sla-bad' : e.feedback_phase === 'pending' ? 'sla-warn' : e.kam_feedback_status ? 'sla-ok' : '' },
+                      { label: 'KAM feedback', value: feedbackValue, tone: feedbackFactTone(e) },
                       { label: 'Ops status', value: e.ops_status || '—', tone: e.ops_status === 'Completed' ? 'sla-ok' : '' },
                     ]}
                     latestUpdate={hubText(e) || null}
