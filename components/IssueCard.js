@@ -33,6 +33,8 @@ export default function IssueCard({
   facts = [],
   latestUpdate,
   update,
+  // ISO time of the update the viewer already saw in the drawer — an update at or before this is not "new".
+  seenUpdateAt,
   extraLines = [],
   footer = null,
   owner,
@@ -63,7 +65,7 @@ export default function IssueCard({
       open();
     }
   };
-  const highlighted = !!update?.recent;
+  const highlighted = !!update?.recent && !(seenUpdateAt && update.at && seenUpdateAt >= update.at);
   const rootClassName = `icard${compact ? ' icard-compact' : ''}${routing ? ' icard-routed' : ''}${urgency?.tone ? ` icard-${urgency.tone}` : ''}${highlighted ? ' icard-updated' : ''}${leading ? '' : ' icard-no-leading'} ${className}`.trim();
   const updateBadge = highlighted ? (
     <span className="icard-update-badge" title={`${update.label} · ${update.at}`}>

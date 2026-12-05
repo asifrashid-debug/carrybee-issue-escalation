@@ -1,0 +1,110 @@
+// Source pins for the four tracker updates: clickable KPI tiles, the seen-glow, KAM/CM segment
+// tabs, the OPS-KAM CSV download, and the Admin date-range archive.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
+
+test('tracker KPI tiles open their list views', () => {
+  const page = read('app/page.js');
+  // Every tile carries a view key and the click handler routes through chooseView + scroll.
+  assert.match(page, /view: 'open'/);
+  assert.match(page, /view: 'unpicked'/);
+  assert.match(page, /view: 'awaiting'/);
+  assert.match(page, /view: 'breaches'/);
+  assert.match(page, /chooseView\(kpi\.view\)/);
+  assert.match(page, /scrollToQueue/);
+  // Both new views pass through buildQuery and render the list.
+  assert.match(page, /const LIST_VIEWS = \[[^\]]*'open', 'breaches'/);
+  assert.match(page, /'open', 'breaches', ESCALATED_VIEW/);
+});
+
+test('escalations API serves the open and breaches KPI views', () => {
+  const route = read('app/api/escalations/route.js');
+  assert.match(route, /view === 'open'/);
+  assert.match(route, /view === 'breaches'/);
+  // Breaches: SQL candidate prefilter + exact dashboard-rule evaluation + JS paging.
+  assert.match(route, /hasCurrentBreach\(/);
+  assert.match(route, /evaluateTrackerRules\(/);
+  assert.match(route, /readFollowupsFor/);
+  assert.match(route, /outCount/);
+  // KAM/CM segment filter.
+  assert.match(route, /assignee === 'kam'/);
+  assert.match(route, /assignee === 'cm'/);
+  // Archived issues never reach the tracker list (or the resolved-week count).
+  assert.match(route, /\.eq\('is_archived', false\)/);
+  assert.equal((route.match(/\.eq\('is_archived', false\)/g) || []).length >= 2, true);
+});
+
+test('opening an issue marks its update glow as seen', () => {
+  const page = read('app/page.js');
+  assert.match(page, /SEEN_UPDATES_KEY/);
+  assert.match(page, /cb_seen_updates/);
+  assert.match(page, /function markSeen\(id\)/);
+  assert.match(page, /function openIssue\(id\)/);
+  // Every drawer/card/board open path goes through openIssue.
+  assert.match(page, /openIssue\(e\.issue_id\)/);
+  assert.match(page, /onOpen=\{openIssue\}/);
+  assert.match(page, /seenUpdateAt=\{seenUpdates\[e\.issue_id\]\}/);
+  const card = read('components/IssueCard.js');
+  assert.match(card, /seenUpdateAt/);
+  assert.match(card, /!!update\?\.recent && !\(seenUpdateAt/);
+});
+
+test('KAM/CM segment tabs are role-based with the four agreed subsets', () => {
+  const page = read('app/page.js');
+  assert.match(page, /const KAM_ROLES = \['requester', 'team_lead', 'mx'\]/);
+  assert.match(page, /const CM_ROLES = \['cm_member', 'cm_lead'\]/);
+  assert.match(page, /Issues from MX · assigned to KAM/);
+  assert.match(page, /My raised issues/);
+  assert.match(page, /MX · assigned to CM/);
+  assert.match(page, /MX · assigned to KAM/);
+  assert.match(page, /function segParams\(seg, email\)/);
+  assert.match(page, /assignee: 'kam'/);
+  assert.match(page, /assignee: 'cm'/);
+  assert.match(page, /mine: email/);
+});
+
+test('OPS-KAM tracker can download the current view as CSV', () => {
+  const kam = read('components/KamIssues.js');
+  assert.match(kam, /Download CSV/);
+  assert.match(kam, /async function doExportCsv\(\)/);
+  assert.match(kam, /opsToCsv\(rows\)/);
+  assert.match(kam, /LIST_PAGE_MAX/);
+  assert.match(kam, /\/api\/ops-issues\?/);
+});
+
+test('admin Data Archive archives a Dhaka-day range out of the tracker and sheets', () => {
+  const admin = read('app/admin/page.js');
+  assert.match(admin, /label: 'Data Archive'/);
+  assert.match(admin, /tab === 'archive' && <ArchivePanel/);
+  assert.match(admin, /function ArchivePanel\(\)/);
+  assert.match(admin, /\/api\/admin\/archive/);
+  const route = read('app/api/admin/archive/route.js');
+  // Super admin only, both directions.
+  assert.match(route, /requireRole\(auth\.user, \['admin'\]\)/g);
+  assert.equal((route.match(/requireRole\(auth\.user, \['admin'\]\)/g) || []).length, 2);
+  assert.match(route, /update\(\{ is_archived: true \}\)/);
+  assert.match(route, /blank: true/);
+  assert.match(route, /readAllPages/);
+  // Archived rows stay readable here.
+  assert.match(route, /archived_rows/);
+});
+
+test('sheet layer keeps archived issues out and blanks their rows in place', () => {
+  const jobs = read('lib/sheetJobs.js');
+  assert.match(jobs, /payload\?\.blank/);
+  assert.match(jobs, /clearSheetRow/);
+  assert.match(jobs, /skipped_archived/);
+  const sheets = read('lib/sheets.js');
+  assert.match(sheets, /export async function clearSheetRow/);
+  // values.clear, not delete: row numbers below stay valid.
+  assert.match(sheets, /values\.clear/);
+  assert.match(sheets, /if \(input\.is_archived\) return \{ row: input\.sheet_row_number \?\? null, action: 'skipped' \};/);
+  const queue = read('lib/sheetQueue.mjs');
+  assert.match(queue, /extra = \{\}/);
+  assert.match(queue, /\.\.\.extra/);
+  const ir = read('lib/irSheet.js');
+  assert.match(ir, /if \(esc\.is_archived\) return \{ row: esc\.ir_sheet_row \?\? null, action: 'skipped' \};/);
+});

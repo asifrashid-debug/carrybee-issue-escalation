@@ -19,6 +19,7 @@ import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteLis
 import { routesForCategory, zoneSlaDays } from '../../../lib/categoryRouting.mjs';
 import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
 import { trackerUpdate, sortTrackerUpdates } from '../../../lib/trackerUpdates.mjs';
+import { evaluateTrackerRules, hasCurrentBreach } from '../../../lib/analyticsRules.js';
 import { consignmentHubError } from '../../../lib/reescalationIdentity.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -74,13 +75,19 @@ export async function GET(req) {
   const isIr = searchParams.get('route') === 'ir';
   const columns = isIr ? [...CARD_COLUMNS, ...IR_CARD_COLUMNS].join(',') : CARD_COLUMNS.join(',');
   // Recently updated issues float above the created-at queue; cards additionally pin qualifying updates.
+  // Archived issues are out of the tracker entirely: they live in Admin & Masters (Data Archive) and the DB only.
   let q = sb.from('escalations').select(columns, { count: 'exact' })
-    .order('updated_at', { ascending: false }).order('created_at', { ascending: false }).range(from, to);
+    .eq('is_archived', false)
+    .order('updated_at', { ascending: false }).order('created_at', { ascending: false });
   const eq = (k, col) => { const v = searchParams.get(k); if (v) q = q.eq(col, v); };
   eq('zone','zone'); eq('channel','channel'); eq('issue_status','issue_status'); eq('ops_issue_status','ops_issue_status');
   eq('ops_status','ops_status'); eq('validation','validation'); eq('priority_scale','priority_scale'); eq('week','week');
   eq('concern_hub','concern_hub'); eq('regional_lead','regional_lead'); eq('division','division');
   eq('issue_category','issue_category'); eq('issue_sub_category','issue_sub_category');
+  // KAM/CM segment tabs: assignee=kam (not CM-assigned) or assignee=cm (CM-assigned). NULL assignment counts as not-CM.
+  const assignee = searchParams.get('assignee');
+  if (assignee === 'kam') q = q.or('kam_name.neq.CM,kam_name.is.null');
+  if (assignee === 'cm') q = q.eq('kam_name', 'CM');
   // IR tab: only escalations ticked for IR, with the IR pick and resolve SLA cells added to each row
   // Route tabs: only issues ticked for that route. Tracker (no route): issues ticked for HUB, IR, Central Sort or TNL.
   q = applyRouteListFilter(q, searchParams.get('route'));
@@ -112,16 +119,37 @@ export async function GET(req) {
   if (view === 'unpicked') q = q.eq('cm_assigned', true).is('business_pick_time', null);
   if (view === 'awaiting') q = q.is('issue_response_datetime', null).neq('ops_issue_status','Resolved');
   if (view === 'resolved_week') { const d = new Date(); d.setDate(d.getDate()-7); q = q.eq('ops_issue_status','Resolved').gte('updated_at', d.toISOString()); }
+  // KPI "Open escalations": the same completion test as lib/categorySla isResolutionComplete.
+  if (view === 'open') q = q.neq('issue_status', 'Closed').neq('ops_issue_status', 'Resolved').neq('ops_status', 'Completed').is('completed_at', null);
+  // KPI "Current SLA overdue": SQL prefilters the rows that could possibly breach, then the exact
+  // dashboard rules (lib/analyticsRules.js) decide membership below — counts match the KPI one for one.
+  // Rules are evaluated as of the range end when a date range is set, like the analytics route does.
+  const ruleNow = view === 'breaches' && rb?.end != null ? new Date(Math.min(Date.now(), rb.end)) : null;
+  if (view === 'breaches') {
+    const base = ruleNow || new Date();
+    const t = (h) => new Date(base.getTime() - h * 3600e3).toISOString();
+    q = q.or([
+      `and(issue_response_datetime.is.null,submitted_at.lt.${t(2)})`,                                   // first comment: raised + 2h
+      `and(cm_assigned.eq.true,business_pick_time.is.null,submitted_at.lt.${t(4)})`,                   // business pick: raised + 4h
+      `and(completed_at.is.null,submitted_at.lt.${t(24)})`,                                            // resolution: min 1-day category SLA
+      `and(kam_feedback_status.eq.${FEEDBACK_PENDING},submitted_at.lt.${t(24)})`,                     // KAM feedback: raised + 24h (any issue status)
+      `and(cm_assigned.eq.true,business_pick_time.is.null,pick_due_at.is.null,submitted_at.lt.${t(0.34)})`,  // CM pick SLA fallback
+      `and(cm_assigned.eq.true,business_pick_time.is.null,pick_due_at.lt.${base.toISOString()})`,      // CM pick SLA
+      `and(cm_assigned.eq.true,business_pick_time.is.not.null,completed_at.is.null,business_pick_time.lt.${t(2.5)})`, // CM follow-ups
+    ].join(','));
+  }
   const search = searchParams.get('search');
   if (search) q = q.or(`issue_id.ilike.%${search}%,consignment_id.ilike.%${search}%,merchant_name.ilike.%${search}%`);
   // Resolved-this-week count for the KPI card: same zone and visibility as this list, returned in the same response.
   const weekAgo = new Date(); weekAgo.setDate(weekAgo.getDate() - 7);
-  let rwq = sb.from('escalations').select('issue_id', { count: 'exact', head: true }).eq('ops_issue_status', 'Resolved').gte('updated_at', weekAgo.toISOString());
+  let rwq = sb.from('escalations').select('issue_id', { count: 'exact', head: true }).eq('ops_issue_status', 'Resolved').eq('is_archived', false).gte('updated_at', weekAgo.toISOString());
   if (searchParams.get('zone')) rwq = rwq.eq('zone', searchParams.get('zone'));
   // Same route and escalated rules as the list above, so the count matches the rows on screen
   rwq = applyRouteListFilter(rwq, searchParams.get('route'));
   if (searchParams.get('view') === ESCALATED_VIEW) rwq = rwq.not('escalated_to', 'is', null);
   if (!scope.all) rwq = rwq.or(scopeFilter(scope));
+  // Paging: the breach view fetches its candidate set whole and pages in JS below, every other view pages in SQL.
+  q = view === 'breaches' ? q.range(0, 1999) : q.range(from, to);
   // Run the list, the resolved count and the category lookup together (one database round trip instead of three)
   const [{ data, error, count }, rw, { data: cats }] = await Promise.all([
     q,
@@ -132,7 +160,27 @@ export async function GET(req) {
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   const now = new Date();
   const catIndex = indexCategories(cats || []);
-  const rows = sortTrackerUpdates((data || []).map((e) => {
+  let sourceRows = data || [];
+  let outCount = count;
+  if (view === 'breaches') {
+    // Exact parity with stats.kpi.breaches: same evaluator, same rule inputs (comment/pick/resolution/
+    // feedback/cmPick need no extra tables; CM follow-ups come from followups, chunked by issue id).
+    const evalNow = ruleNow || now;
+    let followupsByIssue;
+    try {
+      followupsByIssue = await readFollowupsFor(sb, sourceRows.map((r) => r.issue_id));
+    } catch (e) {
+      return NextResponse.json({ error: `Follow-ups read failed: ${e.message}` }, { status: 500 });
+    }
+    sourceRows = sourceRows.filter((e) => hasCurrentBreach(
+      evaluateTrackerRules(e, { now: evalNow, catIndex, followups: followupsByIssue.get(e.issue_id) || [] }),
+    ));
+    outCount = sourceRows.length;
+    sourceRows = sortTrackerUpdates(sourceRows, evalNow.getTime()).slice(from, to + 1);
+  } else {
+    sourceRows = sortTrackerUpdates(sourceRows, now.getTime());
+  }
+  const rows = sourceRows.map((e) => {
     const r = resolutionCheck(e, catIndex, now.getTime());
     const ir = isIr ? (() => { const c = irSlaCells(e); return { ir_pick_sla: c.pick, ir_resolve_sla: c.resolve }; })() : {};
     return {
@@ -145,10 +193,27 @@ export async function GET(req) {
       tracker_update: trackerUpdate(e, now.getTime()),
       ...ir,
     };
-  }), now.getTime());
+  });
   await stampEscalations(sb, rows, now);
   await stampPickFailures(sb, rows, now);
-  return NextResponse.json({ data: rows, count, page, pageSize, resolved_week: rw.error ? null : (rw.count ?? 0) });
+  return NextResponse.json({ data: rows, count: outCount, page, pageSize, resolved_week: rw.error ? null : (rw.count ?? 0) });
+}
+
+// Follow-up records for a set of issues, chunked by id — the same read the analytics route does,
+// so the breach view and the KPI evaluate CM follow-ups from identical rows.
+async function readFollowupsFor(sb, issueIds) {
+  const map = new Map();
+  const ids = [...new Set(issueIds.filter(Boolean))];
+  for (let i = 0; i < ids.length; i += 500) {
+    const part = ids.slice(i, i + 500);
+    const { data, error } = await sb.from('followups').select('issue_id,level,done_at').in('issue_id', part);
+    if (error) throw new Error(error.message);
+    for (const row of data || []) {
+      if (!map.has(row.issue_id)) map.set(row.issue_id, []);
+      map.get(row.issue_id).push({ level: row.level, done_at: row.done_at });
+    }
+  }
+  return map;
 }
 
 export async function POST(req) {

@@ -18,7 +18,7 @@ import IssueCard from '../components/IssueCard';
 import IssueCardViewToggle, { useIssueCardView } from '../components/IssueCardViewToggle';
 import { useAnalytics } from '../components/useAnalytics';
 import { fmtN } from '../components/cw/format';
-import { kpiStrip, pie, stackbar } from '../components/cw/chartlib';
+import { ic, pie, stackbar } from '../components/cw/chartlib';
 const BRAND = { bee: '#FFCC00', mint: '#00E5A0', flare: '#FF5470', azure: '#37A9FF', violet: '#A78BFA' };
 const ZONE_COLOR = { ISD: BRAND.bee, OSD: BRAND.azure, CTG: BRAND.violet };
 const PRI_COLOR = { P1: BRAND.flare, P2: BRAND.bee, P3: BRAND.mint, P4: '#A3A1A8' };
@@ -41,8 +41,33 @@ import {
 
 const PAGE = 20;
 const ZONES = ['ISD', 'OSD', 'CTG'];
-const LIST_VIEWS = ['mine', 'unpicked', 'awaiting', 'resolved_week', ESCALATED_VIEW];
+const LIST_VIEWS = ['mine', 'unpicked', 'awaiting', 'resolved_week', 'open', 'breaches', ESCALATED_VIEW];
 const OPS_STATUSES = ['New', 'Picked', 'In Progress', 'On Hold', 'Resolved', 'Unresolved'];
+// KAM-OPS segment tabs (update: role-based KAM / CM sections). KAM roles see the KAM tab, CM roles
+// the CM tab; every other role (ops, leads, admin) sees both.
+const KAM_ROLES = ['requester', 'team_lead', 'mx'];
+const CM_ROLES = ['cm_member', 'cm_lead'];
+const SEG_SUBS = {
+  kam: [
+    { key: 'mx', label: 'Issues from MX · assigned to KAM' },
+    { key: 'mine', label: 'My raised issues' },
+  ],
+  cm: [
+    { key: 'mx_cm', label: 'MX · assigned to CM' },
+    { key: 'mx_kam', label: 'MX · assigned to KAM' },
+  ],
+};
+const SEEN_UPDATES_KEY = 'cb_seen_updates';
+
+// Segment state → query params. MX segments also pin the channel; "My raised" filters on the raiser's email.
+function segParams(seg, email) {
+  if (!seg) return {};
+  if (seg.section === 'kam' && seg.sub === 'mine') return email ? { mine: email } : {};
+  if (seg.section === 'kam' && seg.sub === 'mx') return { channel: 'MX', assignee: 'kam' };
+  if (seg.section === 'cm' && seg.sub === 'mx_cm') return { channel: 'MX', assignee: 'cm' };
+  if (seg.section === 'cm' && seg.sub === 'mx_kam') return { channel: 'MX', assignee: 'kam' };
+  return {};
+}
 const COLUMNS = [
   { key: 'pick', title: 'Needs pick', params: { view: 'unpicked' }, listView: 'unpicked' },
   { key: 'await', title: 'Awaiting first comment', params: { view: 'awaiting' }, listView: 'awaiting' },
@@ -62,6 +87,8 @@ function buildQuery(f, extra = {}) {
     search: f.search,
     priority_scale: f.prio,
     channel: f.channel,
+    assignee: f.assignee,
+    mine: f.mine,
     issue_status: f.istat,
     ops_issue_status: f.ostat,
     feedback: f.view === 'failures' ? 'failure' : '',
@@ -155,12 +182,16 @@ export default function Tracker() {
   const [reescalateIssue, setReescalateIssue] = useState(null);
   const [review, setReview] = useState(null); // { outcome, will, skipped } from the review step
   const [cardView, setCardView] = useIssueCardView();
+  const [seg, setSeg] = useState(null); // { section: 'kam'|'cm', sub } — KAM/CM segment tabs
+  const [seenUpdates, setSeenUpdates] = useState({}); // issueId → tracker_update.at already seen in the drawer
 
   const user = me || { email: '', role: '—' };
   const canSeeFailures = ['team_lead', 'cm_lead', 'admin', 'management'].includes(user.role);
   const canSeePickFailures = ['cm_lead', 'admin', 'management'].includes(user.role);
   const isLead = ['team_lead', 'cm_lead', 'admin'].includes(user.role); // bulk KAM feedback: team leads, CM leads, admin
   const filterCount = [prio, channel, istat, ostat].filter(Boolean).length;
+  // Segment tabs per role: KAM roles get the KAM tab only, CM roles the CM tab only, everyone else both.
+  const segTabs = !me ? [] : KAM_ROLES.includes(me.role) ? ['kam'] : CM_ROLES.includes(me.role) ? ['cm'] : ['kam', 'cm'];
 
   const load = useCallback(async () => {
     if (!ready) return;
@@ -168,11 +199,12 @@ export default function Tracker() {
     listRequestRef.current?.abort();
     listRequestRef.current = controller;
     setLoading(true);
-    const f = { zone, view, search, prio, channel, istat, ostat, page, from: range.from, to: range.to };
+    const sp = segParams(seg, user.email);
+    const f = { zone, view, search, prio, channel: sp.channel || channel, assignee: sp.assignee || '', mine: sp.mine || '', istat, ostat, page, from: range.from, to: range.to };
     try {
       if (view === 'board') {
         const res = await Promise.all(COLUMNS.map((c) =>
-          fetch(`/api/escalations?${buildQuery({ zone, from: range.from, to: range.to }, { ...c.params, pageSize: 6 })}`, { cache: 'no-store', signal: controller.signal }).then((r) => r.json())));
+          fetch(`/api/escalations?${buildQuery({ zone, from: range.from, to: range.to }, { ...c.params, ...sp, pageSize: 6 })}`, { cache: 'no-store', signal: controller.signal }).then((r) => r.json())));
         const failed = res.find((r) => r.error);
         if (failed) throw new Error(failed.error);
         const b = {};
@@ -197,13 +229,36 @@ export default function Tracker() {
         setLoading(false);
       }
     }
-  }, [zone, view, search, prio, channel, istat, ostat, page, ready, range.from, range.to]);
+  }, [zone, view, search, prio, channel, istat, ostat, page, ready, range.from, range.to, seg, me]);
 
   useEffect(() => {
     getMe().then(setMe).catch(() => {});
     const o = new URLSearchParams(window.location.search).get('open');
-    if (o) setOpenId(o);
+    if (o) openIssue(o);
+    try {
+      const seen = JSON.parse(window.localStorage.getItem(SEEN_UPDATES_KEY) || '{}');
+      if (seen && typeof seen === 'object') setSeenUpdates(seen);
+    } catch { /* no stored seen-state: cards start highlighted as before */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Role → default segment: KAM roles land on their MX tab, CM roles on theirs; others start unsegmented.
+  useEffect(() => {
+    if (!me) return;
+    setSeg((s) => {
+      if (s) return s;
+      if (KAM_ROLES.includes(me.role)) return { section: 'kam', sub: 'mx' };
+      if (CM_ROLES.includes(me.role)) return { section: 'cm', sub: 'mx_cm' };
+      return null;
+    });
+  }, [me]);
+
+  // The drawer can be open before its row exists (deep link ?open=). Re-check once rows arrive so
+  // an open issue's glow is marked seen; later refreshes keep it seen for the update on screen.
+  useEffect(() => {
+    if (openId) markSeen(openId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId, list]);
 
   useEffect(() => {
     load();
@@ -226,8 +281,8 @@ export default function Tracker() {
   // One timer for the list (or board) and the chip counts, every 60s while the tab is visible (it was two 30s timers).
   // The tab coming back into view after a long gap still refreshes straight away.
   useVisibleInterval(() => { load(); loadCounts(); }, 60000);
-  useEffect(() => { setPage(1); }, [search, prio, channel, istat, ostat, zone, view]);
-  useEffect(() => { setSelected(new Set()); setReview(null); }, [zone, view, page, search, prio, channel, istat, ostat]);
+  useEffect(() => { setPage(1); }, [search, prio, channel, istat, ostat, zone, view, seg]);
+  useEffect(() => { setSelected(new Set()); setReview(null); }, [zone, view, page, search, prio, channel, istat, ostat, seg]);
 
   // Views bar: zone chips set the zone; the other views set the view. Zone and view stay in step.
   const views = [
@@ -243,15 +298,48 @@ export default function Tracker() {
   ];
   const activeKey = ZONES.includes(zone) ? zone : view;
   function chooseView(key) {
+    setSeg(null); // a standard view chip/KPI replaces the KAM/CM segment
     if (ZONES.includes(key)) { setZone(key); setView('all'); return; }
     setZone(''); setView(key);
+  }
+  // KAM/CM segment tabs. Clicking the active section again clears it (back to the standard views).
+  function pickSection(section) {
+    setSeg((s) => (s && s.section === section ? null : { section, sub: SEG_SUBS[section][0].key }));
+    setZone(''); setView('all'); setPage(1);
+  }
+  function pickSeg(section, sub) {
+    setSeg({ section, sub });
+    setZone(''); setView('all'); setPage(1);
+  }
+  // Opening an issue records the update time that card was showing, so its glow stops once seen —
+  // a newer update later highlights it again. Stored per browser.
+  function markSeen(id) {
+    const boardRows = board ? Object.values(board).flatMap((c) => c.rows || []) : [];
+    const row = list.rows.find((r) => r.issue_id === id) || boardRows.find((r) => r.issue_id === id);
+    const at = row?.tracker_update?.at;
+    if (!at) return;
+    setSeenUpdates((prev) => {
+      if (prev[id] && prev[id] >= at) return prev;
+      const next = { ...prev, [id]: at };
+      try { window.localStorage.setItem(SEEN_UPDATES_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+      return next;
+    });
+  }
+  function openIssue(id) {
+    markSeen(id);
+    setOpenId(id);
+  }
+  function scrollToQueue() {
+    const el = document.getElementById('queue');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   // Export the same rows the list shows (all pages, capped at 1,000).
   async function exportRows() {
+    const sp = segParams(seg, user.email);
     const out = [];
     for (let p = 1; p <= 10; p++) {
-      const j = await fetch(`/api/escalations?${buildQuery({ zone, view, search: searchRef.current, prio, channel, istat, ostat, page: p, from: range.from, to: range.to }, { pageSize: 100 })}`, { cache: 'no-store' }).then((r) => r.json());
+      const j = await fetch(`/api/escalations?${buildQuery({ zone, view, search: searchRef.current, prio, channel: sp.channel || channel, assignee: sp.assignee || '', mine: sp.mine || '', istat, ostat, page: p, from: range.from, to: range.to }, { pageSize: 100 })}`, { cache: 'no-store' }).then((r) => r.json());
       if (j.error) throw new Error(j.error);
       out.push(...(j.data || []));
       if ((j.data || []).length < 100) break;
@@ -324,7 +412,7 @@ export default function Tracker() {
   const k = stats?.kpi;
   const zoneOpen = stats ? stats.zones.map((z) => `${z.zone}: ${fmtN(z.open)}`).join(' · ') : '';
   const lastSynced = updated ? formatDhaka(updated.toISOString()) : '—';
-  const showList = ['all', 'mine', 'unpicked', 'awaiting', 'resolved_week', ESCALATED_VIEW, 'failures', 'pick_failures'].includes(view);
+  const showList = ['all', 'mine', 'unpicked', 'awaiting', 'resolved_week', 'open', 'breaches', ESCALATED_VIEW, 'failures', 'pick_failures'].includes(view);
   const total = k?.total || 0;
   const stages = k ? [
     { label: 'Picked', value: k.picked },
@@ -347,6 +435,8 @@ export default function Tracker() {
     ...(canSeeFailures ? [{ key: 'failures', label: 'Feedback failures', n: viewCounts.failures }] : []),
   ]; // every chip renders from the first paint (fmtN shows '—' until its count arrives)
   const moreOpts = [
+    { key: 'open', label: 'Open escalations' },
+    { key: 'breaches', label: 'Current SLA overdue' },
     { key: 'CTG', label: 'CTG zone' },
     ...(canSeePickFailures ? [{ key: 'pick_failures', label: 'Pick failures' }] : []),
     { key: 'board', label: 'Board view' },
@@ -357,13 +447,13 @@ export default function Tracker() {
   // Past SLA: change vs a week ago and a 14-day spark, from live data (same rules as the breach count).
   const bt = stats?.breachTrend;
   const btDelta = bt ? (bt.delta > 0 ? `+${fmtN(bt.delta)} vs last week` : bt.delta < 0 ? `−${fmtN(-bt.delta)} vs last week` : 'No change vs last week') : null;
+  // Each KPI tile opens the matching list view (click or Enter/Space).
   const kpiItems = [
-    { label: 'Open escalations', value: fmtN(k?.open), sub: stats ? zoneOpen : '…', icon: 'escalation' },
-    { label: 'Awaiting business pick', value: fmtN(k?.unpicked), sub: 'CM-assigned issues waiting for Pick', icon: 'pick' },
-    { label: 'Awaiting first response', value: fmtN(k?.awaitingResponse), sub: 'open, no first comment yet', icon: 'sla' },
-    { label: 'Current SLA overdue', value: fmtN(k?.breaches), sub: 'comment, pick, resolution, feedback or follow-up', icon: 'breach', good: false },
+    { label: 'Open escalations', value: fmtN(k?.open), sub: stats ? zoneOpen : '…', icon: 'escalation', view: 'open' },
+    { label: 'Awaiting business pick', value: fmtN(k?.unpicked), sub: 'CM-assigned issues waiting for Pick', icon: 'pick', view: 'unpicked' },
+    { label: 'Awaiting first response', value: fmtN(k?.awaitingResponse), sub: 'open, no first comment yet', icon: 'sla', view: 'awaiting' },
+    { label: 'Current SLA overdue', value: fmtN(k?.breaches), sub: 'comment, pick, resolution, feedback or follow-up', icon: 'breach', good: false, view: 'breaches' },
   ];
-  const kpiHtml = kpiStrip(kpiItems);
   const pieHtml = pie({ segments: priRows.map((p) => ({ value: p.open, color: p.color })), size: 120 });
   const stackHtml = stackbar(zoneBars.map((z) => ({ label: z.label, value: z.value, color: z.color })));
 
@@ -397,21 +487,61 @@ export default function Tracker() {
         </div>
       </div>
 
-      <div dangerouslySetInnerHTML={{ __html: kpiHtml }} />
-
-      <div style={{ margin: '16px 0' }}>
-        <div className="chips" role="group" aria-label="Tracker views">
-          {chipDefs.map((c) => (
-            <button key={c.key} type="button" className={`chip ${activeKey === c.key ? 'on' : ''}`} aria-pressed={activeKey === c.key} onClick={() => chooseView(c.key)}>
-              {c.label} <b>{fmtN(c.n)}</b>
-            </button>
-          ))}
-          <select className="chip" aria-label="More views" value={moreOn} onChange={(e) => { if (e.target.value) chooseView(e.target.value); }} style={{ paddingRight: 12 }}>
-            <option value="">More views</option>
-            {moreOpts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-          </select>
-        </div>
+      <div className="kpis" role="group" aria-label="Tracker KPIs">
+        {kpiItems.map((kpi) => (
+          <div
+            key={kpi.label}
+            className="kpi kpi-click"
+            role="button"
+            tabIndex={0}
+            aria-label={`Show issues: ${kpi.label}`}
+            onClick={() => { chooseView(kpi.view); scrollToQueue(); }}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chooseView(kpi.view); scrollToQueue(); } }}
+          >
+            <div className="lab">{ic(kpi.icon)}{kpi.label}</div>
+            <div className="num">{kpi.value}</div>
+            <div className="delta muted">{kpi.sub}</div>
+          </div>
+        ))}
       </div>
+
+      {me && segTabs.length > 0 && (
+        <div style={{ margin: '16px 0 0' }}>
+          <div className="chips" role="tablist" aria-label="Tracker sections">
+            {segTabs.map((sec) => (
+              <button key={sec} type="button" role="tab" aria-selected={seg?.section === sec} className={`chip${seg?.section === sec ? ' on' : ''}`} onClick={() => pickSection(sec)}>
+                {sec === 'kam' ? 'KAM' : 'CM'}
+              </button>
+            ))}
+            {seg && <span className="muted small" style={{ alignSelf: 'center' }}>Segmented view · click the active tab to clear</span>}
+          </div>
+          {seg && (
+            <div className="chips" role="tablist" aria-label="Section views" style={{ marginTop: 8 }}>
+              {SEG_SUBS[seg.section].map((sub) => (
+                <button key={sub.key} type="button" role="tab" aria-selected={seg.sub === sub.key} className={`chip${seg.sub === sub.key ? ' on' : ''}`} onClick={() => pickSeg(seg.section, sub.key)}>
+                  {sub.label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {!seg && (
+        <div style={{ margin: '16px 0' }}>
+          <div className="chips" role="group" aria-label="Tracker views">
+            {chipDefs.map((c) => (
+              <button key={c.key} type="button" className={`chip ${activeKey === c.key ? 'on' : ''}`} aria-pressed={activeKey === c.key} onClick={() => chooseView(c.key)}>
+                {c.label} <b>{fmtN(c.n)}</b>
+              </button>
+            ))}
+            <select className="chip" aria-label="More views" value={moreOn} onChange={(e) => { if (e.target.value) chooseView(e.target.value); }} style={{ paddingRight: 12 }}>
+              <option value="">More views</option>
+              {moreOpts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            </select>
+          </div>
+        </div>
+      )}
 
       {view !== 'board' && (
         <div className="icard-list-toolbar">
@@ -451,7 +581,7 @@ export default function Tracker() {
                   const status = cardStatus(e, s);
                   const showStatus = status.kind === 'ops' || status.kind === 'kam' || status.kind === 'feedback';
                   return (
-                    <button key={e.issue_id} type="button" className="qi" style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', width: '100%', textAlign: 'left', marginBottom: 10, cursor: 'pointer' }} onClick={() => setOpenId(e.issue_id)}>
+                    <button key={e.issue_id} type="button" className="qi" style={{ display: 'flex', flexDirection: 'column', alignItems: 'stretch', width: '100%', textAlign: 'left', marginBottom: 10, cursor: 'pointer' }} onClick={() => openIssue(e.issue_id)}>
                       <span className="mono">{e.issue_id}</span>
                       <span className="meta">{e.issue_category || 'Uncategorised'}</span>
                       <span className="meta">{e.zone} · {e.concern_hub || '—'}</span>
@@ -520,7 +650,7 @@ export default function Tracker() {
                 ))}
               </div>
             ) : (
-            <div className="q icard-list" aria-label="Escalation queue">
+            <div className="q icard-list" id="queue" aria-label="Escalation queue">
               {list.rows.length === 0 && !loading && (
                 <div className="card muted">{view === ESCALATED_VIEW ? 'No escalated issues. Issues escalated to IR, Central Sort or TNL appear here.' : view === 'failures' ? 'No feedback failures. Every owner is within the window or has given feedback.' : view === 'pick_failures' ? 'No pick failures. Every missed pick is justified or within its window.' : view === 'mine' ? 'No escalations are assigned to you.' : 'No issues match these filters.'}</div>
               )}
@@ -534,7 +664,7 @@ export default function Tracker() {
                 const feedbackTagInfo = feedbackTag(e);
                 const breachTags = slaBreachTags(e, status);
                 const col = status.tone === 'p-breach' ? BRAND.flare : status.tone === 'p-wait' ? BRAND.azure : '#00C98D';
-                const open = () => setOpenId(e.issue_id);
+                const open = () => openIssue(e.issue_id);
                 const who = initials(e.email); // raiser: initials of the person who raised the issue
                 const pl = pickLine(e);
                 const fb = fbText(e);
@@ -580,6 +710,7 @@ export default function Tracker() {
                     ]}
                     latestUpdate={hubText(e) || null}
                     update={e.tracker_update}
+                    seenUpdateAt={seenUpdates[e.issue_id]}
                     owner={{ initials: who, label: 'Raised by', name: e.email || '—' }}
                     ageLabel={spanText(age)}
                     progress={{ pct, color: col }}
@@ -675,7 +806,7 @@ export default function Tracker() {
 
       <p className="note">Paged on the server, 20 per page, newest first. Click a card for the issue detail. Times are Asia/Dhaka. Exports include every row in the current view.</p>
 
-      {openId && <ErrorBoundary><IssueDrawer issueId={openId} user={user} onClose={() => setOpenId(null)} onChanged={() => { load(); analytics.reload(); }} onOpen={setOpenId} /></ErrorBoundary>}
+      {openId && <ErrorBoundary><IssueDrawer issueId={openId} user={user} onClose={() => setOpenId(null)} onChanged={() => { load(); analytics.reload(); }} onOpen={openIssue} /></ErrorBoundary>}
       {reescalateIssue && (
         <ReescalateModal
           issue={reescalateIssue}
