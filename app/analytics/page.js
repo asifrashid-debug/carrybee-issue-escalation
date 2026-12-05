@@ -17,7 +17,7 @@ import {
 const Html = ({ html }) => <div dangerouslySetInnerHTML={{ __html: html }} />;
 const ZONE_COLOR = { ISD: '#FFCC00', OSD: '#37A9FF', CTG: '#A78BFA' };
 const STATUS_COLOR = { New: '#A3A1A8', Pending: '#A3A1A8', Picked: '#FFCC00', 'In Progress': '#FFB020', 'In progress': '#FFB020', 'On Hold': '#9B9B9B', Resolved: '#00E5A0', Completed: '#00E5A0', Unresolved: '#FF5470', Unspecified: '#CFCBBE' };
-const FB_COLOR = { Resolved: '#00C98D', 'Not Resolved': '#FF5470', 'Improper Remarks': '#FFCC00', 'No feedback yet': '#A3A9B3' };
+const FB_COLOR = { Resolved: '#00C98D', 'Not Resolved': '#FF5470', 'Improper Remarks': '#FFCC00', 'Auto Resolved (HUB No Response)': '#55D6A9', 'Not executed as requested': '#FF8A5C', 'No feedback yet': '#A3A9B3' };
 
 export default function Analytics() {
   const { data, error, loading, reload } = useAnalytics();

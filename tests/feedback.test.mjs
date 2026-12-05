@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feedbackPhase, feedbackWriteBlock, isFeedbackOwner, windowEndFrom } from '../lib/feedback.js';
+import { FEEDBACK_OUTCOMES, feedbackPhase, feedbackWriteBlock, isFeedbackOwner, isResolvedFeedback, windowEndFrom } from '../lib/feedback.js';
 
 const H = 3600e3;
 const raised = new Date('2026-11-14T04:00:00Z');
@@ -66,4 +66,24 @@ test('quick card action: only an eligible owner can choose, and a missed window 
   const leadFailure = feedbackView(lead, failed, [], { email: 'kam@carrybee.com', role: 'requester', teams: ['A'] }, at(80));
   assert.equal(leadFailure.phase, 'escalated');
   assert.equal(feedbackQuickAction(leadFailure).kind, 'choose');
+});
+
+test('the KAM feedback dropdown accepts all five requested outcomes', () => {
+  assert.deepEqual(FEEDBACK_OUTCOMES, [
+    'Resolved',
+    'Not Resolved',
+    'Improper Remarks',
+    'Auto Resolved (HUB No Response)',
+    'Not executed as requested',
+  ]);
+  for (const outcome of FEEDBACK_OUTCOMES) {
+    assert.equal(feedbackWriteBlock(kam, base(), outcome, null, at(1)), null, outcome);
+  }
+});
+
+test('Auto Resolved (HUB No Response) closes like Resolved; other new outcomes reopen', () => {
+  assert.equal(isResolvedFeedback('Resolved'), true);
+  assert.equal(isResolvedFeedback('Auto Resolved (HUB No Response)'), true);
+  assert.equal(isResolvedFeedback('Not Resolved'), false);
+  assert.equal(isResolvedFeedback('Not executed as requested'), false);
 });
