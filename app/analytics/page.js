@@ -65,6 +65,58 @@ export default function Analytics() {
         { label: 'Older than 2 days', value: fmtN(k.olderThan2d), sub: 'Open, needs escalation review', icon: 'followup' },
       ])} />
 
+      {data.lifecycle && (
+        <div className="mt">
+          <Html html={kpiStrip([
+            { label: 'Response rate (2h)', value: fmtPct(data.lifecycle.responseRatePct), sub: `Median first reply ${fmtH(data.lifecycle.medianResponseHours)}`, icon: 'sla' },
+            { label: 'Pick rate (4h)', value: fmtPct(data.lifecycle.pickRatePct), sub: `Median pick ${fmtH(data.lifecycle.medianPickHours)}`, icon: 'escalation' },
+            { label: 'Resolution rate', value: fmtPct(data.lifecycle.resolutionRatePct), sub: `Median resolve ${fmtH(data.lifecycle.medianResolutionHours)}`, icon: 'sla' },
+            { label: 'Closing rate', value: fmtPct(data.lifecycle.closingRatePct), sub: `Median close ${fmtH(data.lifecycle.medianCloseHours)} · ${fmtN(data.lifecycle.resolvedNotClosed)} awaiting close`, icon: 'followup' },
+            { label: 'Re-escalated', value: fmtN(data.lifecycle.reescalatedCount), sub: `${fmtPct(data.lifecycle.reescalatedPct)} of total issues`, icon: 'breach', good: false },
+          ])} />
+        </div>
+      )}
+
+      {data.kams?.length > 0 && (
+        <div className="card mt">
+          <div className="card-h">
+            <div><h2>KAM performance</h2><small>Response, resolution, closing &amp; feedback completion by KAM · {fmtN(data.kams.length)} active</small></div>
+          </div>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>KAM</th>
+                  <th style={{ textAlign: 'right' }}>Total</th>
+                  <th style={{ textAlign: 'right' }}>Open</th>
+                  <th style={{ textAlign: 'right' }}>Response (2h)</th>
+                  <th style={{ textAlign: 'right' }}>Median reply</th>
+                  <th style={{ textAlign: 'right' }}>Resolution</th>
+                  <th style={{ textAlign: 'right' }}>Closing</th>
+                  <th style={{ textAlign: 'right' }}>Breaches</th>
+                  <th style={{ textAlign: 'right' }}>Feedback</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.kams.slice(0, 15).map((kam) => (
+                  <tr key={kam.email}>
+                    <td><b>{kam.name}</b>{kam.teams.length > 0 && <div className="sub" style={{ fontSize: 11 }}>{kam.teams.join(', ')}</div>}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtN(kam.total)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtN(kam.open)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtPct(kam.responseRatePct)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtH(kam.medianResponseHours)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtPct(kam.resolutionRatePct)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtPct(kam.closingRatePct)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums', color: kam.breaches > 0 ? '#FF5470' : undefined }}>{fmtN(kam.breaches)}</td>
+                    <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{fmtPct(kam.feedbackRatePct)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <div className="card mt">
         <div className="card-h">
           <div><h2>Daily volume</h2><small>{`Submitted and first responses, ${rangePhrase(range)} (Dhaka)`}</small></div>
