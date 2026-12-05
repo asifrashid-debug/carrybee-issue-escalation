@@ -8,6 +8,7 @@ import { sheetIdForZone } from '../../../../../lib/sheets';
 import { irSheetId } from '../../../../../lib/irSheet';
 import { sortTnlSheetId } from '../../../../../lib/sortTnlRoutes.mjs';
 import { enqueueHubWrite, enqueueIrWrite, enqueueRouteWrite } from '../../../../../lib/sheetQueue.mjs';
+import { resolveReescalationIdentity } from '../../../../../lib/reescalationIdentity.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +49,14 @@ export async function POST(req, { params }) {
     return NextResponse.json({ error: 'Parent issue not found.' }, { status: 404 });
   }
 
+  // Consignment ID and Concern Hub are separate values. Never take the hub
+  // from the request, and never copy a legacy hub-valued consignment into the
+  // new row unless the user explicitly corrected it.
+  const identity = resolveReescalationIdentity(parent, body?.consignment_id);
+  if (identity.error) {
+    return NextResponse.json({ error: identity.error, code: identity.code }, { status: 409 });
+  }
+
   const now = new Date();
   const nowIso = now.toISOString();
   const priority = parent.priority_scale || 'P3';
@@ -67,11 +76,11 @@ export async function POST(req, { params }) {
     issue_id: makeReescalatedId(),
     submitted_at: nowIso,
     email: session.email || parent.email,
-    consignment_id: parent.consignment_id || null,
+    consignment_id: identity.consignment_id,
     merchant_name: parent.merchant_name || null,
     channel: parent.channel,
     zone: parent.zone,
-    concern_hub: parent.concern_hub,
+    concern_hub: identity.concern_hub,
     issue_status: 'Open',
     issue_category: parent.issue_category,
     issue_sub_category: parent.issue_sub_category,
@@ -128,6 +137,18 @@ export async function POST(req, { params }) {
     source: 'tracker',
   });
   if (auditErr) console.error('reescalate: audit insert failed', auditErr.message);
+
+  if (identity.corrected) {
+    const { error: identityAuditErr } = await sb.from('audit_log').insert({
+      issue_id: newRow.issue_id,
+      field_name: 'consignment_id',
+      old_value: parent.consignment_id,
+      new_value: identity.consignment_id,
+      actor_email: session.email || 'system',
+      source: 'tracker',
+    });
+    if (identityAuditErr) console.error('reescalate: identity audit insert failed', identityAuditErr.message);
+  }
 
   // Keep the new issue in the same destination queues as its parent. The response
   // should not fail just because a sheet queue is unavailable; the tracker row exists.

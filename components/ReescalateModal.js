@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { consignmentHubError, consignmentMatchesHub } from '../lib/reescalationIdentity.mjs';
 
 const REESCALATION_REASONS = [
   'No response from Hub',
@@ -17,9 +18,11 @@ export default function ReescalateModal({ issue, onClose, onSuccess }) {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [detail, setDetail] = useState(issue);
+  const [correctedConsignment, setCorrectedConsignment] = useState('');
 
   useEffect(() => {
     setDetail(issue);
+    setCorrectedConsignment('');
     if (!issue?.issue_id) return undefined;
     let live = true;
     fetch(`/api/escalations/${encodeURIComponent(issue.issue_id)}`, { cache: 'no-store' })
@@ -33,19 +36,35 @@ export default function ReescalateModal({ issue, onClose, onSuccess }) {
 
   if (!issue) return null;
 
+  const concernHub = detail?.concern_hub || detail?.hub_name || '';
+  const identityBroken = consignmentMatchesHub(detail?.consignment_id, concernHub);
+
   async function handleSubmit(e) {
     e.preventDefault();
     if (!reason) {
       setError('Please select a reason for re-escalation.');
       return;
     }
+    if (identityBroken) {
+      const correctionError = consignmentHubError(correctedConsignment, concernHub);
+      if (!correctedConsignment.trim()) {
+        setError('Enter the correct Consignment ID before re-escalating.');
+        return;
+      }
+      if (correctionError) {
+        setError(correctionError);
+        return;
+      }
+    }
     setSubmitting(true);
     setError('');
     try {
+      const payload = { reason, notes };
+      if (identityBroken) payload.consignment_id = correctedConsignment.trim();
       const res = await fetch(`/api/escalations/${encodeURIComponent(issue.issue_id)}/reescalate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reason, notes }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -114,15 +133,36 @@ export default function ReescalateModal({ issue, onClose, onSuccess }) {
             gap: 6,
           }}
         >
-          <div><strong>Merchant:</strong> {issue.merchant_name || '—'}</div>
-          <div><strong>Hub:</strong> {issue.hub_name || '—'} · <strong>Category:</strong> {issue.issue_category || '—'}</div>
-          <div><strong>Consignment:</strong> <span className="mono">{issue.consignment_id || '—'}</span></div>
-          {issue.issue_details && (
-            <div style={{ color: '#475569' }}><strong>Details:</strong> {issue.issue_details}</div>
+          <div><strong>Merchant:</strong> {detail.merchant_name || '—'}</div>
+          <div><strong>Concern Hub:</strong> {concernHub || '—'} · <strong>Category:</strong> {detail.issue_category || '—'}</div>
+          <div><strong>Consignment ID:</strong> <span className="mono">{detail.consignment_id || 'No consignment'}</span></div>
+          {detail.issue_details && (
+            <div style={{ color: '#475569' }}><strong>Details:</strong> {detail.issue_details}</div>
           )}
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 14 }}>
+          {identityBroken && (
+            <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 600 }}>
+              <span>Correct Consignment ID</span>
+              <span style={{ color: '#b45309', fontWeight: 500 }}>
+                The source issue has the hub name stored as its Consignment ID. Enter the parcel&apos;s real Consignment ID; the re-escalation will keep it separate from the hub.
+              </span>
+              <input
+                value={correctedConsignment}
+                onChange={(e) => setCorrectedConsignment(e.target.value)}
+                placeholder="e.g. CB-2026110899"
+                required
+                style={{
+                  padding: '9px 12px',
+                  borderRadius: 8,
+                  border: '1px solid #cbd5e1',
+                  fontSize: 14,
+                  background: '#fff',
+                }}
+              />
+            </label>
+          )}
           <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 600 }}>
             <span>Reason for Re-escalation</span>
             <select
