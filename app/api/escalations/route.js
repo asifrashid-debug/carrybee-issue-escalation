@@ -34,6 +34,7 @@ const CARD_COLUMNS = [
   'layer1_response_time', 'layer2_response_time', 'layer3_response_time',
   'completed_at', 'updated_at', 'escalated_to',
   'ir_sheet_row', 'central_sort_sheet_row', 'tnl_sheet_row',
+  'times_issue_escalated', 'reference_issue_id', 'reescalation_reason',
 ];
 const IR_CARD_COLUMNS = [
   'mail_subject', 'drive_link', 'ir_kam_status', 'ir_status', 'ir_assigned_member',

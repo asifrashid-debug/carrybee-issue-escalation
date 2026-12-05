@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const REESCALATION_REASONS = [
   'No response from Hub',
@@ -16,6 +16,20 @@ export default function ReescalateModal({ issue, onClose, onSuccess }) {
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
+  const [detail, setDetail] = useState(issue);
+
+  useEffect(() => {
+    setDetail(issue);
+    if (!issue?.issue_id) return undefined;
+    let live = true;
+    fetch(`/api/escalations/${encodeURIComponent(issue.issue_id)}`, { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (live && j?.data) setDetail((prev) => ({ ...prev, ...j.data }));
+      })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [issue]);
 
   if (!issue) return null;
 
@@ -82,7 +96,7 @@ export default function ReescalateModal({ issue, onClose, onSuccess }) {
               Re-escalate Issue
             </h2>
             <p className="muted small" style={{ margin: '4px 0 0' }}>
-              Reference: <span className="mono">{issue.issue_id}</span> · Escalation #{(issue.times_issue_escalated || 1) + 1}
+              Reference: <span className="mono">{detail.issue_id}</span> · Escalation #{(detail.times_issue_escalated || 0) + 1}
             </p>
           </div>
           <button type="button" className="btn ghost" onClick={onClose} aria-label="Close">✕</button>

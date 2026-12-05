@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../../lib/supabase';
 import { requireUser } from '../../../../../lib/session';
+import { FEEDBACK_PENDING, windowEndFrom } from '../../../../../lib/feedback';
+import { isoWeek } from '../../../../../lib/time';
+import { pickDeadline, pickJustifyDueFrom } from '../../../../../lib/pickSla';
+import { sheetIdForZone } from '../../../../../lib/sheets';
+import { irSheetId } from '../../../../../lib/irSheet';
+import { sortTnlSheetId } from '../../../../../lib/sortTnlRoutes.mjs';
+import { enqueueHubWrite, enqueueIrWrite, enqueueRouteWrite } from '../../../../../lib/sheetQueue.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,55 +39,110 @@ export async function POST(req, { params }) {
     .from('escalations')
     .select('*')
     .eq('issue_id', id)
-    .single();
+    .maybeSingle();
 
-  if (fetchErr || !parent) {
+  if (fetchErr) {
+    return NextResponse.json({ error: fetchErr.message || 'Could not load the parent issue.' }, { status: 500 });
+  }
+  if (!parent) {
     return NextResponse.json({ error: 'Parent issue not found.' }, { status: 404 });
   }
 
-  const newIssueId = makeReescalatedId();
-  const nextTimes = (Number(parent.times_issue_escalated) || 1) + 1;
-  const nowIso = new Date().toISOString();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const priority = parent.priority_scale || 'P3';
+  const parentTimes = Number(parent.times_issue_escalated);
+  const nextTimes = (Number.isFinite(parentTimes) ? parentTimes : 0) + 1;
+  const cmAssigned = parent.cm_assigned === true;
+  const pickDue = cmAssigned ? pickDeadline(nowIso, priority) : null;
+  const routes = {
+    hub: parent.route_hub === true,
+    ir: parent.route_ir === true,
+    central_sort: parent.route_central_sort === true,
+    tnl: parent.route_tnl === true,
+  };
+  if (!routes.hub && !routes.ir && !routes.central_sort && !routes.tnl) routes.hub = true;
 
   const newRow = {
-    issue_id: newIssueId,
-    reference_issue_id: parent.issue_id,
-    times_issue_escalated: nextTimes,
-    reescalation_reason: reason,
-    merchant_name: parent.merchant_name || null,
-    merchant_id: parent.merchant_id || null,
+    issue_id: makeReescalatedId(),
+    submitted_at: nowIso,
+    email: session.email || parent.email,
     consignment_id: parent.consignment_id || null,
-    hub_name: parent.hub_name || null,
-    division: parent.division || null,
-    issue_category: parent.issue_category || null,
+    merchant_name: parent.merchant_name || null,
+    channel: parent.channel,
+    zone: parent.zone,
+    concern_hub: parent.concern_hub,
+    issue_status: 'Open',
+    issue_category: parent.issue_category,
+    issue_sub_category: parent.issue_sub_category,
     issue_details: notes
       ? `[Re-escalation: ${reason}] ${notes}${parent.issue_details ? `\n\nOriginal: ${parent.issue_details}` : ''}`
       : `[Re-escalation: ${reason}]${parent.issue_details ? ` ${parent.issue_details}` : ''}`,
-    email: session?.email || parent.email || null,
     kam_name: parent.kam_name || null,
-    status: 'Open',
-    sla_hours: parent.sla_hours || null,
+    week: isoWeek(now),
+    priority_scale: priority,
+    kam_feedback_status: FEEDBACK_PENDING,
+    feedback_due_at: windowEndFrom(now),
+    feedback_justifications: 0,
+    ops_issue_status: 'New',
+    ops_status: 'Pending',
+    regional_lead: parent.regional_lead || null,
+    division: parent.division || null,
+    row_version: 1,
+    business_pick_time: cmAssigned ? null : nowIso,
+    cm_assigned: cmAssigned,
+    cm_owner_email: cmAssigned ? (parent.cm_owner_email || null) : null,
+    pick_due_at: pickDue,
+    pick_missed: false,
+    pick_justifications: 0,
+    pick_justify_due_at: pickDue ? pickJustifyDueFrom(pickDue) : null,
+    route_hub: routes.hub,
+    route_ir: routes.ir,
+    route_central_sort: routes.central_sort,
+    route_tnl: routes.tnl,
+    ir_resolve_sla_days: parent.ir_resolve_sla_days ?? null,
+    mail_subject: parent.mail_subject || null,
+    reference_issue_id: parent.issue_id,
+    times_issue_escalated: nextTimes,
+    reescalation_reason: reason,
     created_at: nowIso,
     updated_at: nowIso,
   };
 
-  const { error: insertErr } = await sb.from('escalations').insert(newRow);
+  const { data: inserted, error: insertErr } = await sb
+    .from('escalations')
+    .insert(newRow)
+    .select()
+    .single();
+
   if (insertErr) {
     return NextResponse.json({ error: insertErr.message || 'Failed to create re-escalation.' }, { status: 500 });
   }
 
-  await sb.from('audit_log').insert({
-    issue_id: newIssueId,
+  const { error: auditErr } = await sb.from('audit_log').insert({
+    issue_id: newRow.issue_id,
     field_name: 'reescalation',
     old_value: parent.issue_id,
     new_value: `${reason} (Times: ${nextTimes})`,
-    actor_email: session?.email || 'system',
-    source: 'web',
+    actor_email: session.email || 'system',
+    source: 'tracker',
   });
+  if (auditErr) console.error('reescalate: audit insert failed', auditErr.message);
+
+  // Keep the new issue in the same destination queues as its parent. The response
+  // should not fail just because a sheet queue is unavailable; the tracker row exists.
+  try {
+    if (routes.hub) await enqueueHubWrite(sb, inserted, sheetIdForZone(inserted.zone));
+    if (routes.ir) await enqueueIrWrite(sb, inserted, irSheetId());
+    if (routes.central_sort) await enqueueRouteWrite(sb, inserted, 'central_sort', sortTnlSheetId('central_sort'));
+    if (routes.tnl) await enqueueRouteWrite(sb, inserted, 'tnl', sortTnlSheetId('tnl'));
+  } catch (e) {
+    console.error('reescalate: sheet queue failed', e?.message || e);
+  }
 
   return NextResponse.json({
     ok: true,
-    issue_id: newIssueId,
+    issue_id: newRow.issue_id,
     reference_issue_id: parent.issue_id,
     times_issue_escalated: nextTimes,
     reescalation_reason: reason,
