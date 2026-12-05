@@ -1,46 +1,50 @@
 'use client';
 
+import { useState } from 'react';
 import SendReportButton from '../../components/SendReportButton';
 import DateRangeFilter from '../../components/cw/DateRangeFilter';
 import { useDateRange } from '../../components/cw/useDateRange';
 import { rangeLabel, rangePhrase } from '../../lib/dateRange';
 import Link from 'next/link';
 import { useAnalytics } from '../../components/useAnalytics';
-import { bars, hbars, donut } from '../../components/cw/chartlib';
+import { hbars, donut } from '../../components/cw/chartlib';
 import Fit from '../../components/cw/Fit';
-import { fmtN, fmtH, fmtPct, PRI_COLOR, ZONE_COLOR, priHTML } from '../../components/cw/format';
+import { fmtN, fmtPct, PRI_COLOR, priHTML } from '../../components/cw/format';
 import { formatDhaka } from '../../lib/time';
 import { teamActions, LAG_SCORE, IMPROVE_POINTS } from '../../lib/teamGuidance';
 import { AnalyticsKpis, Panel, Rate, RuleScorecard, TrendPanel, AttentionPanel } from '../../components/analytics/AnalyticsKit';
+import { SegmentChips, MetricCards, HubLeague, Leaderboard, SEGMENT_CHIPS } from '../../components/analytics/DashboardRevamp';
 
 const Html = ({ html, className }) => <div className={className} dangerouslySetInnerHTML={{ __html: html }} />;
+const SEGMENT_LABEL = Object.fromEntries(SEGMENT_CHIPS.map((s) => [s.key, s.label]));
 
 export default function Dashboard() {
-  const { data, error, loading, reload } = useAnalytics();
+  // Segment switcher: one param in front of every aggregate (KAM/MX by channel, CM by cm_assigned).
+  const [segment, setSegment] = useState('all');
+  const { data, error, loading, reload } = useAnalytics(null, segment);
   const { range } = useDateRange();
 
   if (!data) {
     return (
       <div id="dash">
-        <div className="ph"><div><div className="kicker">{`Dashboard · ${rangeLabel(range)}`}</div><h1>Operations overview</h1><p className="sub">All teams and zones, scoped to your access</p></div><DateRangeFilter /></div>
+        <div className="ph"><div><div className="kicker">{`Dashboard · ${rangeLabel(range)}`}</div><h1>Operations overview</h1><p className="sub">KAM, MX and CM view · scoped to your access</p></div><DateRangeFilter /></div>
         {error ? <div className="card" role="alert"><b>Could not load data.</b> {error}</div> : <div className="card">{loading ? 'Loading live data…' : 'Waiting for data'}</div>}
       </div>
     );
   }
 
   const k = data.kpi;
-  const hubsByBreach = data.hubs.filter((h) => h.breaches > 0).sort((a, b) => b.breaches - a.breaches || a.hub.localeCompare(b.hub));
   const guide = teamActions(data.teams || []);
   const { actions, standing } = guide;
   const labels = data.trend.map((d) => d.date.slice(5).split('-').reverse().join(' '));
-  const zoneItems = data.zones.map((z) => ({ label: z.zone, value: z.open, color: ZONE_COLOR[z.zone] || '#FFCC00' }));
   const priSegs = data.priorities.map((p) => ({ label: p.label, value: p.open, color: PRI_COLOR[p.label] || '#A3A9B3' }));
   const healthRules = [data.rules.firstComment, data.rules.businessPick, data.rules.resolution, data.rules.feedback, data.rules.cmPick].filter((r) => r.total > 0);
+  const segmentLabel = SEGMENT_LABEL[segment] || 'All';
 
   return (
     <div id="dash">
       <div className="ph">
-        <div><div className="kicker">{`Dashboard · ${rangeLabel(range)}`}</div><h1>Operations overview</h1><p className="sub">{`All teams and zones · ${rangePhrase(range)} · ${fmtN(data.meta.rows)} issues in your scope`}</p></div>
+        <div><div className="kicker">{`Dashboard · ${rangeLabel(range)}`}</div><h1>Operations overview</h1><p className="sub">{`${segmentLabel} view · ${rangePhrase(range)} · ${fmtN(data.meta.rows)} issues in your scope`}</p></div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <DateRangeFilter />
           <button type="button" className="btn" onClick={reload} disabled={loading} aria-label="Refresh dashboard">{loading ? 'Refreshing…' : 'Refresh'}</button>
@@ -51,12 +55,20 @@ export default function Dashboard() {
       {error && <div className="card" role="alert" style={{ marginBottom: 12 }}>Could not refresh: {error}</div>}
 
       <div style={{ opacity: loading ? 0.6 : 1 }}>
+        <SegmentChips value={segment} onChange={setSegment} />
+
         <AnalyticsKpis items={[
           { label: 'Issues in cohort', value: fmtN(k.total), sub: `${rangePhrase(range)} · Asia/Dhaka`, icon: 'escalation', spark: data.trend.map((d) => d.submitted) },
           { label: 'Open backlog', value: fmtN(k.open), sub: `${fmtN(k.unpicked)} awaiting pick · ${fmtN(k.awaitingResponse)} awaiting first comment`, icon: 'parcel' },
           { label: 'Current SLA overdue', value: fmtN(k.breaches), sub: `${fmtN(k.commentBreaches)} comment · ${fmtN(k.resolutionBreaches)} resolution · ${fmtN(k.feedbackBreaches)} feedback`, icon: 'breach', good: false, spark: data.breachTrend?.daily },
           { label: 'Completed', value: fmtN(k.resolved), sub: `${fmtPct(k.resolvedPct)} of the cohort`, icon: 'resolved' },
         ]} />
+
+        <MetricCards data={data} />
+
+        <HubLeague league={data.hubLeague} />
+
+        <Leaderboard data={data} segment={segment} />
 
         <div className="mt"><RuleScorecard rules={data.rules} ruleKeys={['firstComment', 'businessPick', 'resolution', 'feedback', 'cmPick']} title="SLA health" /></div>
 
@@ -67,11 +79,7 @@ export default function Dashboard() {
           { label: 'Completed', data: data.trend.map((d) => d.resolved), color: '#00C98D', fillOpacity: 0.12 },
         ]} /></div>
 
-        <div className="grid g3 mt">
-          <Panel title="Open by zone" small={`${fmtN(k.open)} open`}>
-            <Fit render={(w) => bars({ w, items: zoneItems, h: 200 })} />
-            <div style={{ marginTop: 10 }}>{data.zones.map((z) => <div key={z.zone} className="small" style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', margin: '4px 0' }}><b><span aria-hidden="true" style={{ color: ZONE_COLOR[z.zone] }}>● </span>{z.zone}</b><span>{fmtN(z.open)} open · {fmtN(z.resolved)} completed · <span className={z.breaches ? 'bad' : ''}>{fmtN(z.breaches)} overdue</span></span></div>)}</div>
-          </Panel>
+        <div className="grid g2 mt">
           <Panel title="Priority mix" subtitle="Open issues">
             <div style={{ display: 'flex', alignItems: 'center', gap: 18, flexWrap: 'wrap' }}>
               <Html html={donut({ segments: priSegs, center: fmtN(k.open), sub: 'open', size: 140, stroke: 18 })} />
@@ -83,15 +91,10 @@ export default function Dashboard() {
           </Panel>
         </div>
 
-        <div className="grid g2 mt">
-          <Panel title="Operational health" subtitle="Met / decided for each rule; no pending rows are scored">
-            {healthRules.length === 0 ? <div className="empty">No issues in this period</div> : <div className="stack" style={{ gap: 14 }}>{healthRules.map((rule) => <div key={rule.key}><div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{rule.label}</b><Rate rule={rule} /></div><div style={{ height: 7, borderRadius: 99, background: 'var(--track)', overflow: 'hidden', marginTop: 6 }}><i style={{ display: 'block', height: '100%', width: `${rule.onTimePct ?? 0}%`, background: rule.overdue ? '#FF5470' : '#00C98D' }} /></div><div className="muted small" style={{ marginTop: 4 }}>{rule.target} · {fmtN(rule.overdue)} overdue now</div></div>)}</div>}
-            <div className="grid g2" style={{ marginTop: 14, gap: 10 }}><div className="card" style={{ padding: 12 }}><div className="muted small">P1 open (Critical)</div><div style={{ font: '700 26px var(--font)' }}>{fmtN(k.p1Open)}</div></div><div className="card" style={{ padding: 12 }}><div className="muted small">P2 open (Urgent)</div><div style={{ font: '700 26px var(--font)' }}>{fmtN(k.p2Open)}</div></div></div>
-          </Panel>
-          <Panel title="Hub hotspots" subtitle="Most current rule breaches" action={<Link href="/hubs" style={{ fontSize: 12, fontWeight: 700, color: 'var(--mint-ink)' }}>All hubs →</Link>}>
-            {hubsByBreach.length === 0 ? <div className="muted">No hub has a current breach.</div> : <Html html={hbars(hubsByBreach.slice(0, 6).map((h) => ({ label: h.hub, value: h.breaches })), '#FF5470')} />}
-          </Panel>
-        </div>
+        <Panel className="mt" title="Operational health" subtitle="Met / decided for each rule; no pending rows are scored">
+          {healthRules.length === 0 ? <div className="empty">No issues in this period</div> : <div className="stack" style={{ gap: 14 }}>{healthRules.map((rule) => <div key={rule.key}><div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b>{rule.label}</b><Rate rule={rule} /></div><div style={{ height: 7, borderRadius: 99, background: 'var(--track)', overflow: 'hidden', marginTop: 6 }}><i style={{ display: 'block', height: '100%', width: `${rule.onTimePct ?? 0}%`, background: rule.overdue ? '#FF5470' : '#00C98D' }} /></div><div className="muted small" style={{ marginTop: 4 }}>{rule.target} · {fmtN(rule.overdue)} overdue now</div></div>)}</div>}
+          <div className="grid g2" style={{ marginTop: 14, gap: 10 }}><div className="card" style={{ padding: 12 }}><div className="muted small">P1 open (Critical)</div><div style={{ font: '700 26px var(--font)' }}>{fmtN(k.p1Open)}</div></div><div className="card" style={{ padding: 12 }}><div className="muted small">P2 open (Urgent)</div><div style={{ font: '700 26px var(--font)' }}>{fmtN(k.p2Open)}</div></div></div>
+        </Panel>
 
         <div className="mt"><AttentionPanel rows={data.attention} total={data.attentionTotal} /></div>
 
@@ -106,7 +109,7 @@ export default function Dashboard() {
         <Panel className="mt" title="Latest escalations" subtitle="Last 10 submitted · Dhaka time" bodyClassName="an-table-wrap">
           {data.recent.length === 0 ? <div className="empty">No escalations yet.</div> : <table><thead><tr><th>Issue ID</th><th>Submitted</th><th>Zone</th><th>Hub</th><th>Category</th><th>Priority</th><th>Channel</th><th>Issue status</th><th>Ops status</th></tr></thead><tbody>{data.recent.map((r) => <tr key={r.issue_id}><td><Link href={`/?open=${encodeURIComponent(r.issue_id)}`} className="mono">{r.issue_id}</Link></td><td className="mono">{formatDhaka(r.submitted_at)}</td><td>{r.zone || '—'}</td><td>{r.concern_hub || '—'}</td><td>{r.issue_category || '—'}</td><td><Html html={priHTML(r.priority_scale)} /></td><td>{r.channel || '—'}</td><td>{r.issue_status || '—'}</td><td>{r.ops_status || r.ops_issue_status || '—'}{r.completed ? ' · completed' : ''}</td></tr>)}</tbody></table>}
         </Panel>
-        <p className="note">Current SLA overdue includes first comment, business pick, resolution, KAM feedback, CM pick and due follow-ups. Historical late completions are shown in the rule scorecard, not in the current action count.</p>
+        <p className="note">Current SLA overdue includes first comment, business pick, resolution, KAM feedback, CM pick and due follow-ups. Historical late completions are shown in the rule scorecard, not in the current action count. Hub league needs {data.hubLeague?.minVolume ?? 5}+ issues with a response in the range.</p>
       </div>
     </div>
   );

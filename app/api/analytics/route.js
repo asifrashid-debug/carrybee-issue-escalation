@@ -1,11 +1,13 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabase';
-import { computeAnalytics } from '../../../lib/analytics';
+import { computeAnalytics, matchesSegment, SEGMENTS } from '../../../lib/analytics';
 import { teamPerformanceView } from '../../../lib/teamScope';
 import { requireUser } from '../../../lib/session';
 import { loadScope, isVisible } from '../../../lib/visibility';
 import { resolveRange, rangeBounds, rangeDays } from '../../../lib/dateRange';
 import { fetchAllEscalations } from '../../../lib/escalationsPaging';
+import { visibleOpsIssues, withHubZone } from '../../../lib/opsIssues.mjs';
+import { buildKamOpsPerformance } from '../../../lib/opsSourceAnalytics.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -51,6 +53,20 @@ async function readEscalations(sb, win, key) {
   return { rows: paged.rows };
 }
 
+// Ops-KAM rows for the dashboard's per-KAM pick/close block (metric #2). The raw
+// list is the same for every viewer (visibleOpsIssues runs per request), so one
+// 30s window is shared instead of re-reading ops_issues on every poll.
+const OPS_TTL = 30000;
+const OPS_COLS = 'issue_id,kam_name,hub_name,raised_at,picked_at,closed_at,issue_status';
+let opsCache = { at: 0, rows: null };
+async function readOpsIssues(sb) {
+  if (opsCache.rows && Date.now() - opsCache.at < OPS_TTL) return opsCache.rows;
+  const { data, error } = await sb.from('ops_issues').select(OPS_COLS).not('kam_name', 'is', null).order('issue_id');
+  if (error) throw new Error(error.message);
+  opsCache = { at: Date.now(), rows: data || [] };
+  return opsCache.rows;
+}
+
 export async function GET(req) {
   const auth = await requireUser(); if (auth.response) return auth.response; const session = auth.user;
   const now = new Date();
@@ -58,6 +74,8 @@ export async function GET(req) {
     const sb = supabaseAdmin();
     // Date range from the calendar (Dhaka days). The trend and ageing end at the range end, or now.
     const qs = new URL(req.url).searchParams;
+    const segment = qs.get('segment') || 'all';
+    if (!SEGMENTS.includes(segment)) return NextResponse.json({ error: 'segment must be all, kam, mx or cm' }, { status: 400 });
     const range = resolveRange({ key: 'custom', from: qs.get('from'), to: qs.get('to') });
     const rb = rangeBounds(range);
     const win = rb ? { start: rb.start != null ? rb.start - DAY_MS : null, end: rb.end != null ? rb.end + DAY_MS : null } : null;
@@ -75,20 +93,40 @@ export async function GET(req) {
     const scope = await loadScope(sb, session);
     const visible = escalations.filter((e) => isVisible(scope, e));
     const inRange = rb ? visible.filter((e) => { const t = Date.parse(e.submitted_at); return (rb.start == null || t >= rb.start) && (rb.end == null || t < rb.end); }) : visible;
+    // Segment switcher (KAM / MX / CM): one filter in front of every aggregate so all panels stay consistent.
+    const scoped = segment === 'all' ? inRange : inRange.filter((e) => matchesSegment(e, segment));
     const calcNow = rb?.end != null ? new Date(Math.min(now.getTime(), rb.end)) : now;
     const days = rangeDays(range, calcNow.getTime());
-    const followupsByIssue = await readFollowups(sb, inRange.map((e) => e.issue_id));
+    const followupsByIssue = await readFollowups(sb, scoped.map((e) => e.issue_id));
+    // Ops-KAM per-KAM pick/close averages (metric #2). Ops-KAM work is KAM work,
+    // so the block is shown for 'all' and 'kam' segments only.
+    let kamOps = null;
+    if (segment === 'all' || segment === 'kam') {
+      try {
+        const opsRows = await readOpsIssues(sb);
+        const visibleOps = visibleOpsIssues(session, withHubZone(opsRows, hubs || []));
+        const inRangeOps = rb ? visibleOps.filter((i) => {
+          const t = Date.parse(i.raised_at);
+          return Number.isFinite(t) && (rb.start == null || t >= rb.start) && (rb.end == null || t < rb.end);
+        }) : visibleOps;
+        kamOps = buildKamOpsPerformance(inRangeOps);
+      } catch (e) {
+        // The six dashboard metrics stay usable if ops_issues is unreachable.
+        console.error('kamOps block failed:', e.message || e);
+        kamOps = { total: 0, kams: [], picked: 0, avgPickMins: null, closed: 0, avgCloseHours: null, unavailable: true };
+      }
+    }
     // Team Performance (?view=teams): each role sees only its own teams / own figures (lib/teamScope.js)
     if (new URL(req.url).searchParams.get('view') === 'teams') {
-      return NextResponse.json({ mode: 'live', ...teamPerformanceView({ session, users: users || [], escalations: inRange, hubs: hubs || [], categories: cats || [], followupsByIssue, now: calcNow, days }) });
+      return NextResponse.json({ mode: 'live', segment, kamOps, ...teamPerformanceView({ session, users: users || [], escalations: scoped, hubs: hubs || [], categories: cats || [], followupsByIssue, now: calcNow, days }) });
     }
-    const result = computeAnalytics({ escalations: inRange, users: users || [], hubs: hubs || [], categories: cats || [], followupsByIssue, now: calcNow, days });
+    const result = computeAnalytics({ escalations: scoped, users: users || [], hubs: hubs || [], categories: cats || [], followupsByIssue, now: calcNow, days });
     // Team leads and CM leads see only their own team(s) in Team Performance (members and admin keep the full list)
     if (['team_lead', 'cm_lead'].includes(session.role)) {
       const mine = new Set(session.teams || []);
       result.teams = result.teams.filter((t) => mine.has(t.team));
     }
-    return NextResponse.json({ mode: 'live', ...result });
+    return NextResponse.json({ mode: 'live', segment, kamOps, ...result });
   } catch (e) {
     return NextResponse.json({ error: String(e.message || e) }, { status: 500 });
   }
