@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { initials, spanText, sla, pickLine, fbText, hubText, PRI_PILL } from '../lib/trackerCard.mjs';
+import {
+  initials, spanText, sla, pickLine, fbText, hubText, PRI_PILL,
+  SLA_OPS_LABEL, SLA_KAM_LABEL,
+  opsResponseSla, kamFeedbackSla, slaBreaches, slaBreachTags,
+  feedbackOutcome, feedbackTag, feedbackFactTone, cardStatus, trackerCardNext,
+} from '../lib/trackerCard.mjs';
 
 const NOW = new Date('2026-11-28T06:00:00Z');
 const hoursAgo = (h) => new Date(NOW.getTime() - h * 3600e3).toISOString();
@@ -54,4 +59,71 @@ test('hubText: first layer response, shortened to 90 characters', () => {
 
 test('priority pills match the main tracker', () => {
   assert.deepEqual(PRI_PILL, { P1: 'p-urg', P2: 'p-crit', P3: 'p-reg', P4: 'p-res' });
+});
+
+
+test('Ops response SLA: no response breaches after 2h and keeps the exact ops label', () => {
+  const open = { submitted_at: hoursAgo(3) };
+  const breach = opsResponseSla(open, NOW);
+  assert.equal(breach.breached, true);
+  assert.equal(breach.label, SLA_OPS_LABEL);
+  assert.match(breach.text, /Layer 1 response overdue/);
+  assert.equal(opsResponseSla({ submitted_at: hoursAgo(1) }, NOW).breached, false);
+});
+
+test('Ops response SLA follows the layer chain', () => {
+  // Layer 1 responded: later layers are not separate overdue requirements.
+  assert.equal(opsResponseSla({ submitted_at: hoursAgo(8), layer1_response: 'done' }, NOW).breached, false);
+  // Layer 2 cannot clear a missing Layer 1 response.
+  const l2 = opsResponseSla({ submitted_at: hoursAgo(5), layer1_response: '', layer2_response: 'cluster replied' }, NOW);
+  assert.equal(l2.breached, true);
+  assert.deepEqual(l2.lateLayers, ['Layer 1']);
+  // All layers blank: every elapsed layer is late.
+  const all = opsResponseSla({ submitted_at: hoursAgo(7) }, NOW);
+  assert.deepEqual(all.lateLayers, ['Layer 1', 'Layer 2', 'Layer 3']);
+  // Legacy rows with the mirrored response timestamp are answered.
+  assert.equal(opsResponseSla({ submitted_at: hoursAgo(7), issue_response_datetime: hoursAgo(6) }, NOW).breached, false);
+});
+
+test('KAM feedback SLA: pending feedback past its allocated time is a KAM breach', () => {
+  const overdue = kamFeedbackSla({ submitted_at: hoursAgo(30), kam_feedback_status: 'Pending', feedback_due_at: hoursAgo(6), feedback_justifications: 0 }, NOW);
+  assert.equal(overdue.breached, true);
+  assert.equal(overdue.label, SLA_KAM_LABEL);
+  assert.equal(overdue.phase, 'justification_due');
+  const escalated = kamFeedbackSla({ submitted_at: hoursAgo(80), kam_feedback_status: 'Pending', feedback_due_at: hoursAgo(2), feedback_justifications: 2 }, NOW);
+  assert.equal(escalated.breached, true);
+  assert.equal(escalated.phase, 'escalated');
+  assert.equal(kamFeedbackSla({ submitted_at: hoursAgo(2), kam_feedback_status: 'Pending', feedback_due_at: hoursAgo(-20) }, NOW).breached, false);
+  assert.equal(kamFeedbackSla({ submitted_at: hoursAgo(50), kam_feedback_status: 'Not Resolved', feedback_due_at: hoursAgo(26) }, NOW).breached, false);
+});
+
+test('cardStatus and tags expose SLA Breached (ops) and SLA Breached (KAM) together', () => {
+  const both = { submitted_at: hoursAgo(8), kam_feedback_status: 'Pending', feedback_due_at: hoursAgo(2), feedback_justifications: 0 };
+  const s = sla(both, NOW);
+  const status = cardStatus(both, s, NOW);
+  assert.equal(status.label, SLA_OPS_LABEL);
+  const tags = slaBreachTags(both, status, NOW);
+  assert.ok(tags.some((tag) => tag.label === SLA_KAM_LABEL));
+  assert.deepEqual(slaBreaches(both, NOW).any, true);
+  assert.equal(cardStatus({ ...both, layer1_response: 'responded' }, sla({ ...both, layer1_response: 'responded' }, NOW), NOW).label, SLA_KAM_LABEL);
+});
+
+test('KAM Not Resolved and Improper Remarks are visible on the card', () => {
+  for (const outcome of ['Not Resolved', 'Improper Remarks']) {
+    const e = { submitted_at: hoursAgo(2), kam_feedback_status: outcome, feedback_phase: 'provided', issue_response_datetime: hoursAgo(1), business_pick_time: hoursAgo(1) };
+    const display = feedbackOutcome(e);
+    assert.equal(display.status, outcome);
+    assert.equal(feedbackTag(e).label, `KAM: ${outcome}`);
+    assert.equal(fbText(e, NOW).text, `Feedback: ${outcome}`);
+    const next = trackerCardNext(e, sla(e, NOW), pickLine(e, NOW), fbText(e, NOW), NOW);
+    assert.equal(next.title, `KAM: ${outcome}`);
+    assert.notEqual(feedbackFactTone(e), 'sla-ok');
+  }
+});
+
+test('KAM Resolved keeps its existing closed card state', () => {
+  const e = { submitted_at: hoursAgo(5), kam_feedback_status: 'Resolved', feedback_phase: 'provided', issue_status: 'Closed', issue_response_datetime: hoursAgo(4), business_pick_time: hoursAgo(4) };
+  assert.equal(feedbackTag(e).label, 'Closed from KAM');
+  assert.equal(cardStatus(e, sla(e, NOW), NOW).label, 'Resolved');
+  assert.equal(trackerCardNext(e, sla(e, NOW), pickLine(e, NOW), fbText(e, NOW), NOW).title, 'Issue resolved');
 });
