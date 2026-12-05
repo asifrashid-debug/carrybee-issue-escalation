@@ -60,16 +60,103 @@ export async function GET(req) {
   });
 }
 
+// Unarchive: the stop/archive-undo path. Clears is_archived for every archived issue in the range
+// (or all archived rows when no dates are given), cancels their still-queued blank jobs, and queues
+// a normal sheet write for every blank that already executed — the write re-creates the cleared row.
+// Idempotent: the restore set comes from executed blank jobs, not from the archive flag.
+async function unarchive(sb, rb) {
+  // 1. Which (issue, target) sheet blanks actually executed — those rows are gone from the sheets.
+  const blanked = await readAllPages((from, to) =>
+    sb.from('sync_log').select('issue_id, payload')
+      .eq('status', 'success')
+      .eq('payload->>blank', 'true')
+      .order('id', { ascending: true })
+      .range(from, to));
+  const pairs = (blanked.rows || [])
+    .map((j) => ({ issue_id: j.issue_id, target: j.payload?.target }))
+    .filter((p) => p.issue_id && p.target);
+  const blankedIds = [...new Set(pairs.map((p) => p.issue_id))];
+
+  // 2. Rows to unarchive: everything still flagged in the range.
+  const archived = await readAllPages((from, to) => {
+    let q = sb.from('escalations').select('issue_id').eq('is_archived', true).order('issue_id', { ascending: true }).range(from, to);
+    if (rb?.start != null) q = q.gte('submitted_at', new Date(rb.start).toISOString());
+    if (rb?.end != null) q = q.lt('submitted_at', new Date(rb.end).toISOString());
+    return q;
+  });
+  const archivedIds = (archived.rows || []).map((r) => r.issue_id);
+
+  // 3. Cancel queued blanks for those rows so a later drain cannot re-clear them.
+  let cancelled = 0;
+  for (let i = 0; i < archivedIds.length; i += CHUNK) {
+    const part = archivedIds.slice(i, i + CHUNK);
+    const { data, error } = await sb.from('sync_log').delete()
+      .eq('status', 'queued')
+      .eq('payload->>blank', 'true')
+      .in('issue_id', part)
+      .select('id');
+    if (error) throw new Error(`Cancel queued blanks failed: ${error.message}`);
+    cancelled += (data || []).length;
+  }
+
+  // 4. Clear the flags.
+  let unarchived = 0;
+  for (let i = 0; i < archivedIds.length; i += CHUNK) {
+    const part = archivedIds.slice(i, i + CHUNK);
+    const { error } = await sb.from('escalations').update({ is_archived: false }).in('issue_id', part);
+    if (error) throw new Error(`Unarchive write failed: ${error.message}`);
+    unarchived += part.length;
+  }
+
+  // 5. Re-queue a normal write for every executed blank (in range, when a range is given).
+  //    The write path upserts: a still-present row updates in place, a cleared row is re-appended.
+  const rowsById = new Map();
+  for (let i = 0; i < blankedIds.length; i += CHUNK) {
+    const part = blankedIds.slice(i, i + CHUNK);
+    let q = sb.from('escalations').select(ROW_COLS).in('issue_id', part);
+    if (rb?.start != null) q = q.gte('submitted_at', new Date(rb.start).toISOString());
+    if (rb?.end != null) q = q.lt('submitted_at', new Date(rb.end).toISOString());
+    const { data, error } = await q;
+    if (error) throw new Error(`Restore read failed: ${error.message}`);
+    for (const row of data || []) rowsById.set(row.issue_id, row);
+  }
+  let restoreJobs = 0;
+  for (const p of pairs) {
+    const row = rowsById.get(p.issue_id);
+    if (!row) continue;
+    const sid = p.target === 'hub' ? sheetIdForZone(row.zone)
+      : p.target === 'ir' ? irSheetId()
+      : sortTnlSheetId(p.target);
+    if (!sid) continue;
+    if ((await enqueueSheetJob(sb, row, sid, p.target)).queued) restoreJobs++;
+  }
+  return { unarchived, restore_jobs: restoreJobs, blank_jobs_cancelled: cancelled, restored_pairs: pairs.length };
+}
+
 // Archive every issue submitted in the range, then queue its stored sheet rows to be blanked.
+// action: 'archive' (default) or 'unarchive' (stop/undo — range optional, empty = everything archived).
 export async function POST(req) {
   const auth = await requireUser(); if (auth.response) return auth.response;
   const denied = requireRole(auth.user, ['admin']); if (denied) return denied;
   const body = await req.json().catch(() => ({}));
+  const sb = supabaseAdmin();
+  const action = body.action || 'archive';
+  if (action === 'unarchive') {
+    const rb = body.from && body.to ? rangeBounds(resolveRange({ key: 'custom', from: body.from, to: body.to })) : null;
+    if (body.from && body.to && (!rb || rb.start == null || rb.end == null || rb.end <= rb.start)) {
+      return NextResponse.json({ error: 'Pick a valid from/to date range.' }, { status: 400 });
+    }
+    try {
+      const result = await unarchive(sb, rb);
+      return NextResponse.json({ ok: true, action: 'unarchive', ...result });
+    } catch (e) {
+      return NextResponse.json({ error: e.message }, { status: 500 });
+    }
+  }
   const rb = body.from && body.to ? rangeBounds(resolveRange({ key: 'custom', from: body.from, to: body.to })) : null;
   if (!rb || rb.start == null || rb.end == null || rb.end <= rb.start) {
     return NextResponse.json({ error: 'Pick a valid from/to date range.' }, { status: 400 });
   }
-  const sb = supabaseAdmin();
   let targets;
   try {
     ({ rows: targets } = await readAllPages((from, to) =>

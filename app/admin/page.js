@@ -195,12 +195,12 @@ function ArchivePanel() {
 
   async function runArchive() {
     if (!from || !to) { setMsg({ kind: 'bad', text: 'Pick both dates first.' }); return; }
-    const ok = window.confirm(`Archive every issue submitted ${from} to ${to} (Dhaka days)?\n\nThey will disappear from the tracker, analytics and sheets. Archived data stays readable here and in the database.`);
+    const ok = window.confirm(`Archive every issue submitted ${from} to ${to} (Dhaka days)?\n\nThey will disappear from the tracker, analytics and sheets. Archived data stays readable here and in the database. Use Unarchive to undo.`);
     if (!ok) return;
     setBusy(true);
     setMsg(null);
     try {
-      const r = await fetch('/api/admin/archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }) });
+      const r = await fetch('/api/admin/archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'archive', from, to }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Archive failed.');
       setMsg({ kind: 'ok', text: `Archived ${fmtN(j.archived)} issues · ${fmtN(j.blank_jobs)} sheet rows queued for blanking.` });
@@ -212,17 +212,46 @@ function ArchivePanel() {
     }
   }
 
+  // Stop/undo an archive: with dates set it unarchives that range; with both dates empty it
+  // unarchives everything currently archived. Sheet rows that were blanked are re-queued to be written back.
+  async function runUnarchive() {
+    const scoped = from && to;
+    const ok = window.confirm(scoped
+      ? `Unarchive every issue submitted ${from} to ${to} (Dhaka days)? They return to the tracker, and blanked sheet rows are queued to be written back.`
+      : 'Unarchive ALL currently archived issues? They return to the tracker, and every blanked sheet row is queued to be written back.');
+    if (!ok) return;
+    setBusy(true);
+    setMsg(null);
+    try {
+      const payload = { action: 'unarchive' };
+      if (scoped) { payload.from = from; payload.to = to; }
+      const r = await fetch('/api/admin/archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Unarchive failed.');
+      const parts = [`Unarchived ${fmtN(j.unarchived)} issues`];
+      if (j.blank_jobs_cancelled) parts.push(`${fmtN(j.blank_jobs_cancelled)} pending blanks cancelled`);
+      if (j.restore_jobs) parts.push(`${fmtN(j.restore_jobs)} sheet rows queued for restore`);
+      setMsg({ kind: 'ok', text: `${parts.join(' · ')}. Restored rows appear in their sheets over the next few queue-drain minutes.` });
+      await loadPreview();
+    } catch (e) {
+      setMsg({ kind: 'bad', text: e.message || 'Unarchive failed.' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <div>
       <div className="box" style={{ marginBottom: 12 }}>
-        <b>Archive a date range.</b> Archived issues leave the tracker, analytics, reports and sheet syncs. Their sheet rows are blanked in place, so row numbers below stay valid. Nothing is deleted — archived data stays in the database and in this list.
+        <b>Archive a date range.</b> Archived issues leave the tracker, analytics, reports and sheet syncs. Their sheet rows are blanked in place, so row numbers below stay valid. Nothing is deleted — archived data stays in the database and in this list. <b>Unarchive</b> undoes it: with dates it restores that range, with both dates empty it restores everything currently archived.
       </div>
       <div className="grid g4" role="group" aria-label="Archive range" style={{ marginBottom: 12 }}>
         <Field id="arch-from" label="From (Dhaka)" required><input id="arch-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         <Field id="arch-to" label="To (Dhaka)" required><input id="arch-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', paddingBottom: 2 }}>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', paddingBottom: 2, flexWrap: 'wrap' }}>
           <button type="button" className="btn" onClick={loadPreview}>Preview</button>
-          <button type="button" className="btn bee" disabled={busy} onClick={runArchive}>{busy ? 'Archiving…' : 'Archive range'}</button>
+          <button type="button" className="btn bee" disabled={busy} onClick={runArchive}>{busy ? 'Working…' : 'Archive range'}</button>
+          <button type="button" className="btn" disabled={busy} onClick={runUnarchive}>{busy ? 'Working…' : (from && to ? 'Unarchive range' : 'Unarchive all archived')}</button>
         </div>
       </div>
       {msg && <div className={`box ${msg.kind === 'ok' ? 'box-ok' : 'box-bad'}`} role={msg.kind === 'ok' ? 'status' : 'alert'} style={{ marginBottom: 12 }}>{msg.text}</div>}
