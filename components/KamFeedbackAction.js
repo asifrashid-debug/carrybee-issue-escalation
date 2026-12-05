@@ -144,8 +144,8 @@ export default function KamFeedbackAction({ issueId, onChanged }) {
     event.preventDefault();
     event.stopPropagation();
     const text = justification.trim();
-    if (text.length < 20) {
-      setJustificationError('Justification must be at least 20 characters.');
+    if (!text) {
+      setJustificationError('Justification is required.');
       return;
     }
     setBusy('justification');
@@ -246,7 +246,7 @@ export default function KamFeedbackAction({ issueId, onChanged }) {
               <span className="kfb-dialog-kicker">KAM feedback · justification required</span>
               <strong className="kfb-dialog-title" id={`kfb-just-title-${issueId}`}>Reopen the 24h feedback window</strong>
               <span className="kfb-dialog-copy">
-                The feedback window for {issueId} has passed. Explain the delay (at least 20 characters), then choose an outcome without opening the drawer.
+                The feedback window for {issueId} has passed. Explain the delay, then choose an outcome without opening the drawer.
               </span>
               <label className="kfb-dialog-label" htmlFor={`kfb-just-${issueId}`}>Justification</label>
               <textarea
@@ -258,13 +258,10 @@ export default function KamFeedbackAction({ issueId, onChanged }) {
                 onChange={(event) => setJustification(event.target.value)}
                 placeholder="Explain why the feedback was not provided within 24 hours"
               />
-              <span className={`kfb-dialog-count${justification.trim().length >= 20 ? ' ok' : ''}`}>
-                {justification.trim().length}/20 characters minimum
-              </span>
               {justificationError && <span className="kfb-dialog-error" role="alert">{justificationError}</span>}
               <span className="kfb-dialog-actions">
                 <button type="button" className="btn" onClick={closeJustification} disabled={busy === 'justification'}>Cancel</button>
-                <button type="submit" className="btn primary" disabled={busy === 'justification' || justification.trim().length < 20}>
+                <button type="submit" className="btn primary" disabled={busy === 'justification' || !justification.trim()}>
                   {busy === 'justification' ? 'Submitting…' : 'Submit & continue'}
                 </button>
               </span>

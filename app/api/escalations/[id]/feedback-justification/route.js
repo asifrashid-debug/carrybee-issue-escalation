@@ -10,7 +10,7 @@ export async function POST(req, ctx) {
   const auth = await requireUser(); if (auth.response) return auth.response; const session = auth.user;
   const body = await req.json().catch(() => ({}));
   const text = String(body.justification || '').trim();
-  if (text.length < 20) return NextResponse.json({ error: 'Justification must be at least 20 characters.' }, { status: 400 });
+  if (!text) return NextResponse.json({ error: 'Justification is required.' }, { status: 400 });
   const sb = supabaseAdmin();
   const { data: esc } = await sb.from('escalations').select('*').eq('issue_id', params.id).single();
   if (!esc) return NextResponse.json({ error: 'Not found' }, { status: 404 });

@@ -108,14 +108,21 @@ test('the issue list separates Raised lifecycle actions from locked feedback edi
   assert.match(route, /can_manage: !i\._osd_read_only && namedOwner && canManageOpsLifecycle\(i\)/);
 });
 
-test('Raised issues still show the Pick action in the drawer and on cards', () => {
+test('Raised issues show a direct Pick issue action in the drawer and on cards', () => {
   const ui = read('components/KamIssues.js');
   assert.match(ui, /issue\.can_manage && issue\.issue_status === 'Raised'/);
   assert.match(ui, /\} else if \(issue\.can_manage && next\.length\) \{/);
   assert.match(ui, /const primary = issue\.can_manage && next\.length/);
   assert.match(ui, /issue\.can_manage && next\.length > 1/);
   assert.match(ui, /Pick available/);
-  assert.match(ui, /onClick=\{\(\) => primary\.feedback \? send\(\{ kam_feedback: text \}, 'Feedback saved'\) : runAction\(primary\.action\)\}/);
+  assert.match(ui, /cardAction=\{i\.can_manage && i\.issue_status === 'Raised'/);
+  assert.match(ui, /onClick=\{\(\) => pickFromCard\(i\)\}/);
+  assert.match(ui, /Pick issue/);
+  assert.match(ui, /onClick=\{\(\) => runAction\(primary\.action\)\}/);
+
+  const card = read('components/IssueCard.js');
+  assert.match(card, /cardAction !== undefined \? cardAction : defaultAction/);
+  assert.match(card, /Open <span aria-hidden=\"true\">→<\/span>/);
 });
 
 test('the drawer disables validation, quick replies and feedback until picking', () => {
@@ -123,23 +130,34 @@ test('the drawer disables validation, quick replies and feedback until picking',
   assert.match(ui, /PICK_REQUIRED_FEEDBACK_ERROR, applyAction, canManageOpsLifecycle, canProvideOpsFeedback/);
   assert.match(ui, /if \(!canProvideOpsFeedback\(issue\)\) \{\s*setMsg\(\{ tone: 'bad', text: PICK_REQUIRED_FEEDBACK_ERROR \}\);\s*return;\s*\}/);
   assert.match(ui, /id="kam-validation"[\s\S]*?disabled=\{busy \|\| !canProvideOpsFeedback\(issue\)\}/);
-  assert.match(ui, /disabled=\{busy \|\| !canProvideOpsFeedback\(issue\) \|\| !validation \|\| !validationDirty\}/);
   assert.match(ui, /id="kam-feedback-quick-reply"[\s\S]*?disabled=\{busy \|\| !canProvideOpsFeedback\(issue\)\}/);
   assert.match(ui, /id="kam-feedback"[\s\S]*?disabled=\{busy \|\| !canProvideOpsFeedback\(issue\)\}/);
-  assert.match(ui, /send\(\{ kam_feedback: text \}, 'Feedback saved'\)[^>]*disabled=\{busy \|\| !canProvideOpsFeedback\(issue\) \|\| !feedbackDirty\}/);
+  assert.match(ui, /onClick=\{saveDetails\}[^>]*disabled=\{busy \|\| !canProvideOpsFeedback\(issue\) \|\| !detailsDirty \|\| !validationReady\}/);
   assert.match(ui, /Pick the issue first\./);
 });
 
-test('KAM feedback offers both quick replies and an editable text box', () => {
+test('one save action sends validation and KAM feedback together', () => {
   const ui = read('components/KamIssues.js');
   assert.match(ui, /KAM_FEEDBACK_QUICK_REPLIES\.map/);
   assert.match(ui, /htmlFor="kam-feedback-quick-reply"/);
   assert.match(ui, /onChange=\{\(e\) => chooseQuickReply\(e\.target\.value\)\}/);
   assert.match(ui, /setText\(value\)/);
   assert.match(ui, /<textarea[\s\S]*?id="kam-feedback"/);
-  assert.match(ui, /send\(\{ kam_feedback: text \}/);
+  assert.match(ui, /const body = \{\};/);
+  assert.match(ui, /if \(validationDirty\) body\.validation = validation;/);
+  assert.match(ui, /if \(feedbackDirty\) body\.kam_feedback = text;/);
+  assert.match(ui, /Save validation & feedback/);
+  assert.doesNotMatch(ui, />Save validation</);
+  assert.doesNotMatch(ui, />Save feedback</);
+
+  const route = read('app/api/ops-issues/[id]/route.js');
+  assert.match(route, /saveValidationAndKamFeedback/);
+  assert.match(route, /validationPlan && parsed/);
+  assert.match(route, /A lifecycle action cannot be combined/);
 
   const sync = read('lib/opsIssueSync.js');
+  assert.match(sync, /export async function saveValidationAndKamFeedback/);
+  assert.match(sync, /const cells = \{ \.\.\.validationPlan\.cells, \[L\.kam_feedback\]: text \?\? '' \}/);
   assert.match(sync, /range: rangeOn\(tab, `\$\{L\.kam_feedback\}\$\{row\}`\)/);
   assert.match(sync, /valueInputOption: 'RAW'/);
   assert.match(sync, /requestBody: \{ values: \[\[text \?\? ''\]\] \}/);

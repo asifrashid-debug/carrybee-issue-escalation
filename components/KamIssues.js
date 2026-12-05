@@ -155,6 +155,8 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
   const [tab, setTab] = useState('overview');
   const feedbackDirty = text.trim() !== (issue.kam_feedback || '').trim();
   const validationDirty = validation !== (issue.validation || '');
+  const detailsDirty = feedbackDirty || validationDirty;
+  const validationReady = !validationDirty || !!validation;
   const next = NEXT_ACTIONS[issue.issue_status] || [];
   const current = stepIndex(issue.issue_status);
   const due = now ? dueState(issue, now) : { pick: 'n/a', resolve: 'n/a', minutesToPick: null, hoursToResolve: null, overdue: false };
@@ -213,6 +215,19 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
   function chooseQuickReply(value) {
     setQuickReply(value);
     setText(value);
+  }
+
+  // Validation and KAM feedback share one save action. Only changed fields are
+  // sent, so a feedback-only edit does not rewrite validation (and vice versa).
+  function saveDetails() {
+    if (!detailsDirty || !validationReady) return;
+    const body = {};
+    if (validationDirty) body.validation = validation;
+    if (feedbackDirty) body.kam_feedback = text;
+    const done = validationDirty && feedbackDirty
+      ? 'Validation and KAM feedback saved'
+      : validationDirty ? 'Validation saved' : 'Feedback saved';
+    send(body, done);
   }
 
   function runAction(action) {
@@ -276,11 +291,11 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
     nextCopy = { tone: 'warn', title: 'Add KAM feedback', detail: 'Feedback helps close the loop on this issue.' };
   }
 
+  // The footer keeps the lifecycle action. Validation and KAM feedback have
+  // their own single combined save button beside the fields.
   const primary = issue.can_manage && next.length
     ? { label: next[0].label, action: next[0].action, disabled: busy }
-    : issue.can_edit && canProvideOpsFeedback(issue) && feedbackDirty
-      ? { label: 'Save feedback', feedback: true, disabled: busy }
-      : null;
+    : null;
 
   const activity = [
     { title: 'Issue raised', meta: raisedBy?.name || 'Ops sheet', time: issue.raised_at ? formatDhaka(issue.raised_at) : '', tone: 'done' },
@@ -360,9 +375,6 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
                         {VALIDATIONS.map((v) => <option key={v} value={v}>{v}</option>)}
                       </select>
                     </div>
-                    <div className="id-form-actions">
-                      <button type="button" className="id-btn id-btn-bee" disabled={busy || !canProvideOpsFeedback(issue) || !validation || !validationDirty} onClick={() => send({ validation }, 'Validation saved')}>Save validation</button>
-                    </div>
                   </div>
                 ) : (
                   <div className="id-section-body">{issue.validation || '—'}</div>
@@ -403,7 +415,7 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
                       />
                     </div>
                     <div className="id-form-actions">
-                      <button type="button" className="id-btn id-btn-bee" onClick={() => send({ kam_feedback: text }, 'Feedback saved')} disabled={busy || !canProvideOpsFeedback(issue) || !feedbackDirty}>{busy ? 'Saving…' : 'Save feedback'}</button>
+                      <button type="button" className="id-btn id-btn-bee" onClick={saveDetails} disabled={busy || !canProvideOpsFeedback(issue) || !detailsDirty || !validationReady}>{busy ? 'Saving…' : 'Save validation & feedback'}</button>
                     </div>
                   </div>
                 ) : (
@@ -474,7 +486,7 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
             type="button"
             className="id-btn id-btn-primary"
             disabled={primary.disabled}
-            onClick={() => primary.feedback ? send({ kam_feedback: text }, 'Feedback saved') : runAction(primary.action)}
+            onClick={() => runAction(primary.action)}
           >
             {busy ? 'Saving…' : primary.label}
           </button>
@@ -505,8 +517,11 @@ export default function KamIssues() {
   const [openId, setOpenId] = useState(null);
   const [loading, setLoading] = useState(false);
   const [now, setNow] = useState(null);
+  const [cardBusy, setCardBusy] = useState(null);
+  const [cardError, setCardError] = useState('');
   const loadSeq = useRef(0);
   const mutationRef = useRef(false);
+  const cardBusyRef = useRef(false);
   const queryStringRef = useRef('');
 
   // The countdowns refresh every 30 seconds. The first value is set after mount, so server and browser render the same.
@@ -588,6 +603,38 @@ export default function KamIssues() {
   const allNamed = view?.counts?.all?.named || 0;
   const overdueOf = (i) => isOverdue(i, now);
 
+  async function pickFromCard(issue) {
+    if (cardBusyRef.current) return;
+    const plan = applyAction(issue, 'pick', viewer || '', new Date());
+    if (plan.error) {
+      setCardError(plan.error);
+      return;
+    }
+    const rollback = Object.fromEntries(Object.keys(plan.patch).map((key) => [key, issue[key] ?? null]));
+    cardBusyRef.current = true;
+    setCardBusy(issue.issue_id);
+    setCardError('');
+    onChange(issue.issue_id, plan.patch, { refresh: false, mutation: 'start' });
+    try {
+      const r = await fetch(`/api/ops-issues/${encodeURIComponent(issue.issue_id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'pick' }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error || `Pick failed (${r.status})`);
+      const patch = { ...d };
+      delete patch.issue_id;
+      onChange(issue.issue_id, patch, { refresh: true, mutation: 'end' });
+    } catch (e) {
+      onChange(issue.issue_id, rollback, { refresh: true, mutation: 'end' });
+      setCardError(e.message);
+    } finally {
+      cardBusyRef.current = false;
+      setCardBusy(null);
+    }
+  }
+
   function openIssue(i) { setOpenRow(i); setOpenId(i.issue_id); }
   const open = openId ? (view?.issues.find((i) => i.issue_id === openId) || (openRow?.issue_id === openId ? openRow : null)) : null;
 
@@ -616,6 +663,7 @@ export default function KamIssues() {
       </div>
 
       {error && <div className="card" role="alert">{error}</div>}
+      {cardError && <div className="card" role="alert">{cardError}</div>}
 
       {view && (
         <>
@@ -701,6 +749,16 @@ export default function KamIssues() {
                   ageLabel={i.raised_at ? spanText(hoursSince(i.raised_at)) : ''}
                   compact={cardView === 'compact'}
                   onOpen={() => openIssue(i)}
+                  cardAction={i.can_manage && i.issue_status === 'Raised' ? (
+                    <button
+                      type="button"
+                      className="btn primary icard-open"
+                      disabled={cardBusy === i.issue_id}
+                      onClick={() => pickFromCard(i)}
+                    >
+                      {cardBusy === i.issue_id ? 'Picking…' : 'Pick issue'}
+                    </button>
+                  ) : null}
                 />
               );
             })}
