@@ -45,14 +45,18 @@ export default function IssueCard({
   tools,
   kamFeedbackAction = false,
   onKamFeedbackChanged,
+  // Optional card-specific action. Undefined keeps the default Open action;
+  // null removes it; a node replaces it (for example Ops-KAM's Pick issue).
+  cardAction,
   className = '',
   style,
 }) {
   const open = () => onOpen?.(issueId);
   const stop = (event) => event.stopPropagation();
-  const primaryAction = kamFeedbackAction
+  const defaultAction = kamFeedbackAction
     ? <KamFeedbackAction issueId={issueId} onChanged={onKamFeedbackChanged} />
     : <span className="btn primary icard-open">Open <span aria-hidden="true">→</span></span>;
+  const primaryAction = cardAction !== undefined ? cardAction : defaultAction;
   const onKeyDown = (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();

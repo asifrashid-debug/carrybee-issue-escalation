@@ -362,11 +362,11 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
                       )}
                       {fb.can_justify && !hubReadOnly && (
                         <div className="fgrid" style={{ marginTop: 10 }}>
-                          <label className="field full" style={{ display: 'grid', gap: 6, fontSize: 12.5, fontWeight: 700 }}>Justification (at least 20 characters)
+                          <label className="field full" style={{ display: 'grid', gap: 6, fontSize: 12.5, fontWeight: 700 }}>Justification
                             <textarea className="inp" rows={3} value={drafts.just ?? ''} onChange={(ev) => setDrafts({ ...drafts, just: ev.target.value })} />
                           </label>
                           <div className="full" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                            <button type="button" className="btn y sm" disabled={!!busy} onClick={submitJustification}>{busy === 'just' ? 'Submitting…' : 'Submit justification'}</button>
+                            <button type="button" className="btn y sm" disabled={!!busy || !String(drafts.just || '').trim()} onClick={submitJustification}>{busy === 'just' ? 'Submitting…' : 'Submit justification'}</button>
                           </div>
                         </div>
                       )}

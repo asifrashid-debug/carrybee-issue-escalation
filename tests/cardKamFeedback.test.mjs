@@ -31,7 +31,8 @@ test('a missed feedback window opens a justification popup before activating out
   const action = read('components/KamFeedbackAction.js');
   assert.match(action, /action\.kind === 'justify'/);
   assert.match(action, /role="dialog"/);
-  assert.match(action, /Justification must be at least 20 characters\./);
+  assert.match(action, /Justification is required\./);
+  assert.doesNotMatch(action, /at least 20 characters|length < 20/);
   assert.match(action, /feedback-justification/);
   assert.match(action, /KAM feedback is now active/);
   // Justification is followed by the outcome menu; no drawer navigation.
