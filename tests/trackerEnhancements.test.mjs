@@ -15,6 +15,9 @@ test('tracker KPI tiles open their list views', () => {
   assert.match(page, /view: 'breaches'/);
   assert.match(page, /chooseView\(kpi\.view\)/);
   assert.match(page, /scrollToQueue/);
+  // Icons render as real SVG elements — the chartlib ic() helper returns an HTML string that React escapes.
+  assert.match(page, /<svg className="ic" aria-hidden="true"><use href=\{`#i-\$\{kpi\.icon\}`\} \/><\/svg>/);
+  assert.doesNotMatch(page, /\{ic\(kpi\.icon\)\}/);
   // Both new views pass through buildQuery and render the list.
   assert.match(page, /const LIST_VIEWS = \[[^\]]*'open', 'breaches'/);
   assert.match(page, /'open', 'breaches', ESCALATED_VIEW/);
@@ -32,6 +35,9 @@ test('escalations API serves the open and breaches KPI views', () => {
   // KAM/CM segment filter.
   assert.match(route, /assignee === 'kam'/);
   assert.match(route, /assignee === 'cm'/);
+  // PostgREST negation inside the breach or-tree: field.not.op.value (the is.not.null form fails to parse).
+  assert.match(route, /business_pick_time\.not\.is\.null/);
+  assert.doesNotMatch(route, /business_pick_time\.is\.not\.null/);
   // Archived issues never reach the tracker list (or the resolved-week count).
   assert.match(route, /\.eq\('is_archived', false\)/);
   assert.equal((route.match(/\.eq\('is_archived', false\)/g) || []).length >= 2, true);
@@ -60,6 +66,8 @@ test('KAM/CM segment tabs are role-based with the four agreed subsets', () => {
   assert.match(page, /My raised issues/);
   assert.match(page, /MX · assigned to CM/);
   assert.match(page, /MX · assigned to KAM/);
+  assert.match(page, /CM raised issues/);
+  assert.match(page, /seg\.sub === 'cm_mine'/);
   assert.match(page, /function segParams\(seg, email\)/);
   assert.match(page, /assignee: 'kam'/);
   assert.match(page, /assignee: 'cm'/);
