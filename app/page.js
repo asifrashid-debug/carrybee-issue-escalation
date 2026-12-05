@@ -10,6 +10,7 @@ const IssueDrawer = dynamic(() => import('../components/IssueDrawer'), { ssr: fa
 import CopyButton from '../components/CopyButton';
 import EscalateButton from '../components/EscalateButton';
 import ReescalateModal from '../components/ReescalateModal';
+import { consignmentView, consignmentMatchesHub } from '../lib/reescalationIdentity.mjs';
 import { ESCALATED_VIEW, escalatedLabel, isOnTeamSheet } from '../lib/escalateTo.mjs';
 import RetrySheetButton from '../components/RetrySheetButton';
 import HiveStatus from '../components/HiveStatus';
@@ -114,7 +115,8 @@ function download(name, text, mime) {
 }
 const EXPORT_HEAD = ['Issue ID', 'Timestamp (Dhaka)', 'Channel', 'Zone', 'Concern Hub', 'Consignment ID', 'Merchant', 'Category', 'Issue Status', 'Ops Status', 'Priority', 'Raised by', 'Age (h)', 'SLA'];
 function exportRow(e) {
-  return [e.issue_id, formatDhaka(e.submitted_at), e.channel || '', e.zone || '', e.concern_hub || '', e.consignment_id || '', e.merchant_name || '', e.issue_category || '', e.issue_status || '', e.ops_issue_status || '', e.priority_scale || '', e.email || '', hoursSince(e.submitted_at).toFixed(1), sla(e).text];
+  const consignment = consignmentView(e.consignment_id, e.concern_hub).value || '';
+  return [e.issue_id, formatDhaka(e.submitted_at), e.channel || '', e.zone || '', e.concern_hub || '', consignment, e.merchant_name || '', e.issue_category || '', e.issue_status || '', e.ops_issue_status || '', e.priority_scale || '', e.email || '', hoursSince(e.submitted_at).toFixed(1), sla(e).text];
 }
 function toCsv(rows) {
   return [EXPORT_HEAD, ...rows.map(exportRow)].map((r) => r.map((c) => `"${String(c ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
@@ -581,6 +583,7 @@ export default function Tracker() {
                 const pl = pickLine(e);
                 const fb = fbText(e);
                 const next = trackerCardNext(e, s, pl, fb);
+                const consignment = consignmentView(e.consignment_id, e.concern_hub);
                 const urgency = s.state === 'br'
                   ? { label: 'SLA breached', tone: 'bad' }
                   : next.tone === 'bad'
@@ -597,7 +600,11 @@ export default function Tracker() {
                     key={e.issue_id}
                     issueId={e.issue_id}
                     title={<>{e.merchant_name || '—'}{e.merchant_name && <CopyButton text={e.merchant_name} label="Copy merchant name" />}</>}
-                    subtitle={e.consignment_id ? <><span className="mono">{e.consignment_id}</span><CopyButton text={e.consignment_id} label="Copy consignment ID" /></> : 'No consignment'}
+                    subtitle={consignment.invalid
+                      ? <span style={{ color: '#b45309', fontWeight: 600 }}>Consignment ID needs correction</span>
+                      : consignment.value
+                        ? <><span className="mono">{consignment.value}</span><CopyButton text={consignment.value} label="Copy consignment ID" /></>
+                        : 'No consignment'}
                     meta={<>{e.issue_category || '—'} · {e.zone || '—'}{e.concern_hub ? ` · ${e.concern_hub}` : ''}</>}
                     priority={{ label: e.priority_scale || '—', tone: PRI_PILL[e.priority_scale] || 'p-res' }}
                     status={{ label: s.state === 'br' ? 'SLA breach' : s.state === 'risk' ? 'Due soon' : s.text === 'Resolved' ? 'Resolved' : 'On track', tone: stCls }}
@@ -623,7 +630,7 @@ export default function Tracker() {
                     onOpen={open}
                     leading={isLead ? <input type="checkbox" aria-label={`Select ${e.issue_id}`} checked={selected.has(e.issue_id)} onChange={() => toggleSel(e.issue_id)} /> : null}
                     tools={<>
-                      <HiveStatus consignmentId={e.consignment_id} />
+                      <HiveStatus consignmentId={consignment.value} />
                       {!e.escalated_to && <EscalateButton issueId={e.issue_id} onDone={(r) => { setEscNotice({ text: `${r.issueId} escalated to ${r.team}.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
                       {s.state === 'br' && (
                         <button

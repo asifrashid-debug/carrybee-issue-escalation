@@ -5,6 +5,7 @@ import IssueCard from './IssueCard';
 import { hoursSince } from '../lib/time';
 import { escalatedLabel } from '../lib/escalateTo.mjs';
 import { PRI_PILL, initials, spanText, sla, pickLine, fbText, hubText } from '../lib/trackerCard.mjs';
+import { consignmentView } from '../lib/reescalationIdentity.mjs';
 
 const BRAND = { flare: '#FF5470', azure: '#37A9FF' };
 
@@ -20,6 +21,7 @@ export default function TrackerCard({ e, onOpen, extraLines = [], footer = null,
   const pl = pickLine(e);
   const fb = fbText(e);
   const hubValue = e.issue_response_datetime ? 'Responded' : age > 2 ? 'Overdue' : 'Awaiting';
+  const consignment = consignmentView(e.consignment_id, e.concern_hub);
   const feedbackValue = e.kam_feedback_status || (e.feedback_phase === 'pending' ? 'Due' : e.feedback_phase === 'justification_due' ? 'Justification due' : 'Pending');
   const urgency = s.state === 'br'
     ? { label: 'SLA breached', tone: 'bad' }
@@ -35,7 +37,11 @@ export default function TrackerCard({ e, onOpen, extraLines = [], footer = null,
     <IssueCard
       issueId={e.issue_id}
       title={<>{e.merchant_name || '—'}{e.merchant_name && <CopyButton text={e.merchant_name} label="Copy merchant name" />}</>}
-      subtitle={e.consignment_id ? <><span className="mono">{e.consignment_id}</span><CopyButton text={e.consignment_id} label="Copy consignment ID" /></> : 'No consignment'}
+      subtitle={consignment.invalid
+        ? <span style={{ color: '#b45309', fontWeight: 600 }}>Consignment ID needs correction</span>
+        : consignment.value
+          ? <><span className="mono">{consignment.value}</span><CopyButton text={consignment.value} label="Copy consignment ID" /></>
+          : 'No consignment'}
       meta={<>{e.issue_category || '—'} · {e.zone || '—'}{e.concern_hub ? ` · ${e.concern_hub}` : ''}</>}
       priority={{ label: e.priority_scale || '—', tone: PRI_PILL[e.priority_scale] || 'p-res' }}
       status={{ label: s.state === 'br' ? 'SLA breach' : s.state === 'risk' ? 'Due soon' : s.text === 'Resolved' ? 'Resolved' : 'On track', tone: stCls }}
@@ -61,7 +67,7 @@ export default function TrackerCard({ e, onOpen, extraLines = [], footer = null,
       progress={{ pct, color: col }}
       compact={compact}
       onOpen={onOpen}
-      tools={<HiveStatus consignmentId={e.consignment_id} />}
+      tools={<HiveStatus consignmentId={consignment.value} />}
     />
   );
 }

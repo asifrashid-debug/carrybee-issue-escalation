@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { consignmentHubError, consignmentMatchesHub } from '../lib/reescalationIdentity.mjs';
+import { consignmentHubError, consignmentView } from '../lib/reescalationIdentity.mjs';
 
 const REESCALATION_REASONS = [
   'No response from Hub',
@@ -37,7 +37,8 @@ export default function ReescalateModal({ issue, onClose, onSuccess }) {
   if (!issue) return null;
 
   const concernHub = detail?.concern_hub || detail?.hub_name || '';
-  const identityBroken = consignmentMatchesHub(detail?.consignment_id, concernHub);
+  const consignment = consignmentView(detail?.consignment_id, concernHub);
+  const identityBroken = consignment.invalid;
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -135,7 +136,9 @@ export default function ReescalateModal({ issue, onClose, onSuccess }) {
         >
           <div><strong>Merchant:</strong> {detail.merchant_name || '—'}</div>
           <div><strong>Concern Hub:</strong> {concernHub || '—'} · <strong>Category:</strong> {detail.issue_category || '—'}</div>
-          <div><strong>Consignment ID:</strong> <span className="mono">{detail.consignment_id || 'No consignment'}</span></div>
+          <div><strong>Consignment ID:</strong> {consignment.invalid
+            ? <span style={{ color: '#b45309', fontWeight: 600 }}>Needs correction — hub name was stored</span>
+            : <span className="mono">{consignment.value || 'No consignment'}</span>}</div>
           {detail.issue_details && (
             <div style={{ color: '#475569' }}><strong>Details:</strong> {detail.issue_details}</div>
           )}

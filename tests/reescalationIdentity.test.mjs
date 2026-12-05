@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   consignmentMatchesHub,
   consignmentHubError,
+  consignmentView,
   resolveReescalationIdentity,
 } from '../lib/reescalationIdentity.mjs';
 
@@ -53,6 +54,19 @@ test('blank consignment IDs stay blank for merchant-only issues', () => {
   assert.equal(consignmentHubError('CB-1', 'Badda'), null);
 });
 
+test('legacy hub-valued IDs are not rendered as consignment IDs', () => {
+  assert.deepEqual(consignmentView('Sunamganj-Derai', 'Sunamganj-Derai'), { value: null, invalid: true });
+  assert.deepEqual(consignmentView('CB-2026110845', 'Sunamganj-Derai'), { value: 'CB-2026110845', invalid: false });
+  assert.deepEqual(consignmentView(null, 'Badda'), { value: null, invalid: false });
+
+  const tracker = read('app/page.js');
+  assert.match(tracker, /Consignment ID needs correction/);
+  const card = read('components/TrackerCard.js');
+  assert.match(card, /consignmentView\(e\.consignment_id, e\.concern_hub\)/);
+  const drawer = read('components/IssueDrawer.js');
+  assert.match(drawer, /Consignment ID needs correction/);
+});
+
 test('both new-escalation entry points reject the hub name as Consignment ID', () => {
   const form = read('components/EscalationForm.js');
   assert.match(form, /consignmentHubError\(form\.consignment_id, form\.concern_hub\)/);
@@ -75,7 +89,7 @@ test('the re-escalation route uses the guarded identity fields for the inserted 
 
 test('the modal shows Consignment ID and Concern Hub from the current detail', () => {
   const modal = read('components/ReescalateModal.js');
-  assert.match(modal, /detail\.consignment_id/);
+  assert.match(modal, /consignmentView\(detail\?\.consignment_id, concernHub\)/);
   assert.match(modal, /detail\?\.concern_hub \|\| detail\?\.hub_name/);
   assert.match(modal, /Correct Consignment ID/);
   assert.match(modal, /identityBroken\) payload\.consignment_id = correctedConsignment\.trim\(\)/);
