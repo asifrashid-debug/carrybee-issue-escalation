@@ -11,6 +11,10 @@ const PANEL = <><path d="M4 5h16v14H4z" /><path d="M9 5v14" /></>;
 const SIGN_OUT = <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></>;
 
 export default function SideNav({ groups = [], activeTab, counts = {}, user = null, collapsed = false, mobileOpen = false, onToggle, onCloseMobile, onSignOut }) {
+  // A desktop icon-rail preference must never leak into the phone drawer. When
+  // the mobile overlay is open, groups behave as an expanded menu even if the
+  // same browser previously saved the desktop drawer as collapsed.
+  const railCollapsed = collapsed && !mobileOpen;
   const activeGroupKey = groups.find((g) => g.type === 'group' && g.items.some((i) => i.tab === activeTab))?.key || null;
   const [openKeys, setOpenKeys] = useState(() => new Set(activeGroupKey ? [activeGroupKey] : []));
 
@@ -50,9 +54,9 @@ export default function SideNav({ groups = [], activeTab, counts = {}, user = nu
             type="button"
             className="side-toggle"
             onClick={onToggle}
-            aria-label={collapsed ? 'Open menu' : 'Close menu'}
-            title={collapsed ? 'Open menu' : 'Close menu'}
-            aria-expanded={!collapsed}
+            aria-label={railCollapsed ? 'Open menu' : 'Close menu'}
+            title={railCollapsed ? 'Open menu' : 'Close menu'}
+            aria-expanded={!railCollapsed}
           >
             <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">{PANEL}</svg>
           </button>
@@ -72,7 +76,7 @@ export default function SideNav({ groups = [], activeTab, counts = {}, user = nu
             }
             const on = g.items.some((i) => i.tab === activeTab);
             const n = g.items.reduce((s, i) => s + (counts[i.tab] || 0), 0);
-            const isOpen = !collapsed && openKeys.has(g.key);
+            const isOpen = !railCollapsed && openKeys.has(g.key);
             return (
               <div key={g.key} className="side-group">
                 <button
@@ -81,7 +85,7 @@ export default function SideNav({ groups = [], activeTab, counts = {}, user = nu
                   aria-expanded={isOpen}
                   aria-controls={`side-sub-${g.key}`}
                   title={g.label}
-                  onClick={() => (collapsed ? onToggle?.() : toggleGroup(g.key))}
+                  onClick={() => (railCollapsed ? onToggle?.() : toggleGroup(g.key))}
                 >
                   {icon(g.icon)}
                   <span className="side-lab">{g.label}</span>

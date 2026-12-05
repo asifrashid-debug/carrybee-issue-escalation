@@ -9,7 +9,7 @@ import { buildOpsSourceAnalytics } from '../../../../lib/opsSourceAnalytics.mjs'
 export const dynamic = 'force-dynamic';
 
 const COLS = 'sheet_spreadsheet_id,issue_id,merchant_name,issue_category,issue_sub_category,hub_name,kam_name,issue_status,validation,kam_feedback,raised_at,pick_due_at,picked_at,resolve_due_at,closed_at';
-const SOURCES = OPS_SOURCE_TABS.filter((t) => t.key !== 'all').map((t) => t.key);
+const SOURCES = OPS_SOURCE_TABS.map((t) => t.key);
 
 // GET /api/kam/analytics?source=hub|ir|sort|tnl&range=7d  (or &from=YYYY-MM-DD&to=YYYY-MM-DD)
 // Analytics for one OPS-KAM source tab. Same visibility as the Ops-KAM list, and the date range applies to raised_at.
@@ -20,7 +20,7 @@ export async function GET(req) {
 
   const { searchParams } = new URL(req.url);
   const source = searchParams.get('source');
-  if (!SOURCES.includes(source)) return NextResponse.json({ error: 'source must be hub, ir, sort or tnl' }, { status: 400 });
+  if (!SOURCES.includes(source)) return NextResponse.json({ error: 'source must be all, hub, ir, sort or tnl' }, { status: 400 });
 
   const from = searchParams.get('from') || '';
   const to = searchParams.get('to') || '';
@@ -43,7 +43,7 @@ export async function GET(req) {
   }
 
   const issues = withOpsSource(visibleOpsIssues(user, withHubZone(rows, hubs)), sourceIds())
-    .filter((i) => i.source === source)
+    .filter((i) => source === 'all' || i.source === source)
     .filter((i) => {
       if (!rb) return true;
       const t = Date.parse(i.raised_at);

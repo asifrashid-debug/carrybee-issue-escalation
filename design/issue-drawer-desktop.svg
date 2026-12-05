@@ -1,0 +1,265 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" fill="#18181B">
+  <defs>
+    <filter id="drawerShadow" x="-20%" y="-10%" width="150%" height="130%">
+      <feDropShadow dx="-22" dy="0" stdDeviation="30" flood-color="#0F172A" flood-opacity="0.20"/>
+    </filter>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="12" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+    <style>
+      text { font-family: 'Inter', 'DejaVu Sans', Arial, sans-serif; }
+      .mono { font-family: 'DejaVu Sans Mono', monospace; }
+      .muted { fill: #71717A; }
+      .subtle { fill: #A1A1AA; }
+      .ink2 { fill: #3F3F46; }
+      .label { font-size: 10px; font-weight: 700; letter-spacing: .85px; fill: #71717A; }
+      .small { font-size: 11px; }
+      .body { font-size: 12px; }
+      .pillText { font-size: 10px; font-weight: 700; }
+      .semibold { font-weight: 600; }
+      .bold { font-weight: 700; }
+    </style>
+  </defs>
+
+  <!-- Application shell -->
+  <rect width="1440" height="900" fill="#F6F7F9"/>
+  <rect width="200" height="900" fill="#252525"/>
+  <rect x="200" width="1240" height="60" fill="#FFFFFF"/>
+  <line x1="200" y1="60" x2="1440" y2="60" stroke="#E4E4E7"/>
+
+  <!-- Sidebar -->
+  <circle cx="30" cy="31" r="10" fill="#FFCC00"/>
+  <path d="M26 31h8M30 27v8" stroke="#252525" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="48" y="36" font-size="17" font-weight="700" fill="#FFFFFF">carrybee</text>
+  <text x="22" y="86" font-size="9" font-weight="700" letter-spacing="1.3" fill="#8B8B93">WORKSPACE</text>
+  <rect x="12" y="102" width="176" height="40" rx="8" fill="#FFCC00"/>
+  <rect x="24" y="116" width="8" height="8" rx="2" fill="#18181B"/>
+  <text x="42" y="127" font-size="12" font-weight="700">Ops-KAM</text>
+  <text x="24" y="170" font-size="12" font-weight="600" fill="#C9C9CF">KAM-ops</text>
+  <text x="24" y="208" font-size="12" font-weight="600" fill="#C9C9CF">Analytics</text>
+  <text x="24" y="246" font-size="12" font-weight="600" fill="#C9C9CF">Admin</text>
+  <line x1="16" y1="818" x2="184" y2="818" stroke="#3A3A3A"/>
+  <circle cx="34" cy="850" r="15" fill="#FFCC00"/>
+  <text x="34" y="854" text-anchor="middle" font-size="9" font-weight="700">AR</text>
+  <text x="58" y="847" font-size="11" font-weight="700" fill="#FFFFFF">Asif Rashid</text>
+  <text x="58" y="863" font-size="9" fill="#8B8B93">KAM</text>
+
+  <!-- Top bar -->
+  <text x="228" y="37" font-size="12" font-weight="700">Ops-KAM</text>
+  <text x="302" y="37" font-size="11" fill="#A1A1AA">/</text>
+  <text x="318" y="37" font-size="11" fill="#71717A">Issue log</text>
+  <circle cx="1378" cy="30" r="14" fill="#FFCC00"/>
+  <text x="1378" y="34" text-anchor="middle" font-size="9" font-weight="700">AR</text>
+
+  <!-- Page behind drawer -->
+  <text x="228" y="102" font-size="9" font-weight="700" letter-spacing="1.2" fill="#71717A">OPS-KAM · OPS ISSUES</text>
+  <text x="228" y="136" font-size="27" font-weight="700">Ops-KAM</text>
+  <text x="228" y="160" font-size="12" fill="#71717A">Pick each issue, move it through to closed, validate it, and add feedback.</text>
+  <rect x="1030" y="96" width="300" height="38" rx="9" fill="#FFFFFF" stroke="#E4E4E7"/>
+  <text x="1046" y="120" font-size="11" fill="#A1A1AA">Search ID, consignment or merchant</text>
+  <circle cx="1308" cy="114" r="6" fill="none" stroke="#71717A" stroke-width="1.5"/>
+  <line x1="1312" y1="118" x2="1317" y2="123" stroke="#71717A" stroke-width="1.5" stroke-linecap="round"/>
+
+  <g>
+    <rect x="228" y="188" width="150" height="70" rx="11" fill="#FFFFFF" stroke="#E4E4E7"/>
+    <text x="244" y="211" font-size="9" font-weight="700" fill="#71717A">NAMED TO YOU</text>
+    <text x="244" y="243" font-size="24" font-weight="700">81</text>
+    <rect x="390" y="188" width="150" height="70" rx="11" fill="#FFFFFF" stroke="#E4E4E7"/>
+    <text x="406" y="211" font-size="9" font-weight="700" fill="#71717A">TO PICK</text>
+    <text x="406" y="243" font-size="24" font-weight="700">13</text>
+    <rect x="552" y="188" width="150" height="70" rx="11" fill="#FFFFFF" stroke="#E4E4E7"/>
+    <text x="568" y="211" font-size="9" font-weight="700" fill="#71717A">OVERDUE</text>
+    <text x="568" y="243" font-size="24" font-weight="700">3</text>
+  </g>
+
+  <rect x="228" y="282" width="60" height="30" rx="15" fill="#18181B"/>
+  <text x="258" y="301" text-anchor="middle" font-size="10" font-weight="700" fill="#FFFFFF">All</text>
+  <rect x="296" y="282" width="78" height="30" rx="15" fill="#FFFFFF" stroke="#E4E4E7"/>
+  <text x="335" y="301" text-anchor="middle" font-size="10" font-weight="700" fill="#52525B">To pick</text>
+  <rect x="382" y="282" width="140" height="30" rx="15" fill="#FFFFFF" stroke="#E4E4E7"/>
+  <text x="452" y="301" text-anchor="middle" font-size="10" font-weight="700" fill="#52525B">Picked / in progress</text>
+  <rect x="530" y="282" width="70" height="30" rx="15" fill="#FFFFFF" stroke="#E4E4E7"/>
+  <text x="565" y="301" text-anchor="middle" font-size="10" font-weight="700" fill="#52525B">Closed</text>
+  <rect x="608" y="282" width="80" height="30" rx="15" fill="#FFFFFF" stroke="#E4E4E7"/>
+  <text x="648" y="301" text-anchor="middle" font-size="10" font-weight="700" fill="#52525B">Overdue</text>
+
+  <g filter="url(#softShadow)">
+    <rect x="228" y="336" width="520" height="128" rx="12" fill="#FFFFFF" stroke="#E4E4E7"/>
+    <rect x="244" y="352" width="54" height="20" rx="10" fill="#FFF3C2"/>
+    <text x="271" y="366" text-anchor="middle" class="pillText" fill="#8A5300">Picked</text>
+    <rect x="306" y="352" width="106" height="20" rx="10" fill="#F4F4F5"/>
+    <text x="359" y="366" text-anchor="middle" class="pillText" fill="#71717A">Validation pending</text>
+    <text x="244" y="400" class="mono small muted">OLD-OSD-85FF1170F6</text>
+    <text x="396" y="400" class="body bold">Md. Rahman Traders</text>
+    <text x="244" y="422" class="small muted">Urgent Delivery · Rider not assigned</text>
+    <text x="244" y="446" class="small" fill="#0A7A56">Picked on time · Close by 3 Dec 12:30 PM</text>
+  </g>
+  <g filter="url(#softShadow)">
+    <rect x="228" y="478" width="520" height="128" rx="12" fill="#FFFFFF" stroke="#E4E4E7"/>
+    <rect x="244" y="494" width="54" height="20" rx="10" fill="#FFE4E8"/>
+    <text x="271" y="508" text-anchor="middle" class="pillText" fill="#B42339">Raised</text>
+    <rect x="306" y="494" width="106" height="20" rx="10" fill="#F4F4F5"/>
+    <text x="359" y="508" text-anchor="middle" class="pillText" fill="#71717A">Validation pending</text>
+    <text x="244" y="542" class="mono small muted">OLD-OSD-D1B3AF963E</text>
+    <text x="396" y="542" class="body bold">Pabna Fresh Foods</text>
+    <text x="244" y="564" class="small muted">Delivery Delay · HUB follow-up needed</text>
+    <text x="244" y="588" class="small" fill="#B42339">Pick overdue by 4 min</text>
+  </g>
+  <g filter="url(#softShadow)">
+    <rect x="228" y="620" width="520" height="128" rx="12" fill="#FFFFFF" stroke="#E4E4E7"/>
+    <rect x="244" y="636" width="82" height="20" rx="10" fill="#FFF3C2"/>
+    <text x="285" y="650" text-anchor="middle" class="pillText" fill="#8A5300">In Progress</text>
+    <rect x="334" y="636" width="44" height="20" rx="10" fill="#E8F7EE"/>
+    <text x="356" y="650" text-anchor="middle" class="pillText" fill="#0A7A56">Valid</text>
+    <text x="244" y="684" class="mono small muted">OLD-OSD-94BB290E11</text>
+    <text x="396" y="684" class="body bold">Barakat Enterprise</text>
+    <text x="244" y="706" class="small muted">Execution Request · Partial delivery</text>
+    <text x="244" y="730" class="small muted">Close by 3 Dec 12:21 PM · 6 h left</text>
+  </g>
+
+  <!-- Overlay -->
+  <rect x="200" y="60" width="1240" height="840" fill="#0F172A" opacity="0.16"/>
+
+  <!-- Drawer -->
+  <g filter="url(#drawerShadow)">
+    <path d="M790 0H1440V900H790Q774 900 774 884V16Q774 0 790 0Z" fill="#FFFFFF"/>
+  </g>
+  <line x1="790" y1="0" x2="790" y2="900" stroke="#E4E4E7"/>
+
+  <!-- Header -->
+  <rect x="818" y="20" width="168" height="26" rx="7" fill="#F4F4F5" stroke="#E4E4E7"/>
+  <text x="828" y="37" class="mono small semibold">OLD-OSD-85FF1170F6</text>
+  <rect x="994" y="20" width="112" height="26" rx="13" fill="#F4F4F5"/>
+  <text x="1050" y="37" text-anchor="middle" class="pillText" fill="#52525B">OSD · Naogaon</text>
+  <rect x="1114" y="20" width="34" height="26" rx="13" fill="#FFF3C2"/>
+  <text x="1131" y="37" text-anchor="middle" class="pillText" fill="#8A5300">P4</text>
+  <rect x="1156" y="20" width="62" height="26" rx="13" fill="#FFF3C2"/>
+  <circle cx="1169" cy="33" r="3" fill="#8A5300"/>
+  <text x="1178" y="37" class="pillText" fill="#8A5300">Picked</text>
+  <rect x="1392" y="16" width="34" height="34" rx="9" fill="#F4F4F5"/>
+  <path d="M1404 27l10 10M1414 27l-10 10" stroke="#52525B" stroke-width="1.6" stroke-linecap="round"/>
+
+  <text x="818" y="80" font-size="23" font-weight="700">Md. Rahman Traders</text>
+  <text x="818" y="103" font-size="12.5" fill="#52525B">Urgent Delivery · Rider not assigned</text>
+  <text x="818" y="124" class="small muted">F111884C86J · Naogaon-Sadar · Raised by Asif Rashid</text>
+
+  <!-- Progress stepper -->
+  <line x1="824" y1="151" x2="1352" y2="151" stroke="#E4E4E7" stroke-width="2"/>
+  <line x1="824" y1="151" x2="1000" y2="151" stroke="#18181B" stroke-width="2"/>
+  <circle cx="824" cy="151" r="5" fill="#18181B"/>
+  <circle cx="1000" cy="151" r="6" fill="#FFCC00" stroke="#18181B" stroke-width="2"/>
+  <circle cx="1176" cy="151" r="5" fill="#FFFFFF" stroke="#D4D4D8" stroke-width="2"/>
+  <circle cx="1352" cy="151" r="5" fill="#FFFFFF" stroke="#D4D4D8" stroke-width="2"/>
+  <text x="818" y="173" font-size="9" font-weight="700" fill="#52525B">RAISED</text>
+  <text x="994" y="173" font-size="9" font-weight="700">PICKED</text>
+  <text x="1170" y="173" font-size="9" font-weight="700" fill="#A1A1AA">IN PROGRESS</text>
+  <text x="1346" y="173" font-size="9" font-weight="700" fill="#A1A1AA">CLOSED</text>
+
+  <!-- SLA strip -->
+  <rect x="818" y="192" width="594" height="58" rx="10" fill="#FAFAFA" stroke="#E4E4E7"/>
+  <line x1="1016" y1="203" x2="1016" y2="239" stroke="#E4E4E7"/>
+  <line x1="1214" y1="203" x2="1214" y2="239" stroke="#E4E4E7"/>
+  <text x="832" y="211" class="label">PICK SLA</text>
+  <circle cx="837" cy="230" r="4" fill="#0A7A56"/>
+  <text x="848" y="234" font-size="13" font-weight="700" fill="#0A7A56">Met · 12 min</text>
+  <text x="1030" y="211" class="label">CLOSE SLA</text>
+  <text x="1030" y="234" font-size="13" font-weight="700">5 h 42 m left</text>
+  <text x="1228" y="211" class="label">KAM FEEDBACK</text>
+  <text x="1228" y="234" font-size="13" font-weight="700" fill="#8A5300">Pending</text>
+
+  <!-- Next action -->
+  <rect x="818" y="264" width="594" height="64" rx="10" fill="#FFFBEB" stroke="#F3D77A"/>
+  <circle cx="842" cy="296" r="12" fill="#FFF3C2"/>
+  <path d="M842 289v7M842 300v.2" stroke="#8A5300" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="864" y="289" font-size="9" font-weight="700" letter-spacing=".8" fill="#8A5300">NEXT ACTION</text>
+  <text x="864" y="308" font-size="12.5" font-weight="700" fill="#5C4300">Move this issue to In Progress</text>
+  <text x="864" y="322" font-size="10" fill="#7A5B00">Picked at 10:42 AM · Pick SLA met</text>
+  <rect x="1280" y="281" width="116" height="30" rx="8" fill="#FFFFFF" stroke="#E7C65C"/>
+  <text x="1338" y="300" text-anchor="middle" font-size="10" font-weight="700" fill="#5C4300">View SLA</text>
+
+  <!-- Tabs -->
+  <line x1="790" y1="350" x2="1440" y2="350" stroke="#E4E4E7"/>
+  <text x="818" y="378" font-size="12" font-weight="700">Overview</text>
+  <rect x="818" y="390" width="62" height="2.5" rx="1.25" fill="#18181B"/>
+  <text x="906" y="378" font-size="12" font-weight="600" fill="#71717A">Timeline</text>
+  <text x="986" y="378" font-size="12" font-weight="600" fill="#71717A">Audit</text>
+  <text x="1412" y="378" text-anchor="end" font-size="10" fill="#A1A1AA">Updated just now</text>
+
+  <!-- Left content -->
+  <text x="818" y="424" class="label">ISSUE SUMMARY</text>
+  <text x="818" y="447" font-size="12" font-weight="600">Customer reports an urgent delivery delay.</text>
+  <text x="818" y="466" font-size="11.5" fill="#52525B">Rider has not been assigned since the order was placed.</text>
+  <text x="818" y="483" font-size="11.5" fill="#52525B">Customer is waiting for an update from the HUB.</text>
+
+  <line x1="818" y1="506" x2="1188" y2="506" stroke="#E4E4E7"/>
+  <text x="818" y="530" class="label">HUB FEEDBACK</text>
+  <rect x="818" y="544" width="370" height="58" rx="8" fill="#FAFAFA"/>
+  <rect x="818" y="544" width="3" height="58" rx="1.5" fill="#D4D4D8"/>
+  <text x="834" y="564" font-size="10.5" font-weight="700">Naogaon-Sadar HUB</text>
+  <text x="834" y="583" font-size="11" fill="#52525B">Rider assignment is being checked. Update shortly.</text>
+  <text x="1188" y="564" text-anchor="end" font-size="9" fill="#A1A1AA">10:58 AM</text>
+
+  <line x1="818" y1="624" x2="1188" y2="624" stroke="#E4E4E7"/>
+  <text x="818" y="648" class="label">RECENT ACTIVITY</text>
+  <line x1="828" y1="674" x2="828" y2="784" stroke="#E4E4E7" stroke-width="1.5"/>
+  <circle cx="828" cy="678" r="5" fill="#18181B"/>
+  <text x="846" y="681" font-size="11" font-weight="700">Issue raised</text>
+  <text x="1188" y="681" text-anchor="end" font-size="9.5" fill="#71717A">10:30 AM</text>
+  <text x="846" y="697" font-size="10" fill="#71717A">Asif Rashid · KAM form</text>
+
+  <circle cx="828" cy="724" r="5" fill="#0A7A56"/>
+  <text x="846" y="727" font-size="11" font-weight="700">Picked by Ops</text>
+  <text x="1188" y="727" text-anchor="end" font-size="9.5" fill="#71717A">10:42 AM</text>
+  <text x="846" y="743" font-size="10" fill="#71717A">Ops queue · Pick SLA met</text>
+
+  <circle cx="828" cy="770" r="5" fill="#FFFFFF" stroke="#D4D4D8" stroke-width="2"/>
+  <text x="846" y="773" font-size="11" font-weight="700" fill="#71717A">HUB feedback added</text>
+  <text x="1188" y="773" text-anchor="end" font-size="9.5" fill="#A1A1AA">10:58 AM</text>
+  <text x="846" y="789" font-size="10" fill="#A1A1AA">Naogaon-Sadar HUB</text>
+
+  <!-- Right rail -->
+  <rect x="1214" y="414" width="198" height="178" rx="10" fill="#FAFAFA" stroke="#E4E4E7"/>
+  <text x="1228" y="436" class="label">CASE DETAILS</text>
+  <text x="1228" y="460" font-size="9.5" fill="#71717A">Consignment</text>
+  <text x="1398" y="460" text-anchor="end" class="mono" font-size="9.5" font-weight="600">F111884C86J</text>
+  <text x="1228" y="482" font-size="9.5" fill="#71717A">Hub</text>
+  <text x="1398" y="482" text-anchor="end" font-size="9.5" font-weight="600">Naogaon-Sadar</text>
+  <text x="1228" y="504" font-size="9.5" fill="#71717A">Zone</text>
+  <text x="1398" y="504" text-anchor="end" font-size="9.5" font-weight="600">OSD</text>
+  <text x="1228" y="526" font-size="9.5" fill="#71717A">Validation</text>
+  <text x="1398" y="526" text-anchor="end" font-size="9.5" font-weight="700" fill="#8A5300">Pending</text>
+  <text x="1228" y="548" font-size="9.5" fill="#71717A">Source</text>
+  <text x="1398" y="548" text-anchor="end" font-size="9.5" font-weight="600">Ops sheet</text>
+  <text x="1228" y="570" font-size="9.5" fill="#71717A">Priority</text>
+  <text x="1398" y="570" text-anchor="end" font-size="9.5" font-weight="700">P4</text>
+
+  <rect x="1214" y="606" width="198" height="104" rx="10" fill="#FAFAFA" stroke="#E4E4E7"/>
+  <text x="1228" y="628" class="label">SLA HEALTH</text>
+  <text x="1228" y="650" font-size="9.5" fill="#71717A">Pick</text>
+  <text x="1398" y="650" text-anchor="end" font-size="9.5" font-weight="700" fill="#0A7A56">Met</text>
+  <rect x="1228" y="658" width="170" height="4" rx="2" fill="#E4E4E7"/>
+  <rect x="1228" y="658" width="170" height="4" rx="2" fill="#0A7A56"/>
+  <text x="1228" y="682" font-size="9.5" fill="#71717A">Close</text>
+  <text x="1398" y="682" text-anchor="end" font-size="9.5" font-weight="700" fill="#8A5300">76% elapsed</text>
+  <rect x="1228" y="690" width="170" height="4" rx="2" fill="#E4E4E7"/>
+  <rect x="1228" y="690" width="129" height="4" rx="2" fill="#FFCC00"/>
+
+  <rect x="1214" y="724" width="198" height="76" rx="10" fill="#FAFAFA" stroke="#E4E4E7"/>
+  <text x="1228" y="746" class="label">PEOPLE</text>
+  <circle cx="1238" cy="768" r="10" fill="#FFCC00"/>
+  <text x="1238" y="771" text-anchor="middle" font-size="7.5" font-weight="700">AR</text>
+  <text x="1254" y="771" font-size="9.5" font-weight="700">Asif Rashid</text>
+  <circle cx="1332" cy="768" r="10" fill="#E4E4E7"/>
+  <text x="1332" y="771" text-anchor="middle" font-size="7.5" font-weight="700" fill="#52525B">OP</text>
+  <text x="1348" y="771" font-size="9.5" font-weight="700">Ops queue</text>
+
+  <!-- Footer -->
+  <rect x="790" y="824" width="650" height="76" fill="#FFFFFF"/>
+  <line x1="790" y1="824" x2="1440" y2="824" stroke="#E4E4E7"/>
+  <text x="818" y="852" font-size="9.5" fill="#71717A">All changes are recorded in the audit log.</text>
+  <text x="818" y="869" font-size="9.5" fill="#A1A1AA">Last synced just now</text>
+  <rect x="1138" y="842" width="118" height="40" rx="9" fill="#FFFFFF" stroke="#D4D4D8"/>
+  <text x="1197" y="867" text-anchor="middle" font-size="11" font-weight="700" fill="#52525B">Add note</text>
+  <rect x="1268" y="842" width="144" height="40" rx="9" fill="#18181B"/>
+  <text x="1340" y="867" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">Mark In Progress</text>
+</svg>

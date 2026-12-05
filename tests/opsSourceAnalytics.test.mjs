@@ -19,8 +19,21 @@ test('counts open, closed and past target with the lifecycle rule', () => {
   assert.deepEqual(a.sla, { closed: 1, pending: 0, breached: 2 });
 });
 
-test('feedback counts only non-blank KAM feedback', () => {
-  assert.equal(buildOpsSourceAnalytics(rows, { source: 'hub', now: NOW }).feedback_added, 1);
+test('feedback counts only non-blank KAM feedback on picked-or-later issues', () => {
+  const a = buildOpsSourceAnalytics(rows, { source: 'hub', now: NOW });
+  assert.equal(a.feedback_added, 1);
+  assert.equal(a.feedback_eligible, 2);
+  assert.equal(a.feedback_missing_eligible, 1);
+  assert.equal(a.feedback_coverage_pct, 50);
+  const locked = buildOpsSourceAnalytics([{ ...rows[0], kam_feedback: 'legacy feedback' }], { source: 'hub', now: NOW });
+  assert.equal(locked.feedback_added, 0, 'a Raised issue is locked, even if it has stale feedback');
+  assert.equal(locked.feedback_coverage_pct, null, 'no eligible feedback rows means no invented percentage');
+});
+
+test('closed rows without a close timestamp are unknown, not on time', () => {
+  const a = buildOpsSourceAnalytics([{ ...rows[1], closed_at: null }], { source: 'hub', now: NOW });
+  assert.equal(a.rules.resolve.unknown, 1);
+  assert.equal(a.rules.resolve.onTimePct, null);
 });
 
 test('status and validation lists keep every label, with Not set', () => {

@@ -1,21 +1,24 @@
 'use client';
+
 import DateRangeFilter from '../../components/cw/DateRangeFilter';
 import { useDateRange } from '../../components/cw/useDateRange';
-import { rangeLabel, rangePhrase } from '../../lib/dateRange';
+import { rangeLabel } from '../../lib/dateRange';
 import { useMemo, useState } from 'react';
 import { useAnalytics } from '../../components/useAnalytics';
-import { bars, hbars, gauge, gradePill, sbar, kpiStrip } from '../../components/cw/chartlib';
+import { bars, hbars } from '../../components/cw/chartlib';
 import Fit from '../../components/cw/Fit';
-import { fmtN, fmtH, fmtPct } from '../../components/cw/format';
+import { fmtN, fmtH } from '../../components/cw/format';
 import { formatDhaka } from '../../lib/time';
+import { AnalyticsKpis, Panel, Rate } from '../../components/analytics/AnalyticsKit';
 
 const Html = ({ html }) => <div dangerouslySetInnerHTML={{ __html: html }} />;
-const ZONE_COLOR = { ISD: '#FFCC00', OSD: '#37A9FF', CTG: '#A78BFA' };
 const ZONES = ['ISD', 'OSD', 'CTG'];
-// Hub grade from first-comment share: A 90% or more, B 75%, C 50%, D below.
-const gradeOf = (pct) => (pct == null ? null : pct >= 90 ? 'A' : pct >= 75 ? 'B' : pct >= 50 ? 'C' : 'D');
+const weighted = (rows, key) => {
+  const decided = rows.reduce((n, h) => n + (h.rules?.[key]?.decided || 0), 0);
+  const met = rows.reduce((n, h) => n + (h.rules?.[key]?.met || 0), 0);
+  return { decided, met, pct: decided ? Math.round((met / decided) * 1000) / 10 : null };
+};
 
-// HUB Performance, demo layout (carrybee-complete-web.html pHubs). Live hub numbers only.
 export default function HubPerformance() {
   const { data, error, loading, reload } = useAnalytics();
   const { range } = useDateRange();
@@ -38,170 +41,76 @@ export default function HubPerformance() {
   }, [hubs, zone, q, sort]);
 
   if (!data) {
-    return (
-      <div>
-        <div className="ph"><div><div className="kicker">{`HUB performance · ${rangeLabel(range)}`}</div><h1>Hub performance</h1><p className="sub">Hub-level scorecards ranked by first-comment SLA</p></div><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}><DateRangeFilter /></div></div>
-        {error ? <div className="box box-bad" role="alert"><b>Could not load data.</b> {error}</div> : <div className="empty">{loading ? 'Loading live data…' : 'Waiting for data'}</div>}
-      </div>
-    );
+    return <div><div className="ph"><div><div className="kicker">{`HUB performance · ${rangeLabel(range)}`}</div><h1>Hub performance</h1><p className="sub">Rule-based hub scorecards</p></div><DateRangeFilter /></div>{error ? <div className="box box-bad" role="alert"><b>Could not load data.</b> {error}</div> : <div className="empty">{loading ? 'Loading live data…' : 'Waiting for data'}</div>}</div>;
   }
 
-  const withScore = hubs.filter((h) => h.responseSlaPct != null);
-  const avgScore = withScore.length ? Math.round(withScore.reduce((a, h) => a + h.responseSlaPct, 0) / withScore.length) : null;
+  const comment = weighted(hubs, 'firstComment');
   const clean = hubs.filter((h) => h.breaches === 0).length;
   const totalBreaches = hubs.reduce((a, h) => a + h.breaches, 0);
   const openTotal = hubs.reduce((a, h) => a + h.open, 0);
-  const topHubs = [...withScore].sort((a, b) => b.responseSlaPct - a.responseSlaPct || b.total - a.total || a.hub.localeCompare(b.hub)).slice(0, 5);
-  const attention = [...hubs].filter((h) => h.breaches > 0).sort((a, b) => b.breaches - a.breaches || (a.responseSlaPct ?? 101) - (b.responseSlaPct ?? 101) || a.hub.localeCompare(b.hub));
-
-  const th = (key, label) => (
-    <th className="sort" style={{ cursor: 'pointer' }} onClick={() => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: true }))} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : 'none'}>
-      {label}{sort.key === key ? (sort.desc ? ' ↓' : ' ↑') : ''}
-    </th>
-  );
-
+  const topHubs = hubs.filter((h) => (h.rules?.firstComment?.decided || 0) >= 3).sort((a, b) => b.rules.firstComment.onTimePct - a.rules.firstComment.onTimePct || b.total - a.total || a.hub.localeCompare(b.hub)).slice(0, 5);
+  const attention = [...hubs].filter((h) => h.breaches > 0).sort((a, b) => b.breaches - a.breaches || (a.rules?.firstComment?.onTimePct ?? 101) - (b.rules?.firstComment?.onTimePct ?? 101) || a.hub.localeCompare(b.hub));
   const hubsByVol = [...hubs].sort((a, b) => b.total - a.total || a.hub.localeCompare(b.hub));
   const hubsMed = hubsByVol.filter((h) => h.medianResponseHours != null).slice(0, 6);
   const hubsVol = hubsByVol.slice(0, 8);
+  const th = (key, label) => <th className="sort" style={{ cursor: 'pointer' }} onClick={() => setSort((s) => s.key === key ? { key, desc: !s.desc } : { key, desc: true })} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : 'none'}>{label}{sort.key === key ? (sort.desc ? ' ↓' : ' ↑') : ''}</th>;
 
   return (
     <div>
       <div className="ph">
-        <div>
-          <div className="kicker">{`HUB performance · ${rangeLabel(range)}`}</div>
-          <h1>Hub performance</h1>
-          <p className="sub">{`${fmtN(data.hubCount.withIssues)} hubs with escalations, of ${fmtN(data.hubCount.active)} active · ranked by first-comment SLA`}</p>
-        </div>
+        <div><div className="kicker">{`HUB performance · ${rangeLabel(range)}`}</div><h1>Hub performance</h1><p className="sub">{`${fmtN(data.hubCount.withIssues)} hubs with issues, of ${fmtN(data.hubCount.active)} active · same visibility as the Tracker`}</p></div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <div className="seg" role="group" aria-label="Zone">
-            {['All Zones', ...ZONES].map((z) => (
-              <span key={z} role="button" tabIndex={0} className={zone === z ? 'on' : ''} aria-pressed={zone === z} onClick={() => setZone(z)} onKeyDown={(e) => { if (e.key === 'Enter') setZone(z); }}>{z}</span>
-            ))}
-          </div>
+          <div className="seg" role="group" aria-label="Zone">{['All Zones', ...ZONES].map((z) => <button key={z} type="button" className={zone === z ? 'on' : ''} aria-pressed={zone === z} onClick={() => setZone(z)}>{z}</button>)}</div>
           <DateRangeFilter />
-          <button type="button" className="btn" onClick={reload} disabled={loading} aria-label="Refresh">{loading ? 'Refreshing…' : 'Refresh'}</button>
+          <button type="button" className="btn" onClick={reload} disabled={loading} aria-label="Refresh hub performance">{loading ? 'Refreshing…' : 'Refresh'}</button>
           <span className="chip"><span className="live" aria-hidden="true" />Live · synced {formatDhaka(data.generatedAt)}</span>
         </div>
       </div>
-
       {error && <div className="card" role="alert" style={{ marginBottom: 12 }}>Could not refresh: {error}</div>}
 
-      <Html html={kpiStrip([
-        { label: 'Avg hub score', value: avgScore == null ? '—' : `${avgScore}/100`, sub: `${fmtN(withScore.length)} hubs with a first comment`, icon: 'hub' },
-        { label: 'Clean hubs', value: fmtN(clean), sub: 'Zero first-comment breaches', icon: 'resolved' },
-        { label: 'Total breached', value: fmtN(totalBreaches), sub: 'Across all hubs', icon: 'breach', good: false },
+      <AnalyticsKpis items={[
+        { label: 'Hubs with issues', value: fmtN(hubs.length), sub: `of ${fmtN(data.hubCount.active)} active hubs`, icon: 'hub' },
+        { label: 'First-comment on-time', value: comment.pct == null ? '—' : `${comment.pct}%`, sub: `${fmtN(comment.met)} met / ${fmtN(comment.decided)} decided · weighted across hubs`, icon: 'sla' },
+        { label: 'Hubs with current breaches', value: fmtN(hubs.length - clean), sub: `${fmtN(totalBreaches)} overdue issues across hubs`, icon: 'breach', good: false },
         { label: 'Open backlog', value: fmtN(openTotal), sub: 'Open hub escalations', icon: 'pick' },
-      ])} />
+      ]} />
 
       <div className="grid g2 mt">
-        <div className="card">
-          <div className="card-h"><div><h2>Median first comment by hub</h2><small>Top 6 hubs by volume · target 2h</small></div></div>
-          {hubsMed.length === 0 ? <div className="empty">No first comments yet</div> : (
-            <Fit render={(w) => bars({ w, h: 210, items: hubsMed.map((h) => ({ label: h.hub, value: h.medianResponseHours, color: h.medianResponseHours <= 2 ? '#0A7A56' : '#FF5470' })) })} />
-          )}
-        </div>
-        <div className="card">
-          <div className="card-h"><div><h2>Volume by hub</h2><small>Escalations raised · top 8 hubs</small></div></div>
-          {hubsVol.length === 0 ? <div className="empty">No hub escalations yet</div> : (
-            <Html html={hbars(hubsVol.map((h) => ({ label: h.hub, value: h.total })), '#111216')} />
-          )}
-        </div>
+        <Panel title="Median first comment by hub" subtitle="Top 6 hubs by volume · target 2 hours">
+          {hubsMed.length === 0 ? <div className="empty">No first comments yet</div> : <Fit render={(w) => bars({ w, h: 210, items: hubsMed.map((h) => ({ label: h.hub, value: h.medianResponseHours, color: h.medianResponseHours <= 2 ? '#0A7A56' : '#FF5470' })) })} />}
+        </Panel>
+        <Panel title="Volume by hub" subtitle="Issues raised · top 8 hubs">
+          {hubsVol.length === 0 ? <div className="empty">No hub issues yet</div> : <Html html={hbars(hubsVol.map((h) => ({ label: h.hub, value: h.total })), '#111216')} />}
+        </Panel>
       </div>
 
-      <div className="card mt" style={{ padding: '12px 8px 8px' }}>
-        <div className="card-h" style={{ padding: '0 12px' }}>
-          <div><h2>Hub scorecard</h2><small>Click a column to sort · filter by name</small></div>
-          <div className="search" style={{ flex: '0 1 260px', minWidth: 0, height: 36 }}>
-            <input placeholder="Find hub…" aria-label="Find hub" value={q} onChange={(e) => setQ(e.target.value)} style={{ border: 0, background: 'transparent', outline: 'none', flex: 1, minWidth: 0, font: 'inherit', color: 'inherit' }} />
-          </div>
-        </div>
-        <div style={{ overflowX: 'auto' }}>
-          <table>
-            <thead>
-              <tr>
-                <th>Hub</th><th>Zone</th>
-                {th('total', 'Issues')}{th('open', 'Open')}{th('breaches', 'Breached')}
-                <th>Median comment</th>
-                {th('responseSlaPct', 'Comment ≤ 2h')}
-                {th('resolvedPct', 'Resolved')}
-                <th>P1 open</th>
-                <th>Grade</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.length === 0 && <tr><td colSpan={10}><div className="empty">No hubs match this filter.</div></td></tr>}
-              {rows.map((h) => (
-                <tr key={h.hub}>
-                  <td><b>{h.hub}</b><div className="muted small">{h.division || '—'} · {h.regionalLead || '—'}</div></td>
-                  <td><span className="zc">{h.zone || '—'}</span></td>
-                  <td className="mono">{fmtN(h.total)}</td>
-                  <td className="mono">{fmtN(h.open)}</td>
-                  <td className={h.breaches ? 'bad' : 'muted'}>{fmtN(h.breaches)}</td>
-                  <td className="mono">{fmtH(h.medianResponseHours)}</td>
-                  <td>
-                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 140 }}>
-                      <Html html={sbar(h.responseSlaPct ?? 0, h.responseSlaPct == null ? '#A3A9B3' : h.responseSlaPct >= 75 ? '#00E5A0' : h.responseSlaPct >= 50 ? '#FFCC00' : '#FF5470')} />
-                      <span className="mono">{fmtPct(h.responseSlaPct)}</span>
-                    </div>
-                  </td>
-                  <td className="mono">{fmtPct(h.resolvedPct)}</td>
-                  <td className={h.p1Open ? 'bad' : 'muted'}>{fmtN(h.p1Open)}</td>
-                  <td><Html html={gradePill(gradeOf(h.responseSlaPct) || '—')} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <p className="note" style={{ padding: '0 12px' }}>Hub score = share of first comments within 2 hours of being raised (breaches count against it). Grade: A 90% or more, B 75% or more, C 50% or more, D below 50%.</p>
-      </div>
+      <Panel className="mt" title="Hub scorecard" subtitle="Click a column to sort · rates show met / decided" bodyClassName="an-table-wrap">
+        <div className="search" style={{ flex: '0 1 260px', minWidth: 0, height: 36, marginBottom: 10 }}><input placeholder="Find hub…" aria-label="Find hub" value={q} onChange={(e) => setQ(e.target.value)} style={{ border: 0, background: 'transparent', outline: 'none', flex: 1, minWidth: 0, font: 'inherit', color: 'inherit' }} /></div>
+        <table>
+          <thead><tr><th>Hub</th><th>Zone</th>{th('total', 'Issues')}{th('open', 'Open')}{th('resolved', 'Completed')}{th('breaches', 'Current breaches')}<th>First comment ≤ 2h</th><th>Resolution</th><th>Feedback</th><th>Median comment</th><th>P1 open</th></tr></thead>
+          <tbody>
+            {rows.length === 0 && <tr><td colSpan={11}><div className="empty">No hubs match this filter.</div></td></tr>}
+            {rows.map((h) => <tr key={h.hub}><td><b>{h.hub}</b><div className="muted small">{h.division || '—'} · {h.regionalLead || '—'}</div></td><td>{h.zone || '—'}</td><td className="mono">{fmtN(h.total)}</td><td className="mono">{fmtN(h.open)}</td><td className="mono">{fmtN(h.resolved)}</td><td className={h.breaches ? 'bad' : 'muted'}>{fmtN(h.breaches)}</td><td><Rate rule={h.rules.firstComment} /></td><td><Rate rule={h.rules.resolution} /></td><td><Rate rule={h.rules.feedback} /></td><td className="mono">{fmtH(h.medianResponseHours)}</td><td className={h.p1Open ? 'bad' : 'muted'}>{fmtN(h.p1Open)}</td></tr>)}
+          </tbody>
+        </table>
+        <p className="note">No composite grade is used. Each rule keeps its own target and denominator; a hub with no decided rows shows “—” rather than a misleading score.</p>
+      </Panel>
 
       <div className="grid g3 mt">
         {ZONES.map((z) => {
           const zh = hubs.filter((h) => h.zone === z);
-          const scored = zh.filter((h) => h.responseSlaPct != null);
-          const score = scored.length ? Math.round(scored.reduce((a, h) => a + h.responseSlaPct, 0) / scored.length) : null;
-          const open = zh.reduce((a, h) => a + h.open, 0);
-          const br = zh.reduce((a, h) => a + h.breaches, 0);
-          const grades = { A: 0, B: 0, C: 0, D: 0 };
-          zh.forEach((h) => { const g = gradeOf(h.responseSlaPct); if (g) grades[g]++; });
-          return (
-            <div key={z} className="card" style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-              <div style={{ width: 130, flex: '0 0 130px' }}><Html html={gauge({ value: score ?? 0, color: ZONE_COLOR[z], center: score == null ? '—' : `${score}%`, sub: 'score', w: 130 })} /></div>
-              <div>
-                <b style={{ fontSize: 15 }}><span aria-hidden="true" style={{ color: ZONE_COLOR[z] }}>● </span>{z} Zone</b>
-                <div className="muted small">{zh.length} hubs · {fmtN(open)} open · {fmtN(br)} breached</div>
-                <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
-                  {Object.entries(grades).filter(([, n]) => n > 0).map(([g, n]) => <span key={g} className="pill p-res">{g} × {n}</span>)}
-                  {zh.length === 0 && <span className="muted small">No hubs with escalations</span>}
-                </div>
-              </div>
-            </div>
-          );
+          const zc = weighted(zh, 'firstComment');
+          return <div key={z} className="card"><div className="card-h"><div><h2>{z} Zone</h2><small>{zh.length} hubs with issues</small></div></div><div style={{ fontSize: 26, fontWeight: 700 }}>{zc.pct == null ? '—' : `${zc.pct}%`}</div><div className="muted small">First comment · {fmtN(zc.met)}/{fmtN(zc.decided)} decided</div><div className="an-inline-metrics" style={{ marginTop: 10 }}><span className="pill p-res">{fmtN(zh.reduce((n, h) => n + h.open, 0))} open</span><span className="pill p-breach">{fmtN(zh.reduce((n, h) => n + h.breaches, 0))} current breaches</span></div></div>;
         })}
       </div>
 
       <div className="grid g2 mt">
-        <div className="card">
-          <div className="card-h"><div><h2>Top performing hubs</h2><small>Highest first-comment SLA</small></div></div>
-          {topHubs.length === 0 ? <div className="empty">No hub has a first comment yet.</div> : topHubs.map((h, i) => (
-            <div key={h.hub} className="step" style={{ alignItems: 'center' }}>
-              <span className="pill p-ok">#{i + 1}</span>
-              <div style={{ flex: 1, minWidth: 0 }}><b>{h.hub}</b><div className="muted small">{h.zone || '—'} · {fmtN(h.total)} escalations · median comment {fmtH(h.medianResponseHours)}</div></div>
-              <b className="good" style={{ fontSize: 16 }}>{fmtPct(h.responseSlaPct)}</b>
-            </div>
-          ))}
-        </div>
-
-        <div className="card">
-          <div className="card-h"><div><h2>Attention required</h2><small>Most breaches (first comment or resolution)</small></div></div>
-          {attention.length === 0 ? <div className="muted"><b>All clear.</b> No hub has a breach right now.</div> : attention.map((h) => (
-            <div key={h.hub} className="step" style={{ alignItems: 'center' }}>
-              <span className="flag" aria-hidden="true" />
-              <div style={{ flex: 1, minWidth: 0 }}><b>{h.hub}</b><div className="muted small">{fmtN(h.breaches)} breached · {fmtN(h.open)} open · median comment {fmtH(h.medianResponseHours)}</div></div>
-              <b className="bad" style={{ fontSize: 16 }}>{fmtPct(h.responseSlaPct)}</b>
-            </div>
-          ))}
-        </div>
+        <Panel title="Top performing hubs" subtitle="Highest first-comment rate · minimum 3 decided issues">
+          {topHubs.length === 0 ? <div className="empty">No hub has at least 3 decided first-comment rows.</div> : topHubs.map((h, i) => <div key={h.hub} className="step" style={{ alignItems: 'center' }}><span className="pill p-ok">#{i + 1}</span><div style={{ flex: 1, minWidth: 0 }}><b>{h.hub}</b><div className="muted small">{h.zone || '—'} · {fmtN(h.total)} issues · median {fmtH(h.medianResponseHours)}</div></div><Rate rule={h.rules.firstComment} /></div>)}
+        </Panel>
+        <Panel title="Attention required" subtitle="Hubs with current rule breaches">
+          {attention.length === 0 ? <div className="muted"><b>All clear.</b> No hub has a current breach.</div> : attention.map((h) => <div key={h.hub} className="step" style={{ alignItems: 'center' }}><span className="flag" aria-hidden="true" /><div style={{ flex: 1, minWidth: 0 }}><b>{h.hub}</b><div className="muted small">{fmtN(h.breaches)} current breaches · {fmtN(h.open)} open</div></div><Rate rule={h.rules.firstComment} /></div>)}
+        </Panel>
       </div>
     </div>
   );

@@ -11,7 +11,28 @@ export const dynamic = 'force-dynamic';
 
 // Ops-KAM (Ops Issues) columns for the Ops-KAM section. The lifecycle columns need migration 021.
 
+arena/b0af6070-carrybee-issue-escalation
+const COLS = 'issue_id,cm_assigned,submitted_at,email,channel,zone,concern_hub,division,regional_lead,issue_status,kam_feedback_status,feedback_due_at,feedback_justifications,feedback_given_at,feedback_escalated_at,issue_category,issue_sub_category,priority_scale,issue_pick_time,business_pick_time,pick_due_at,pick_missed,pick_justifications,pick_justify_due_at,pick_escalated_at,issue_response_datetime,ops_issue_status,ops_status,completed_at,is_archived,updated_at';
+
+// Follow-ups are read only for the visible, in-range cohort. Chunking keeps the
+// query below PostgREST URL limits while preserving the list's viewer scope.
+async function readFollowups(sb, issueIds) {
+  const map = new Map();
+  const ids = [...new Set(issueIds.filter(Boolean))];
+  for (let i = 0; i < ids.length; i += 500) {
+    const part = ids.slice(i, i + 500);
+    const { data, error } = await sb.from('followups').select('issue_id,level,done_at').in('issue_id', part);
+    if (error) throw new Error(error.message);
+    for (const row of data || []) {
+      if (!map.has(row.issue_id)) map.set(row.issue_id, []);
+      map.get(row.issue_id).push({ level: row.level, done_at: row.done_at });
+    }
+  }
+  return map;
+}
+=======
 const COLS = 'issue_id,cm_assigned,submitted_at,email,channel,zone,concern_hub,division,regional_lead,issue_status,kam_feedback_status,issue_category,issue_sub_category,priority_scale,issue_pick_time,issue_response_datetime,ops_issue_status,is_archived,updated_at,times_issue_escalated,reference_issue_id';
+main
 
 // Only the rows inside the chosen date range are read: the route filters to that range anyway (below), and so do
 // the Ops-KAM numbers. The read is padded by one day each side, so it can only be looser than the exact filter.
@@ -60,11 +81,12 @@ export async function GET(req) {
     const inRange = rb ? visible.filter((e) => { const t = Date.parse(e.submitted_at); return (rb.start == null || t >= rb.start) && (rb.end == null || t < rb.end); }) : visible;
     const calcNow = rb?.end != null ? new Date(Math.min(now.getTime(), rb.end)) : now;
     const days = rangeDays(range, calcNow.getTime());
+    const followupsByIssue = await readFollowups(sb, inRange.map((e) => e.issue_id));
     // Team Performance (?view=teams): each role sees only its own teams / own figures (lib/teamScope.js)
     if (new URL(req.url).searchParams.get('view') === 'teams') {
-      return NextResponse.json({ mode: 'live', ...teamPerformanceView({ session, users: users || [], escalations: inRange, hubs: hubs || [], categories: cats || [], now: calcNow }) });
+      return NextResponse.json({ mode: 'live', ...teamPerformanceView({ session, users: users || [], escalations: inRange, hubs: hubs || [], categories: cats || [], followupsByIssue, now: calcNow, days }) });
     }
-    const result = computeAnalytics({ escalations: inRange, users: users || [], hubs: hubs || [], categories: cats || [], now: calcNow, days });
+    const result = computeAnalytics({ escalations: inRange, users: users || [], hubs: hubs || [], categories: cats || [], followupsByIssue, now: calcNow, days });
     // Team leads and CM leads see only their own team(s) in Team Performance (members and admin keep the full list)
     if (['team_lead', 'cm_lead'].includes(session.role)) {
       const mine = new Set(session.teams || []);

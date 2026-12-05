@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickDeadline, pickPhase, pickBlock, canJustifyPick, pickWriteBlock, pickJustifyDueFrom, cmCanSee } from '../lib/pickSla.js';
+import { pickDeadline, pickPhase, pickBlock, canJustifyPick, pickWriteBlock, pickJustifyDueFrom, cmCanSee, PICK_JUSTIFICATION_REASONS, isPickJustificationReason } from '../lib/pickSla.js';
 
 const raised = new Date('2026-11-14T04:00:00Z');
 const m = (n) => new Date(raised.getTime() + n * 60e3);
@@ -16,6 +16,18 @@ test('deadlines: P1 10 min, P2 15 min, P3 20 min, P4 20 min', () => {
   assert.equal(new Date(pickDeadline(raised, 'P3')) - raised, 20 * 60e3);
   assert.equal(new Date(pickDeadline(raised, 'P4')) - raised, 20 * 60e3);
   assert.equal(pickDeadline(raised, 'X'), null);
+});
+
+test('CM pick justifications use the four supported dropdown reasons', () => {
+  assert.deepEqual(PICK_JUSTIFICATION_REASONS, [
+    'Was busy with internal work',
+    'Was in visit',
+    'Issue raised after office',
+    'Heavy rush of issues',
+  ]);
+  for (const reason of PICK_JUSTIFICATION_REASONS) assert.equal(isPickJustificationReason(reason), true);
+  assert.equal(isPickJustificationReason(''), false);
+  assert.equal(isPickJustificationReason('Some other reason'), false);
 });
 
 test('not CM-assigned issues have no pick SLA', () => {

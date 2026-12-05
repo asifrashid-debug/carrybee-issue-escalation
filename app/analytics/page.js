@@ -1,20 +1,24 @@
 'use client';
+
 import DateRangeFilter from '../../components/cw/DateRangeFilter';
 import { useDateRange } from '../../components/cw/useDateRange';
 import { rangeLabel, rangePhrase } from '../../lib/dateRange';
 import { useAnalytics } from '../../components/useAnalytics';
-import { wave, bars, hbars, donut, gauge, legend, kpiStrip } from '../../components/cw/chartlib';
+import { bars, hbars, donut } from '../../components/cw/chartlib';
 import Fit from '../../components/cw/Fit';
 import { fmtN, fmtH, fmtPct } from '../../components/cw/format';
 import { formatDhaka } from '../../lib/time';
 import DivisionHeatMap from '../../components/DivisionHeatMap';
+import {
+  AnalyticsKpis, Panel, Rate, RuleScorecard, TrendPanel, DistributionPanel,
+  AttentionPanel, SimpleTable,
+} from '../../components/analytics/AnalyticsKit';
 
 const Html = ({ html }) => <div dangerouslySetInnerHTML={{ __html: html }} />;
 const ZONE_COLOR = { ISD: '#FFCC00', OSD: '#37A9FF', CTG: '#A78BFA' };
-const STATUS_COLOR = { New: '#A3A1A8', Picked: '#FFCC00', 'In Progress': '#FFB020', 'On Hold': '#9B9B9B', Resolved: '#00E5A0', Unresolved: '#FF5470', Unspecified: '#CFCBBE' };
-const FB_COLOR = ['#00E5A0', '#37A9FF', '#FF5470', '#A3A1A8'];
+const STATUS_COLOR = { New: '#A3A1A8', Pending: '#A3A1A8', Picked: '#FFCC00', 'In Progress': '#FFB020', 'In progress': '#FFB020', 'On Hold': '#9B9B9B', Resolved: '#00E5A0', Completed: '#00E5A0', Unresolved: '#FF5470', Unspecified: '#CFCBBE' };
+const FB_COLOR = { Resolved: '#00C98D', 'Not Resolved': '#FF5470', 'Improper Remarks': '#FFCC00', 'No feedback yet': '#A3A9B3' };
 
-// Analytics, demo layout (carrybee-complete-web.html pAnalytics). Every number is live and scoped to the viewer's access.
 export default function Analytics() {
   const { data, error, loading, reload } = useAnalytics();
   const { range } = useDateRange();
@@ -22,24 +26,24 @@ export default function Analytics() {
   if (!data) {
     return (
       <div>
-        <div className="ph"><div><div className="kicker">{`Analytics · ${rangeLabel(range)}`}</div><h1>Escalation analytics</h1><p className="sub">Trend, distribution, SLA funnel and operational patterns</p></div><div style={{ display: 'flex', gap: 10, alignItems: 'center' }}><DateRangeFilter /></div></div>
+        <div className="ph"><div><div className="kicker">{`Analytics · ${rangeLabel(range)}`}</div><h1>Escalation analytics</h1><p className="sub">Rule-first reporting for the issues in your Tracker scope</p></div><DateRangeFilter /></div>
         {error ? <div className="box box-bad" role="alert"><b>Could not load data.</b> {error}</div> : <div className="empty">{loading ? 'Loading live data…' : 'Waiting for data'}</div>}
       </div>
     );
   }
 
   const k = data.kpi;
-  const pct = (n, d) => (d ? Math.round((n / d) * 100) : 0);
-  const busiest = data.zones.reduce((best, z) => (z.total > best.total ? z : best), data.zones[0]);
+  const rules = data.rules;
   const labels = data.trend.map((d) => d.date.slice(5).split('-').reverse().join(' '));
+  const busiest = [...data.zones].sort((a, b) => b.total - a.total)[0];
   const stages = [
     { label: 'Submitted', value: k.total, color: '#08090B' },
-    { label: 'Picked by ops', value: k.picked, color: '#37A9FF' },
-    { label: 'First response', value: k.responded, color: '#A78BFA' },
-    { label: 'Resolved', value: k.funnelResolved, color: '#00E5A0' },
-    { label: 'Closed (KAM feedback)', value: k.closed, color: '#00E5A0' },
+    { label: 'Business picked', value: k.picked, color: '#37A9FF' },
+    { label: 'First comment', value: k.responded, color: '#A78BFA' },
+    { label: 'Completed', value: k.resolved, color: '#00C98D' },
+    { label: 'Closed', value: k.closed, color: '#7DD3FC' },
   ];
-  const fbSegs = data.feedbackOutcomes.items.map((f, i) => ({ label: f.label, value: f.count, color: FB_COLOR[i] }));
+  const fbSegs = data.feedbackOutcomes.items.map((f) => ({ label: f.label, value: f.count, color: FB_COLOR[f.label] }));
 
   return (
     <div>
@@ -47,16 +51,48 @@ export default function Analytics() {
         <div>
           <div className="kicker">{`Analytics · ${rangeLabel(range)}`}</div>
           <h1>Escalation analytics</h1>
-          <p className="sub">{`Trend, distribution, SLA funnel and operational patterns · ${rangePhrase(range)}${busiest ? ` · busiest zone ${busiest.zone}` : ''}`}</p>
+          <p className="sub">{`Issues raised ${rangePhrase(range)} · same visibility as the Tracker${busiest?.total ? ` · busiest zone ${busiest.zone}` : ''}`}</p>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <DateRangeFilter />
-          <button type="button" className="btn" onClick={reload} disabled={loading} aria-label="Refresh">{loading ? 'Refreshing…' : 'Refresh'}</button>
+          <button type="button" className="btn" onClick={reload} disabled={loading} aria-label="Refresh analytics">{loading ? 'Refreshing…' : 'Refresh'}</button>
           <span className="chip"><span className="live" aria-hidden="true" />Live · synced {formatDhaka(data.generatedAt)}</span>
         </div>
       </div>
 
       {error && <div className="card" role="alert" style={{ marginBottom: 12 }}>Could not refresh: {error}</div>}
+arena/b0af6070-carrybee-issue-escalation
+      <div style={{ opacity: loading ? 0.6 : 1 }}>
+        <AnalyticsKpis items={[
+          { label: 'Issues in cohort', value: fmtN(k.total), sub: `${rangePhrase(range)} · Asia/Dhaka`, icon: 'escalation', spark: data.trend.map((d) => d.submitted) },
+          { label: 'Open backlog', value: fmtN(k.open), sub: `${fmtN(k.unpicked)} awaiting business pick · ${fmtN(k.awaitingResponse)} awaiting first comment`, icon: 'parcel' },
+          { label: 'Completed', value: fmtN(k.resolved), sub: `${fmtPct(k.resolvedPct)} of the cohort · Closed, Resolved or Ops Completed`, icon: 'resolved' },
+          { label: 'Current SLA overdue', value: fmtN(k.breaches), sub: `${fmtN(k.commentBreaches)} comment · ${fmtN(k.resolutionBreaches)} resolution · ${fmtN(k.feedbackBreaches)} feedback`, icon: 'breach', good: false, spark: data.breachTrend?.daily },
+        ]} />
+
+        <div className="an-note mt"><b>How to read this page.</b> The date range selects issues by raise time. On-time rates use <b>met ÷ (met + late + overdue)</b>; pending, not-applicable and unknown rows are shown separately. “Overdue now” is the current action queue, while “Late” is a completed action that missed its target.</div>
+
+        <div className="mt"><RuleScorecard rules={rules} ruleKeys={['firstComment', 'businessPick', 'resolution', 'feedback', 'cmPick']} /></div>
+
+        <div className="mt"><TrendPanel title="Daily flow" subtitle={`Events by Dhaka day · ${rangePhrase(range)}`} labels={labels} series={[
+          { label: 'Submitted', data: data.trend.map((d) => d.submitted), color: '#08090B', fillOpacity: 0.08 },
+          { label: 'Picked', data: data.trend.map((d) => d.picked), color: '#37A9FF', fillOpacity: 0.1 },
+          { label: 'First comment', data: data.trend.map((d) => d.responded), color: '#A78BFA', fillOpacity: 0.1 },
+          { label: 'Completed', data: data.trend.map((d) => d.resolved), color: '#00C98D', fillOpacity: 0.12 },
+        ]} /></div>
+
+        <div className="grid g2 mt">
+          <Panel title="Ageing of open cases" subtitle="Whole days since submission · open issues only">
+            {k.open === 0 ? <div className="empty">No open cases</div> : <Fit render={(w) => bars({ w, h: 210, items: data.ageing.map((a, i) => ({ label: a.label, value: a.count, color: ['#00C98D', '#FFCC00', '#FF5470'][i] })) })} />}
+          </Panel>
+          <Panel title="Feedback outcomes" subtitle={`Share of Closed issues · ${fmtN(data.feedbackOutcomes.closed)} closed`}>
+            {data.feedbackOutcomes.closed === 0 ? <div className="empty">No closed cases yet</div> : (
+              <div className="an-distribution">
+                <Html html={donut({ segments: fbSegs, center: fmtPct(data.feedbackOutcomes.items.find((f) => f.label === 'Resolved')?.pct), sub: 'resolved', size: 156, stroke: 19 })} />
+                <div className="stack" style={{ gap: 9, flex: '1 1 190px', minWidth: 0 }}>
+                  {data.feedbackOutcomes.items.map((f) => <div key={f.label} className="an-legend-row"><i style={{ background: FB_COLOR[f.label] }} /><span>{f.label}</span><b>{fmtN(f.count)}</b><span className="muted">{fmtPct(f.pct)}</span></div>)}
+                </div>
+=======
 
       <Html html={kpiStrip([
         { label: 'SLA compliance', value: fmtPct(k.responseSlaPct), sub: 'First comment within 2h · target 90%', icon: 'sla' },
@@ -148,100 +184,56 @@ export default function Analytics() {
                     <b style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>{fmtPct(f.pct)}</b>
                   </div>
                 ))}
+main
               </div>
-            </div>
-          )}
+            )}
+          </Panel>
         </div>
+
+        <div className="grid g2 mt">
+          <Panel title="Lifecycle coverage" subtitle="Independent stage counts for the cohort; not a strict sequential funnel">
+            <Html html={hbars(stages.map((s) => ({ label: s.label, value: s.value, color: s.color })), '#111216')} />
+          </Panel>
+          <Panel title="Categories" subtitle="Share of all issues in the cohort">
+            {data.categories.length === 0 ? <div className="empty">No categories yet</div> : (
+              <Html html={hbars(data.categories.map((c) => ({ label: c.label, value: c.count, color: '#37A9FF' })), '#37A9FF')} />
+            )}
+          </Panel>
+        </div>
+
+        {data.heatmap && <div className="mt"><DivisionHeatMap heatmap={data.heatmap} /></div>}
+
+        <div className="mt"><SimpleTable
+          title="Zone performance"
+          subtitle="Every rate shows met / decided; current breaches are open overdue issues"
+          columns={[
+            { key: 'zone', label: 'Zone', render: (z) => <b><span aria-hidden="true" style={{ color: ZONE_COLOR[z.zone] }}>● </span>{z.zone}</b> },
+            { key: 'total', label: 'Issues', render: (z) => fmtN(z.total) },
+            { key: 'open', label: 'Open', render: (z) => fmtN(z.open) },
+            { key: 'resolved', label: 'Completed', render: (z) => fmtN(z.resolved) },
+            { key: 'breaches', label: 'Current breaches', render: (z) => <span className={z.breaches ? 'bad' : ''}>{fmtN(z.breaches)}</span> },
+            { key: 'comment', label: 'First comment', render: (z) => <Rate rule={z.rules.firstComment} /> },
+            { key: 'resolution', label: 'Resolution', render: (z) => <Rate rule={z.rules.resolution} /> },
+            { key: 'feedback', label: 'Feedback', render: (z) => <Rate rule={z.rules.feedback} /> },
+            { key: 'median', label: 'Median comment', render: (z) => fmtH(z.medianResponseHours) },
+          ]}
+          rows={data.zones}
+        /></div>
+
+        <div className="grid g2 mt">
+          <DistributionPanel title="Ops status mix" subtitle="Current stored Ops status" rows={data.statuses} total={k.total} colors={STATUS_COLOR} />
+          <Panel title="Channel split" subtitle="KAM vs MX issues in this cohort">
+            {data.channels.length === 0 ? <div className="empty">No channels yet</div> : <Html html={hbars(data.channels.map((c) => ({ label: c.label === 'Unspecified' ? 'Unspecified channel' : `${c.label} channel`, value: c.count, color: '#37A9FF' })), '#37A9FF')} />}
+          </Panel>
+        </div>
+
+        <div className="mt"><RuleScorecard rules={rules} ruleKeys={['followups.kam', 'followups.cm1', 'followups.cm2', 'followups.cm3']} title="Follow-up rules" subtitle="KAM follow-up is optional and not an SLA miss. CM follow-ups apply only to CM-assigned issues and chain after Business Pick." /></div>
+
+        <div className="mt"><AttentionPanel rows={data.attention} total={data.attentionTotal} /></div>
+
+        {data.dataQuality?.invalidRows > 0 && <p className="note">{fmtN(data.dataQuality.invalidRows)} rows were excluded because their raise time is invalid.</p>}
+        <p className="note">Completion = issue Closed, Ops Resolved, Ops Completed, or a Completed At stamp. Business pick is automatic at raise for non-CM issues; CM-assigned issues use their recorded Business Pick time.</p>
       </div>
-
-      <div className="grid g2 mt">
-        <div className="card">
-          <div className="card-h"><div><h2>Funnel</h2><small>Submission → pick → first response → resolution → closure</small></div></div>
-          <Html html={hbars(stages.map((st) => ({ label: st.label, value: st.value, color: st.color })), '#111216')} />
-          <div className="small muted" style={{ display: 'grid', gap: 4, marginTop: 8 }}>
-            {stages.slice(1).map((st, i) => (
-              <div key={st.label}>{st.label}: {pct(st.value, stages[i].value)}% carry-through from {stages[i].label.toLowerCase()}</div>
-            ))}
-          </div>
-        </div>
-        <div className="card" style={{ padding: '12px 8px 8px' }}>
-          <div className="card-h" style={{ padding: '0 12px' }}><div><h2>Categories</h2><small>Share of all issues</small></div></div>
-          {data.categories.length === 0 ? <div className="empty">No categories yet</div> : (
-            <table>
-              <thead><tr><th>Category</th><th>Count</th><th>Share</th></tr></thead>
-              <tbody>
-                {data.categories.map((c) => (
-                  <tr key={c.label}><td>{c.label}</td><td className="mono">{fmtN(c.count)}</td><td className="mono">{pct(c.count, k.total)}%</td></tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
-
-      {data.heatmap && (
-        <div className="mt">
-          <DivisionHeatMap heatmap={data.heatmap} />
-        </div>
-      )}
-
-      <div className="card mt">
-        <div className="card-h"><div><h2>Zone SLA performance</h2><small>Compliance, first comment and resolution</small></div></div>
-        {data.zones.map((z) => (
-          <div key={z.zone} style={{ padding: '10px 0', borderBottom: '1px solid var(--line2)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <b><span aria-hidden="true" style={{ color: ZONE_COLOR[z.zone] }}>● </span>{z.zone}</b>
-              <b className={z.responseSlaPct == null ? '' : z.responseSlaPct >= 90 ? 'good' : z.responseSlaPct >= 75 ? '' : 'bad'}>{fmtPct(z.responseSlaPct)} SLA</b>
-            </div>
-            <div style={{ height: 6, borderRadius: 99, background: 'var(--track)', overflow: 'hidden', margin: '8px 0' }}>
-              <i style={{ display: 'block', height: '100%', width: `${z.responseSlaPct ?? 0}%`, background: ZONE_COLOR[z.zone] }} />
-            </div>
-            <div className="small muted" style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-              <span>Total <b style={{ color: 'var(--text)' }}>{fmtN(z.total)}</b></span>
-              <span>Open <b style={{ color: 'var(--text)' }}>{fmtN(z.open)}</b></span>
-              <span>1st comment <b style={{ color: 'var(--text)' }}>{fmtH(z.medianResponseHours)}</b></span>
-              <span>Resolved <b style={{ color: 'var(--text)' }}>{fmtPct(pct(z.resolved, z.total) || 0)}</b></span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="grid g2 mt">
-        <div className="card">
-          <div className="card-h"><div><h2>Ops status mix</h2><small>Share of all issues</small></div></div>
-          <Html html={hbars(data.statuses.slice(0, 6).map((st) => ({ label: st.label, value: st.count, color: STATUS_COLOR[st.label] || STATUS_COLOR.Unspecified })), '#111216')} />
-        </div>
-        <div className="card">
-          <div className="card-h"><div><h2>Channel split</h2><small>KAM vs MX · MX issues go to the CM team</small></div></div>
-          <Html html={hbars(data.channels.map((c) => ({ label: c.label === 'Unspecified' ? 'Unspecified channel' : `${c.label} channel`, value: c.count, color: '#37A9FF' })), '#111216')} />
-        </div>
-      </div>
-
-      <div className="grid g3 mt">
-        <div className="card" style={{ textAlign: 'center' }}>
-          <div className="card-h" style={{ justifyContent: 'center' }}><div><h2>First comment ≤ 2h</h2><small>Target 90%</small></div></div>
-          <Html html={gauge({ value: k.responseSlaPct ?? 0, color: (k.responseSlaPct ?? 0) >= 85 ? '#0A7A56' : '#FFCC00', center: k.responseSlaPct == null ? '—' : `${k.responseSlaPct}%`, sub: `Median ${fmtH(k.medianResponseHours)}`, w: 200 })} />
-        </div>
-        <div className="card" style={{ textAlign: 'center' }}>
-          <div className="card-h" style={{ justifyContent: 'center' }}><div><h2>Picked ≤ 4h</h2><small>Target 90%</small></div></div>
-          <Html html={gauge({ value: k.pickSlaPct ?? 0, color: (k.pickSlaPct ?? 0) >= 85 ? '#0A7A56' : '#37A9FF', center: k.pickSlaPct == null ? '—' : `${k.pickSlaPct}%`, sub: `Median ${fmtH(k.medianPickHours)}`, w: 200 })} />
-        </div>
-        <div className="card" style={{ textAlign: 'center' }}>
-          <div className="card-h" style={{ justifyContent: 'center' }}><div><h2>Resolved</h2><small>{fmtN(k.resolved)} of {fmtN(k.total)} issues</small></div></div>
-          <Html html={gauge({ value: k.resolvedPct ?? 0, color: '#0A7A56', center: k.resolvedPct == null ? '—' : `${k.resolvedPct}%`, sub: 'Resolved so far', w: 200 })} />
-        </div>
-      </div>
-
-      <div className="card mt">
-        <div className="card-h"><div><h2>Attention counts</h2><small>Open issues</small></div></div>
-        <div className="grid g4">
-          {[['Breached (comment or resolution)', k.breaches], ['Awaiting first comment', k.awaitingResponse], ['Unpicked', k.unpicked], ['P1 open (Critical)', k.p1Open]].map(([l, v]) => (
-            <div key={l} className="card" style={{ padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}><span className="small">{l}</span><b>{fmtN(v)}</b></div>
-          ))}
-        </div>
-        <p className="note">Breach rule: an open issue with no first comment more than 2 hours after being raised. Median first comment: {fmtH(k.medianResponseHours)}.</p>
-      </div>
-
     </div>
   );
 }

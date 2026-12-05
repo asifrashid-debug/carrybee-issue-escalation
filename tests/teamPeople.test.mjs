@@ -29,7 +29,7 @@ test('team members get individual figures and only their own issues count', () =
   assert.equal(ann.issues, 2);
   assert.equal(ann.resolved, 1);
   assert.equal(ann.resolvedPct, 50);
-  assert.equal(ann.breaches, 0);
+  assert.equal(ann.breaches, 1); // due CM follow-up on the picked issue; late comment alone is not current overdue
   assert.equal(ben.issues, 1);
   assert.equal(ben.p1Open, 1);
   assert.equal(ben.unpicked, 1);

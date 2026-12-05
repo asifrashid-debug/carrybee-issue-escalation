@@ -75,6 +75,9 @@ var OPS_CATEGORY_SUBCATEGORIES = {
   'Return Issue': ['Fake Customer', 'Wrong address', 'Customer Unreachable', 'QC done for return', 'Product Issue'],
   'Unprofessional Behave': ['Misbehave from merchant', 'Misbehave from POC', 'Unethical request by merchant']
 };
+// Set from Supabase hub_master by scripts/sync-ops-category-dropdowns.mjs. The installer
+// replaces this placeholder with the active OSD hubs for this sheet's division.
+var OPS_HUB_NAMES = [];
 var OPS_CATEGORY_LISTS_SHEET = 'Ops Category Lists';
 var OPS_SUBCATEGORY_FORMULA = '=IFERROR(INDIRECT("OPS_SUB_"&SUBSTITUTE(UPPER(INDEX($E:$E,ROW()))," ","_")),INDIRECT("OPS_SUB_EMPTY"))';
 
@@ -862,7 +865,9 @@ function opsNamedRangeDefinitions_() {
 }
 
 /**
- * Apply the approved Ops Issues category/sub-category dropdowns to E:F, rows 2-5000.
+ * Apply the approved Ops Issues dropdowns to E:F and H, rows 2-5000 (or the
+ * current grid height, whichever is larger). OPS_HUB_NAMES must contain the active
+ * OSD hubs for this sheet's division; an empty list fails closed.
  * Requires the Google Sheets API advanced service (Services > Sheets API), because
  * SpreadsheetApp's DataValidationBuilder cannot express a formula-based list.
  */
@@ -873,6 +878,7 @@ function installOpsCategoryDropdowns() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName('Ops Issues');
   if (!sheet) throw new Error('Ops Issues tab not found');
+  if (!OPS_HUB_NAMES.length) throw new Error('No active OSD hubs configured. Run scripts/sync-ops-category-dropdowns.mjs first.');
   var lastRow = Math.max(5000, sheet.getMaxRows());
   if (sheet.getMaxRows() < lastRow) sheet.insertRowsAfter(sheet.getMaxRows(), lastRow - sheet.getMaxRows());
 
@@ -916,6 +922,15 @@ function installOpsCategoryDropdowns() {
     showCustomUi: true,
     strict: true
   };
+  var hubRule = {
+    condition: {
+      type: 'ONE_OF_LIST',
+      values: OPS_HUB_NAMES.map(function (value) { return { userEnteredValue: value }; })
+    },
+    inputMessage: 'Choose an active ' + division_().division + ' OSD hub.',
+    showCustomUi: true,
+    strict: true
+  };
   Sheets.Spreadsheets.batchUpdate({
     requests: [
       {
@@ -929,10 +944,16 @@ function installOpsCategoryDropdowns() {
           range: { sheetId: sheetId, startRowIndex: 1, endRowIndex: lastRow, startColumnIndex: 5, endColumnIndex: 6 },
           rule: subcategoryRule
         }
+      },
+      {
+        setDataValidation: {
+          range: { sheetId: sheetId, startRowIndex: 1, endRowIndex: lastRow, startColumnIndex: 7, endColumnIndex: 8 },
+          rule: hubRule
+        }
       }
     ]
   }, ss.getId());
-  Logger.log('Installed category-dependent Ops Issues dropdowns on E:F, rows 2-' + lastRow);
+  Logger.log('Installed Ops Issues dropdowns on E:F and H, rows 2-' + lastRow + ' (' + OPS_HUB_NAMES.length + ' active OSD hubs)');
 }
 
 function divisionProtectionDescription_(tab, a1) {

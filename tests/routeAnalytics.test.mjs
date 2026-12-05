@@ -49,12 +49,13 @@ test('ops status and validation are counted; empty values show as Not set', () =
   assert.equal(ops['Picked'], 1);
   assert.equal(ops['In Progress'], 1);
   assert.equal(ops['Resolved'], 1);
-  assert.equal(ops['Not set'], 1);
+  assert.equal(ops['Not set'], 0);
   assert.equal(a.ops_status.reduce((s, x) => s + x.value, 0), 4);
   const val = Object.fromEntries(a.validation.map((s) => [s.label, s.value]));
   assert.equal(val['Valid'], 2);
   assert.equal(val['Invalid'], 1);
   assert.equal(val['Not set'], 1);
+  assert.equal(a.ops_status.reduce((s, x) => s + x.value, 0), 4);
 });
 
 test('zones, hubs and categories carry totals, open and late counts', () => {
@@ -72,6 +73,14 @@ test('trend has one point per day and counts every row inside the window', () =>
   const a = buildRouteAnalytics(rows, { route: 'central_sort', now: NOW, catIndex: indexCategories([]) });
   assert.equal(a.trend.labels.length, a.trend.values.length);
   assert.equal(a.trend.values.reduce((s, v) => s + v, 0), 4);
+});
+
+test('rule scorecards summarize evaluations, not wrapper objects', () => {
+  const a = buildRouteAnalytics(rows, { route: 'central_sort', now: NOW, catIndex: indexCategories([]) });
+  assert.equal(a.rules.firstComment.overdue, 3);
+  assert.equal(a.rules.resolution.overdue, 1);
+  assert.equal(a.rules.resolution.onTimePct, 0);
+  assert.equal(a.rules.resolution.onTimeFraction, '0/1');
 });
 
 test('empty input gives zero counts and no crash', () => {

@@ -1,0 +1,50 @@
+[
+  {
+    "category": "Entry Issue",
+    "sub_categories": [
+      "Delay Entry",
+      "No Entry"
+    ]
+  },
+  {
+    "category": "Forcefully Taken",
+    "sub_categories": [
+      "Product Issue",
+      "Merchant misbehaved with customer"
+    ]
+  },
+  {
+    "category": "Pickup Issue",
+    "sub_categories": [
+      "Pickup Delay",
+      "Merchant not providing approval",
+      "Merchant not responding to calls"
+    ]
+  },
+  {
+    "category": "Product Issue",
+    "sub_categories": [
+      "Unethical Product",
+      "Illegal Product",
+      "Bulk Parcel"
+    ]
+  },
+  {
+    "category": "Return Issue",
+    "sub_categories": [
+      "Fake Customer",
+      "Wrong address",
+      "Customer Unreachable",
+      "QC done for return",
+      "Product Issue"
+    ]
+  },
+  {
+    "category": "Unprofessional Behave",
+    "sub_categories": [
+      "Misbehave from merchant",
+      "Misbehave from POC",
+      "Unethical request by merchant"
+    ]
+  }
+]

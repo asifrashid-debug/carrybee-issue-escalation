@@ -9,7 +9,7 @@ import { mapInBatches, pagesAfterFirst } from '../../../../lib/pagination.mjs';
 
 export const dynamic = 'force-dynamic';
 
-const COLUMNS = 'issue_id, email, zone, concern_hub, issue_category, submitted_at, ir_status, ir_kam_status, ir_assigned_member, ir_picked_at, ir_resolved_at, ir_resolve_sla_days';
+const COLUMNS = 'issue_id, email, channel, priority_scale, zone, concern_hub, issue_category, submitted_at, ir_status, ir_kam_status, ir_assigned_member, ir_picked_at, ir_resolved_at, ir_resolve_sla_days';
 const PAGE = 1000;
 
 // GET /api/ir/analytics?from=YYYY-MM-DD&to=YYYY-MM-DD | ?range=7d&zone=ISD

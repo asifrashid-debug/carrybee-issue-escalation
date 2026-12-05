@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  OPS_HEADERS, OPS_DIVISION_HEADERS, OPS_FIELDS, COL, L, OPS_LAST_COL, KAM_FEEDBACK_MAX, colLetter,
+  OPS_HEADERS, OPS_DIVISION_HEADERS, OPS_FIELDS, COL, L, OPS_LAST_COL, KAM_FEEDBACK_MAX, KAM_FEEDBACK_QUICK_REPLIES, colLetter,
   buildKamIndex, lookupKam, parseOpsRow, planOpsRow, toDbRecord,
   visibleOpsIssues, canEditKamFeedback, cleanKamFeedback, withHubZone,
   OPS_HUB_ZONES, OPS_DIVISION_SOURCES, OPS_TRACKER_TABS, OPS_TRACKER_SHEET_IDS, OPS_SOURCE_KEYS,
@@ -210,6 +210,14 @@ test('only the named KAM can edit KAM Feedback; admin and other KAMs cannot', ()
   assert.equal(canEditKamFeedback(kamB, { kam_name: 'Rahim Uddin' }), false);
   assert.equal(canEditKamFeedback(admin, { kam_name: 'Admin' }), false);
   assert.equal(canEditKamFeedback(noName, { kam_name: '' }), false);
+});
+
+test('KAM feedback quick replies are saved through the existing text field', () => {
+  assert.deepEqual(KAM_FEEDBACK_QUICK_REPLIES, ['Merchant informed.', 'QC korun kindly.']);
+  for (const reply of KAM_FEEDBACK_QUICK_REPLIES) {
+    assert.deepEqual(cleanKamFeedback(reply), { value: reply });
+    assert.equal(cleanKamFeedback(`${reply} Consignment checked.`).value, `${reply} Consignment checked.`);
+  }
 });
 
 test('cleanKamFeedback: trims, empty clears to null, too long and non-text are rejected', () => {

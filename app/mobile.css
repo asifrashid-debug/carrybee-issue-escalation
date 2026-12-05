@@ -1,0 +1,281 @@
+/* Shared phone refinements. Desktop rules stay untouched. */
+
+html {
+  /* Avoid iOS Safari's automatic font inflation when a phone is rotated. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+@media (max-width: 760px) {
+  body {
+    /* Contain stray horizontal overflow; table wrappers keep their own scroll. */
+    overflow-x: hidden;
+  }
+
+  .sheet,
+  .trk-page {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .site-foot {
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Let the wordmark shrink into the space between the menu and tools while
+     preserving its intrinsic 204:52 aspect ratio. A fixed HTML width combined
+     with a CSS height was squeezing the logo on phones. */
+  .hdr .brand {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .hdr .brand a {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .hdr .logo {
+    width: auto;
+    max-width: 100%;
+    height: 26px;
+    object-fit: contain;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Toolbar buttons, chips and view switches are primary phone controls. */
+  .btn,
+  .chip,
+  .icard-view-toggle button {
+    min-height: 44px;
+  }
+
+  .btn.sm {
+    min-height: 40px;
+  }
+
+  .seg span[role="tab"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+
+  .chip {
+    height: 44px;
+    padding-inline: 14px;
+  }
+
+  .icard-view-toggle button {
+    height: 40px;
+  }
+
+  .ibtn,
+  .side-toggle {
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+  }
+
+  /* The fixed overlay needs its own stretch constraint inside the CSS grid.
+     Otherwise the drawer's align-self: start can resolve against a zero grid
+     area and leave the menu and its Log out button cut off. */
+  .side {
+    top: 0;
+    bottom: 0;
+    height: auto;
+    max-height: 100vh;
+    max-height: 100dvh;
+    align-self: stretch;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .side-item,
+  .side-logout {
+    min-height: 44px;
+  }
+
+  /* Full-width search fields must not retain a desktop-only minimum width. */
+  .search,
+  .search.kam-search {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    flex-basis: 100%;
+    height: 44px;
+  }
+
+  .search input {
+    font-size: 16px;
+  }
+
+  .ph {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .ph > :last-child {
+    width: 100%;
+  }
+
+  /* Keep native controls inside the available width. Form controls use a
+     16px font so focusing them does not zoom the page on iOS Safari. */
+  select {
+    min-height: 44px;
+    max-width: 100%;
+  }
+
+  .dr-sel,
+  .dr-custom input,
+  .dr-presets button,
+  .dr-close,
+  .dr-actions button {
+    min-height: 44px;
+  }
+
+  .fctl {
+    padding-inline: 10px;
+  }
+
+  .fctl input,
+  .fctl textarea,
+  .fctl select,
+  .inp,
+  .lg-inp {
+    font-size: 16px;
+  }
+
+  .fwrap,
+  .kform-side,
+  .kside-card,
+  .admin-split > div,
+  .card,
+  .id-info-card {
+    min-width: 0;
+  }
+
+  .fwrap,
+  .kside-card {
+    padding: 16px;
+  }
+
+  /* Tighten the section header and keep status/error messages inside the
+     reduced outer padding so form content stays aligned. */
+  .fwrap > .ph {
+    padding: 18px 0 0;
+  }
+
+  .fwrap > .box,
+  .fwrap > .err {
+    margin-inline: 0;
+  }
+
+  .fbody {
+    padding: 16px 0 0;
+  }
+
+  .idbox {
+    padding: 12px;
+  }
+
+  .idbox h4 {
+    display: grid;
+    align-items: start;
+  }
+
+  .idbox h4 small {
+    white-space: normal;
+    text-align: left;
+  }
+
+  .idcard {
+    display: block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .kside-defs {
+    grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  }
+
+  .kside-defs dd {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Tables opt into their own scroll container; keep long cell contents from
+     stretching the page while the reader pans across the table. */
+  .tbl-wrap {
+    width: 100%;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tbl-wrap:focus-visible {
+    outline: 2px solid var(--bee);
+    outline-offset: -2px;
+  }
+
+  .tbl-wrap table {
+    width: 100%;
+    min-width: 560px;
+  }
+
+  .tbl-wrap td {
+    overflow-wrap: anywhere;
+  }
+
+  .tbl-wrap td:first-child {
+    min-width: 150px;
+    max-width: 280px;
+  }
+
+  .tbl-wrap th:first-child {
+    min-width: 150px;
+    max-width: 280px;
+    white-space: normal;
+  }
+
+  /* Compact issue actions remain easy to tap without inflating the card. */
+  .icard-tools .btn.sm,
+  .icard-compact .icard-tools .btn.sm,
+  .icard-compact-actions .icard-open {
+    min-height: 40px;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 760px) {
+  .trk-page {
+    padding: 12px 12px 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .sheet {
+    padding-inline: 10px;
+  }
+
+  .hdrbar,
+  .site-foot {
+    padding-inline: 10px;
+  }
+
+  .hdrbar {
+    gap: 6px;
+  }
+
+  .fwrap,
+  .kside-card {
+    padding: 12px;
+  }
+
+  .icard-heading h3 {
+    font-size: 19px;
+  }
+}

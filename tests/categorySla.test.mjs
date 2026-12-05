@@ -58,7 +58,7 @@ test('analytics counts a resolution breach in KPI, zone and attention list', () 
     issue_id: 'ESC-1', submitted_at: ago(4 * 24), zone: 'OSD', concern_hub: 'Test Hub', email: 'a@x',
     issue_category: 'Charge Extra/Wrong COD', issue_sub_category: 'Miscalculation Of Weight Charge',
     issue_status: 'Open', ops_issue_status: 'In Progress', priority_scale: 'P1',
-    issue_pick_time: ago(4 * 24 - 1), issue_response_datetime: ago(4 * 24 - 1),
+    cm_assigned: false, issue_response_datetime: ago(4 * 24 - 1),
   };
   // Category says 1 day in OSD, so 4 days old and still open is a breach. Without categories it would be inside 72h limit anyway.
   const withCats = computeAnalytics({ escalations: [esc], categories: CATS, now: new Date(NOW) });

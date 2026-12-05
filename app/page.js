@@ -11,7 +11,12 @@ import CopyButton from '../components/CopyButton';
 import EscalateButton from '../components/EscalateButton';
 import RetrySheetButton from '../components/RetrySheetButton';
 import HiveStatus from '../components/HiveStatus';
+arena/b0af6070-carrybee-issue-escalation
+import IssueCard from '../components/IssueCard';
+import IssueCardViewToggle, { useIssueCardView } from '../components/IssueCardViewToggle';
+=======
 import { ESCALATED_VIEW, escalatedLabel, isOnTeamSheet } from '../lib/escalateTo.mjs';
+main
 import { useAnalytics } from '../components/useAnalytics';
 import { fmtN } from '../components/cw/format';
 import { kpiStrip, pie, stackbar } from '../components/cw/chartlib';
@@ -21,7 +26,12 @@ const ZONE_PALETTE = { ISD: BRAND.bee, OSD: BRAND.azure, CTG: BRAND.violet };
 const PRIORITY_PALETTE = { P1: BRAND.flare, P2: BRAND.bee, P3: BRAND.mint, P4: '#A3A1A8' };
 
 import { formatDhaka, hoursSince } from '../lib/time';
+arena/b0af6070-carrybee-issue-escalation
+import { businessPickAt } from '../lib/analyticsRules.js';
+import { isResolutionComplete } from '../lib/categorySla.js';
+=======
 import { pagesAfterFirst } from '../lib/pagination.mjs';
+main
 
 const PAGE = 20;
 const ZONES = ['ISD', 'OSD', 'CTG'];
@@ -32,12 +42,6 @@ const COLUMNS = [
   { key: 'await', title: 'Awaiting first comment', params: { view: 'awaiting' }, listView: 'awaiting' },
   { key: 'prog', title: 'In progress', params: { ops_issue_status: 'In Progress' }, listView: 'all' },
   { key: 'done', title: 'Resolved this week', params: { view: 'resolved_week' }, listView: 'resolved_week' },
-];
-// Optional columns are switched on from the Columns panel. The nine base columns always show.
-const OPTIONAL = [
-  { key: 'prio', label: 'Priority' },
-  { key: 'ops', label: 'Ops Status' },
-  { key: 'raiser', label: 'Raised by' },
 ];
 
 // Owner avatar: initials only, never the full name.
@@ -56,9 +60,9 @@ function spanText(h) {
 // unpicked past 4h; open past the category resolution SLA (days per zone, from the API).
 function sla(e) {
   const age = hoursSince(e.submitted_at);
-  if (e.ops_issue_status === 'Resolved') return { state: 'ok', text: 'Resolved' };
+  if (isResolutionComplete(e)) return { state: 'ok', text: 'Resolved' };
   if (!e.issue_response_datetime && age > 2) return { state: 'br', text: `No comment · ${fmtN(Math.round(age - 2))}h over` };
-  if (!e.business_pick_time && age > 4) return { state: 'br', text: `Unpicked · ${Math.round(age)}h` };
+  if (!businessPickAt(e) && age > 4) return { state: 'br', text: `Unpicked · ${Math.round(age)}h` };
   if (!e.issue_response_datetime) return { state: 'risk', text: `${Math.max(0, 2 - age).toFixed(1)}h to limit` };
   const limitH = (e.resolution_days || 3) * 24;
   if (e.resolution_breach) return { state: 'br', text: `Resolution overdue · ${spanText(age - limitH)}` };
@@ -146,6 +150,38 @@ function hubText(e) {
   return t.length > 90 ? `${t.slice(0, 87)}...` : t;
 }
 
+// The card leads with the most useful next step rather than repeating every SLA line.
+function trackerCardNext(e, s, pl, fb) {
+  if (e.escalated_to) {
+    return { tone: 'neutral', label: 'Escalated', title: `Tracking in ${escalatedLabel(e.escalated_to)}`, detail: 'Open the issue to review the handoff and latest updates.' };
+  }
+  if (e.feedback_phase === 'escalated') {
+    return { tone: 'bad', label: 'Needs attention', title: 'Feedback failure · Team Lead', detail: 'Open the issue to review the feedback window and audit trail.' };
+  }
+  if (e.feedback_phase === 'justification_due') {
+    return { tone: 'bad', label: 'Needs attention', title: 'Add feedback justification', detail: 'The 24h feedback window can be reopened with a justification.' };
+  }
+  if (e.feedback_phase === 'pending') {
+    return { tone: 'warn', label: 'Next action', title: 'Submit KAM feedback', detail: e.feedback_due_at ? `Due ${formatDhaka(e.feedback_due_at)}` : fb.text };
+  }
+  if (e.cm_assigned && !e.business_pick_time) {
+    return { tone: pl?.cls === 'sla-bad' ? 'bad' : 'warn', label: 'Next action', title: 'CM pick required', detail: pl?.text || 'This issue is assigned to CM and has not been picked.' };
+  }
+  if (s.state === 'br') {
+    return { tone: 'bad', label: 'Needs attention', title: s.text, detail: e.issue_response_datetime ? 'Review the resolution timeline and latest hub update.' : 'The first hub response is still outstanding.' };
+  }
+  if (e.ops_status === 'Completed') {
+    return { tone: 'warn', label: 'Next action', title: 'Review completed issue', detail: 'Ops marked this complete. Add or confirm the KAM feedback.' };
+  }
+  if (e.kam_feedback_status === 'Resolved' || s.text === 'Resolved') {
+    return { tone: 'good', label: 'Closed', title: 'Issue resolved', detail: 'KAM feedback is complete. No further action is required.' };
+  }
+  if (s.state === 'risk') {
+    return { tone: 'warn', label: 'Due soon', title: s.text, detail: 'Open the issue before the current SLA window closes.' };
+  }
+  return { tone: 'neutral', label: 'In progress', title: e.issue_response_datetime ? 'Resolution in progress' : 'Awaiting hub response', detail: s.text };
+}
+
 export default function Tracker() {
   const analytics = useAnalytics();
   const { data: stats } = analytics;
@@ -160,8 +196,7 @@ export default function Tracker() {
   const [istat, setIstat] = useState('');
   const [ostat, setOstat] = useState('');
   const { range, ready } = useDateRange();
-  const [panel, setPanel] = useState(null); // null | 'filters' | 'columns'
-  const [extraCols, setExtraCols] = useState({});
+  const [panel, setPanel] = useState(null); // null | 'filters'
   const [page, setPage] = useState(1);
   const [board, setBoard] = useState(null);
   const [list, setList] = useState({ rows: [], count: 0 });
@@ -178,6 +213,7 @@ export default function Tracker() {
   const [bulkMsg, setBulkMsg] = useState(null);
   const [escNotice, setEscNotice] = useState(null); // result of an Escalate to action on a card
   const [review, setReview] = useState(null); // { outcome, will, skipped } from the review step
+  const [cardView, setCardView] = useIssueCardView();
 
   const user = me || { email: '', role: '—' };
   const canSeeFailures = ['team_lead', 'cm_lead', 'admin', 'management'].includes(user.role);
@@ -357,7 +393,6 @@ export default function Tracker() {
   const k = stats?.kpi;
   const zoneOpen = stats ? stats.zones.map((z) => `${z.zone}: ${fmtN(z.open)}`).join(' · ') : '';
   const lastSynced = updated ? formatDhaka(updated.toISOString()) : '—';
-  const visibleExtra = OPTIONAL.filter((c) => extraCols[c.key]);
   const showList = ['all', 'mine', 'unpicked', 'awaiting', 'resolved_week', ESCALATED_VIEW, 'failures', 'pick_failures'].includes(view);
   const total = k?.total || 0;
   const stages = k ? [
@@ -390,6 +425,15 @@ export default function Tracker() {
   const btDelta = bt ? (bt.delta > 0 ? `+${fmtN(bt.delta)} vs last week` : bt.delta < 0 ? `−${fmtN(-bt.delta)} vs last week` : 'No change vs last week') : null;
   const kpiItems = useMemo(() => [
     { label: 'Open escalations', value: fmtN(k?.open), sub: stats ? zoneOpen : '…', icon: 'escalation' },
+arena/b0af6070-carrybee-issue-escalation
+    { label: 'Awaiting business pick', value: fmtN(k?.unpicked), sub: 'CM-assigned issues waiting for Pick', icon: 'pick' },
+    { label: 'Awaiting first response', value: fmtN(k?.awaitingResponse), sub: 'open, no first comment yet', icon: 'sla' },
+    { label: 'Current SLA overdue', value: fmtN(k?.breaches), sub: 'comment, pick, resolution, feedback or follow-up', icon: 'breach', good: false },
+  ];
+  const kpiHtml = kpiStrip(kpiItems);
+  const pieHtml = pie({ segments: priRows.map((p) => ({ value: p.open, color: p.color })), size: 120 });
+  const stackHtml = stackbar(zoneBars.map((z) => ({ label: z.label, value: z.value, color: z.color })));
+=======
     { label: 'Unpicked queue', value: fmtN(k?.unpicked), sub: 'waiting for hub pick', icon: 'pick' },
     { label: 'Awaiting first response', value: fmtN(k?.awaitingResponse), sub: 'open, no comment yet', icon: 'sla' },
     { label: 'Past SLA', value: fmtN(k?.breaches), sub: 'breaches in scope', icon: 'breach', delta: btDelta, spark: bt?.daily, good: bt ? bt.delta <= 0 : false },
@@ -404,6 +448,7 @@ export default function Tracker() {
       pie: pie({ segments: priorities.map((p) => ({ value: p.open, color: p.color })), size: 120 }),
     };
   }, [stats]);
+main
 
   return (
     <div id="tracker">
@@ -421,9 +466,6 @@ export default function Tracker() {
           </label>
           <button type="button" className="btn" aria-expanded={panel === 'filters'} onClick={() => setPanel(panel === 'filters' ? null : 'filters')}>
             Filters{filterCount ? ` (${filterCount})` : ''}
-          </button>
-          <button type="button" className="btn" aria-expanded={panel === 'columns'} onClick={() => setPanel(panel === 'columns' ? null : 'columns')}>
-            Columns ({9 + visibleExtra.length}/{9 + OPTIONAL.length})
           </button>
           <button type="button" className="btn" onClick={load} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
           <div style={{ position: 'relative' }}>
@@ -454,6 +496,13 @@ export default function Tracker() {
         </div>
       </div>
 
+      {view !== 'board' && (
+        <div className="icard-list-toolbar">
+          <span className="muted small">{fmtN(list.count)} issue{list.count === 1 ? '' : 's'} in this view</span>
+          <IssueCardViewToggle value={cardView} onChange={setCardView} />
+        </div>
+      )}
+
       {error && <div className="box box-bad" role="alert" style={{ marginBottom: 16 }}>Could not load issues: {error}</div>}
 
       {panel && (
@@ -465,17 +514,6 @@ export default function Tracker() {
               <div><label className="flabel">Issue status</label><div className="fctl"><select value={istat} onChange={(e) => setIstat(e.target.value)}><option value="">Any</option><option>Open</option><option>Reopened</option><option>Resolved</option><option>Closed</option></select></div></div>
               <div><label className="flabel">Ops status</label><div className="fctl"><select value={ostat} onChange={(e) => setOstat(e.target.value)}><option value="">Any</option>{OPS_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></div></div>
               <div style={{ gridColumn: '1 / -1' }}><button type="button" className="btn" onClick={() => { setPrio(''); setChannel(''); setIstat(''); setOstat(''); }}>Clear filters</button></div>
-            </div>
-          )}
-          {panel === 'columns' && (
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: 13 }} role="group" aria-label="Optional columns">
-              <span className="muted">Always shown: Issue ID, Aging &amp; SLA, Timestamp, Consignment / Merchant, Channel, Zone, Concern Hub, Issue Status, Category.</span>
-              {OPTIONAL.map((c) => (
-                <label key={c.key} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
-                  <input type="checkbox" checked={!!extraCols[c.key]} onChange={(e) => setExtraCols({ ...extraCols, [c.key]: e.target.checked })} />
-                  {c.label}
-                </label>
-              ))}
             </div>
           )}
         </div>
@@ -549,7 +587,7 @@ export default function Tracker() {
             )}
             {isLead && bulkMsg && <div className="box" role="status" style={{ marginBottom: 12 }}>{bulkMsg}</div>}
             {escNotice && <div className={`box ${escNotice.error ? 'box-bad' : ''}`} role="status" style={{ marginBottom: 12 }}>{escNotice.text} <button type="button" className="btn sm" style={{ marginLeft: 8 }} onClick={() => setEscNotice(null)}>Dismiss</button></div>}
-            <div className="q" aria-label="Escalation queue">
+            <div className="q icard-list" aria-label="Escalation queue">
               {list.rows.length === 0 && !loading && (
                 <div className="card muted">{view === ESCALATED_VIEW ? 'No escalated issues. Issues escalated to IR, Central Sort or TNL appear here.' : view === 'failures' ? 'No feedback failures. Every owner is within the window or has given feedback.' : view === 'pick_failures' ? 'No pick failures. Every missed pick is justified or within its window.' : view === 'mine' ? 'No escalations are assigned to you.' : 'No issues match these filters.'}</div>
               )}
@@ -561,79 +599,57 @@ export default function Tracker() {
                 const col = s.state === 'br' ? BRAND.flare : s.state === 'risk' ? BRAND.azure : '#00C98D';
                 const stCls = s.text === 'Resolved' ? 'p-res' : s.state === 'br' ? 'p-breach' : s.state === 'risk' ? 'p-wait' : 'p-ok';
                 const open = () => setOpenId(e.issue_id);
-                const stop = (ev) => ev.stopPropagation();
                 const who = initials(e.email); // raiser: initials of the person who raised the issue
                 const pl = pickLine(e);
                 const fb = fbText(e);
+                const next = trackerCardNext(e, s, pl, fb);
+                const urgency = s.state === 'br'
+                  ? { label: 'SLA breached', tone: 'bad' }
+                  : next.tone === 'bad'
+                    ? { label: 'Needs attention', tone: 'bad' }
+                    : s.state === 'risk' || next.tone === 'warn'
+                      ? { label: 'Action due', tone: 'warn' }
+                      : s.text === 'Resolved'
+                        ? { label: 'Resolved', tone: 'good' }
+                        : { label: 'On track', tone: 'neutral' };
+                const hubValue = e.issue_response_datetime ? 'Responded' : age > 2 ? 'Overdue' : 'Awaiting';
+                const feedbackValue = e.kam_feedback_status || (e.feedback_phase === 'pending' ? 'Due' : e.feedback_phase === 'justification_due' ? 'Justification due' : 'Pending');
                 return (
-                  <div
+                  <IssueCard
                     key={e.issue_id}
-                    className="qi"
-                    role="button"
-                    tabIndex={0}
-                    aria-label={`Open issue ${e.issue_id}`}
-                    onClick={open}
-                    onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } }}
-                  >
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        {isLead && (
-                          <span onClick={stop}>
-                            <input type="checkbox" aria-label={`Select ${e.issue_id}`} checked={selected.has(e.issue_id)} onChange={() => toggleSel(e.issue_id)} style={{ width: 18, height: 18 }} />
-                          </span>
-                        )}
-                        <span className={`pill ${PRI_PILL[e.priority_scale] || 'p-res'}`}>{e.priority_scale || '—'}</span>
-                        <span className={`pill ${stCls}`}>{s.state === 'br' ? 'SLA breach' : s.state === 'risk' ? 'Due soon' : s.text === 'Resolved' ? 'Resolved' : 'On track'}</span>
-                        {e.kam_feedback_status === 'Resolved' && <span className="pill p-res">Closed</span>}
-                        {e.ops_status === 'Completed' && <span className="pill p-res" style={{ fontWeight: 800, color: 'var(--ink)' }}>Completed By Opps</span>}
-                        {e.channel && <span className="muted small">{e.channel}</span>}
-                        {/* Where the issue was escalated, shown right after the KAM/MX channel label */}
-                        {e.escalated_to && <span className="pill p-wait" title="Escalated from the tracker card">Escalated to {escalatedLabel(e.escalated_to)}</span>}
-                      </div>
-                      <div style={{ marginTop: 8, display: 'flex', gap: 10, alignItems: 'baseline', flexWrap: 'wrap' }}>
-                        <span className="mono">{e.issue_id}</span>
-                        <b>{e.merchant_name || '—'}</b>
-                        {e.consignment_id && (
-                          <span onClick={stop} className="mono muted small" style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                            {e.consignment_id}<CopyButton text={e.consignment_id} label="Copy consignment ID" />
-                          </span>
-                        )}
-                        {e.merchant_name && <span onClick={stop}><CopyButton text={e.merchant_name} label="Copy merchant name" /></span>}
-                      </div>
-                      <div className="meta">{e.issue_category || '—'} · {e.zone || '—'} · <span className="mono">{spanText(age)}</span></div>
-                      <div style={{ display: 'grid', gap: 3, fontSize: 12.5, marginTop: 6 }}>
-                        <div className={s.state === 'br' ? 'sla-bad' : s.state === 'risk' ? 'sla-warn' : 'sla-ok'}>{s.text}</div>
-                        {pl && <div className={pl.cls}>{pl.text}</div>}
-                        <div className={fb.cls}>{fb.text}</div>
-                        <div>
-                          {e.issue_response_datetime ? (
-                            <span className="hub-resp">
-                              <span className="pill p-ok">Hub responded</span>{' '}
-                              <span className="mono muted small">{formatDhaka(e.issue_response_datetime)}</span>
-                              {hubText(e) && <span title={[e.layer1_response, e.layer2_response, e.layer3_response].filter(Boolean).join(' | ')} className="muted small"> · {hubText(e)}</span>}
-                            </span>
-                          ) : <span className="muted small">Awaiting hub response</span>}
-                        </div>
-                      </div>
-                      {extraCols.ops && <div className="meta">Ops status: {e.ops_issue_status || '—'}</div>}
-                      {extraCols.raiser && <div className="meta">Raised by: {e.email || '—'}</div>}
-                      <div className="bar"><i style={{ width: `${pct}%`, background: col }} /></div>
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 10 }}>
-                      {/* Status: press to show the Hive order status in place of the button; press the status to bring the button back. */}
-                      <div onClick={stop} onKeyDown={(ev) => ev.stopPropagation()}>
-                        <HiveStatus consignmentId={e.consignment_id} />
-                      </div>
-                      <span className="avatar" title="Raised by" aria-label={`Raised by ${who}`}>{who}</span>
-                      {!e.escalated_to && (
-                        <EscalateButton issueId={e.issue_id} onDone={(r) => { setEscNotice({ text: `${r.issueId} escalated to ${r.team}.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />
-                      )}
-                      {e.escalated_to && !isOnTeamSheet(e) && (
-                        <RetrySheetButton issueId={e.issue_id} team={escalatedLabel(e.escalated_to)} onDone={(r) => { setEscNotice({ text: `${r.issueId} written to the ${r.team} sheet.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />
-                      )}
-                      <span className="btn primary" style={{ height: 32, fontSize: 12.5 }}>Open</span>
-                    </div>
-                  </div>
+                    issueId={e.issue_id}
+                    title={<>{e.merchant_name || '—'}{e.merchant_name && <CopyButton text={e.merchant_name} label="Copy merchant name" />}</>}
+                    subtitle={e.consignment_id ? <><span className="mono">{e.consignment_id}</span><CopyButton text={e.consignment_id} label="Copy consignment ID" /></> : 'No consignment'}
+                    meta={<>{e.issue_category || '—'} · {e.zone || '—'}{e.concern_hub ? ` · ${e.concern_hub}` : ''}</>}
+                    priority={{ label: e.priority_scale || '—', tone: PRI_PILL[e.priority_scale] || 'p-res' }}
+                    status={{ label: s.state === 'br' ? 'SLA breach' : s.state === 'risk' ? 'Due soon' : s.text === 'Resolved' ? 'Resolved' : 'On track', tone: stCls }}
+                    tags={[
+                      ...(e.kam_feedback_status === 'Resolved' ? [{ label: 'Closed from KAM', className: 'pill p-res' }] : []),
+                      ...(e.channel ? [{ label: e.channel }] : []),
+                      ...(e.escalated_to ? [{ label: `Escalated to ${escalatedLabel(e.escalated_to)}`, className: 'pill p-wait' }] : []),
+                      ...(e.ops_status === 'Completed' ? [{ label: 'Completed by Ops', className: 'pill p-res' }] : []),
+                    ]}
+                    urgency={urgency}
+                    nextAction={next}
+                    facts={[
+                      { label: 'Hub response', value: hubValue, tone: hubValue === 'Overdue' ? 'sla-bad' : hubValue === 'Responded' ? 'sla-ok' : '' },
+                      { label: 'KAM feedback', value: feedbackValue, tone: e.feedback_phase === 'justification_due' || e.feedback_phase === 'escalated' ? 'sla-bad' : e.feedback_phase === 'pending' ? 'sla-warn' : e.kam_feedback_status ? 'sla-ok' : '' },
+                      { label: 'Ops status', value: e.ops_status || '—', tone: e.ops_status === 'Completed' ? 'sla-ok' : '' },
+                    ]}
+                    latestUpdate={hubText(e) || null}
+                    update={e.tracker_update}
+                    owner={{ initials: who, label: 'Raised by', name: e.email || '—' }}
+                    ageLabel={spanText(age)}
+                    progress={{ pct, color: col }}
+                    compact={cardView === 'compact'}
+                    onOpen={open}
+                    leading={isLead ? <input type="checkbox" aria-label={`Select ${e.issue_id}`} checked={selected.has(e.issue_id)} onChange={() => toggleSel(e.issue_id)} /> : null}
+                    tools={<>
+                      <HiveStatus consignmentId={e.consignment_id} />
+                      {!e.escalated_to && <EscalateButton issueId={e.issue_id} onDone={(r) => { setEscNotice({ text: `${r.issueId} escalated to ${r.team}.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
+                      {e.escalated_to && !isOnTeamSheet(e) && <RetrySheetButton issueId={e.issue_id} team={escalatedLabel(e.escalated_to)} onDone={(r) => { setEscNotice({ text: `${r.issueId} written to the ${r.team} sheet.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
+                    </>}
+                  />
                 );
               })}
             </div>
@@ -654,7 +670,7 @@ export default function Tracker() {
               <div className="card-h"><div><h2>At a glance</h2><small>live · this scope</small></div></div>
               <div className="grid g2" style={{ gap: 12 }}>
                 <div><div className="muted small">Open</div><div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em' }}>{fmtN(k?.open)}</div></div>
-                <div><div className="muted small">Past SLA</div><div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em', color: 'var(--bad)' }}>{fmtN(k?.breaches)}</div></div>
+                <div><div className="muted small">Current SLA overdue</div><div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em', color: 'var(--bad)' }}>{fmtN(k?.breaches)}</div></div>
               </div>
             </div>
             {stats && (

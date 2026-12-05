@@ -4,18 +4,64 @@ import { supabaseOsdAdmin } from '../../../lib/supabaseOsd';
 import { requireUser } from '../../../lib/session';
 import { canOpenTab } from '../../../lib/access';
 import { visibleOpsIssues, canEditKamFeedback, withHubZone, opsKamPatterns, withOpsSource } from '../../../lib/opsIssues.mjs';
+import { canManageOpsLifecycle, canProvideOpsFeedback } from '../../../lib/opsLifecycle.mjs';
 import { fetchAll, sourceIds } from '../../../lib/opsIssueSync';
 import { listView, listCounts, raisedRefs } from '../../../lib/opsListView.mjs';
+import { withOpsPeople } from '../../../lib/opsPeople.mjs';
+import { getOpsIssuesCache, setOpsIssuesCache } from '../../../lib/opsIssuesCache.js';
 export const dynamic = 'force-dynamic';
 
 const OSD_SPREADSHEET_ID = '10gHOAFJYA8jL7ykbhYUiBu-YsixOnmzJ3v5UbwNpK7g';
 const COLS = 'sheet_spreadsheet_id,issue_id,consignment_id,merchant_name,issue_category,issue_sub_category,hub_feedback,hub_name,kam_name,issue_status,validation,kam_feedback,updated_at,raised_at,pick_due_at,picked_at,picked_by,in_progress_at,resolve_due_at,closed_at,closed_by,validated_at,validated_by';
 
-// The viewer's visible rows are cached for a short time, so the list, its filters and the header badge do not each read the whole table.
-// Per server instance only. The 20-second window is the longest a change can show late.
-const CACHE_MS = 20000;
-const CACHE_MAX_VIEWERS = 200;
-const cache = new Map();
+// The viewer's visible rows are cached briefly so the list, filters and badge
+// share reads. Mutations clear this cache, and ?fresh=1 bypasses it across
+// serverless instances immediately after a save.
+const PEOPLE_CHUNK = 200;
+
+// MX issues keep the raiser and CM owner on escalations. Join only the people
+// needed by the visible Ops rows, in batches, so cards and drawers share one shape.
+async function withPeople(sb, osd, rows) {
+  const ids = [...new Set((rows || []).map((row) => row.issue_id).filter(Boolean))];
+  if (!ids.length) return rows || [];
+  const escalations = [];
+  for (let i = 0; i < ids.length; i += PEOPLE_CHUNK) {
+    const { data, error } = await sb.from('escalations')
+      .select('issue_id,email,channel,cm_owner_email')
+      .in('issue_id', ids.slice(i, i + PEOPLE_CHUNK));
+    if (error) throw new Error(`escalations: ${error.message}`);
+    escalations.push(...(data || []));
+  }
+
+  // OSD-only rows may not exist in the primary escalation table. Their mirror
+  // still carries the MX reporter, but not the CM owner, so CM falls back to the
+  // queue unless the primary row above supplied an owner.
+  const found = new Set(escalations.map((row) => row.issue_id));
+  const missing = ids.filter((id) => !found.has(id));
+  if (osd && missing.length) {
+    for (let i = 0; i < missing.length; i += PEOPLE_CHUNK) {
+      const { data, error } = await osd.from('osd_escalations')
+        .select('issue_id,email,channel')
+        .in('issue_id', missing.slice(i, i + PEOPLE_CHUNK));
+      if (error) throw new Error(`osd_escalations: ${error.message}`);
+      escalations.push(...(data || []));
+    }
+  }
+
+  const emails = [...new Set(escalations
+    .flatMap((row) => [row.email, row.cm_owner_email])
+    .map((email) => String(email || '').trim().toLowerCase())
+    .filter(Boolean))];
+  const users = [];
+  for (let i = 0; i < emails.length; i += PEOPLE_CHUNK) {
+    const { data, error } = await sb.from('users_roles')
+      .select('email,display_name')
+      .in('email', emails.slice(i, i + PEOPLE_CHUNK));
+    if (error) throw new Error(`users_roles: ${error.message}`);
+    users.push(...(data || []));
+  }
+  return withOpsPeople(rows, escalations, users);
+}
 
 // The Ops Issues the viewer may see, with zone and source. The visibility rule is applied here, in full.
 async function visibleRows(user) {
@@ -33,8 +79,10 @@ async function visibleRows(user) {
   }
 
   // OSD records are mirrored one-way and remain read-only in this app route.
-  if (!(pats && pats.length === 0) && process.env.OSD_SUPABASE_URL && process.env.OSD_SUPABASE_SERVICE_ROLE_KEY) {
-    const osd = supabaseOsdAdmin();
+  const osd = process.env.OSD_SUPABASE_URL && process.env.OSD_SUPABASE_SERVICE_ROLE_KEY
+    ? supabaseOsdAdmin()
+    : null;
+  if (!(pats && pats.length === 0) && osd) {
     const osdRows = await fetchAll(() => {
       let q = osd.from('osd_ops_issues')
         .select('issue_id,raised_at,consignment_id,merchant_name,issue_category,issue_sub_category,hub_feedback,hub_name,kam_name,issue_status,validation,kam_feedback,picked_at,resolved_at,source_spreadsheet_id,source_row_number,last_received_at,is_deleted')
@@ -63,7 +111,8 @@ async function visibleRows(user) {
   // Zone comes from hub_master (not stored on ops_issues). Inactive hubs are included so older issues keep their zone.
   const hubs = await fetchAll(() => sb.from('hub_master').select('hub_name,zone').order('hub_name'));
   const zonedRows = withHubZone(rows, hubs).map((row) => row._osd_read_only ? { ...row, zone: 'OSD' } : row);
-  return withOpsSource(visibleOpsIssues(user, zonedRows), {
+  const peopleRows = await withPeople(sb, osd, visibleOpsIssues(user, zonedRows));
+  return withOpsSource(peopleRows, {
     ...sourceIds(),
     OSD: process.env.SHEET_OSD || OSD_SPREADSHEET_ID,
   });
@@ -76,22 +125,22 @@ export async function GET(req) {
   if (response) return response;
   if (!canOpenTab(user.role, 'kam_issues')) return NextResponse.json({ error: 'Your role cannot open this tab' }, { status: 403 });
 
+  const { searchParams } = new URL(req.url);
+  const fresh = searchParams.get('fresh') === '1';
   const key = String(user.email || '').toLowerCase();
   let rows;
   try {
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < CACHE_MS) {
-      rows = hit.rows;
+    const hit = fresh ? null : getOpsIssuesCache(key);
+    if (hit) {
+      rows = hit;
     } else {
       rows = await visibleRows(user);
-      if (cache.size >= CACHE_MAX_VIEWERS) cache.delete(cache.keys().next().value);
-      cache.set(key, { at: Date.now(), rows });
+      setOpsIssuesCache(key, rows);
     }
   } catch (e) {
     return NextResponse.json({ error: e.message }, { status: 500 });
   }
 
-  const { searchParams } = new URL(req.url);
   const now = new Date();
   const view = listView(rows, {
     source: searchParams.get('source') || 'all',
@@ -100,7 +149,14 @@ export async function GET(req) {
     sort: searchParams.get('sort') || 'newest',
     size: searchParams.get('size'),
   }, now);
-  const issues = view.issues.map((i) => ({ ...i, can_edit: !i._osd_read_only && canEditKamFeedback(user, i) }));
+  const issues = view.issues.map((i) => {
+    const namedOwner = canEditKamFeedback(user, i);
+    return {
+      ...i,
+      can_edit: !i._osd_read_only && namedOwner && canProvideOpsFeedback(i),
+      can_manage: !i._osd_read_only && namedOwner && canManageOpsLifecycle(i),
+    };
+  });
   return NextResponse.json({
     issues,
     total: view.total,

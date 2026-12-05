@@ -8,7 +8,7 @@ const hubsJson = require('../data/hubs.json');
 const categoriesJson = require('../data/categories.json');
 
 const now = new Date('2026-11-14T06:00:00Z');
-const base = { submitted_at: '2026-11-14T00:00:00Z', email: 'a@x', zone: 'ISD', concern_hub: 'Uttara', issue_status: 'Open', priority_scale: 'P3', ops_issue_status: 'New', channel: 'KAM' };
+const base = { submitted_at: '2026-11-14T00:00:00Z', email: 'a@x', zone: 'ISD', concern_hub: 'Uttara', issue_status: 'Open', priority_scale: 'P3', ops_issue_status: 'New', channel: 'KAM', cm_assigned: true };
 
 test('median handles odd, even and empty', () => {
   assert.equal(median([]), null);
@@ -22,8 +22,8 @@ test('dhakaDay uses Asia/Dhaka calendar date', () => {
 
 test('KPIs and SLA counts', () => {
   const rows = [
-    { ...base, issue_pick_time: '2026-11-14T02:00:00Z', issue_response_datetime: '2026-11-14T03:00:00Z' }, // pick 2h, resp 3h
-    { ...base, issue_pick_time: '2026-11-14T10:00:00Z', issue_status: 'Closed', ops_issue_status: 'Resolved' }, // pick 10h (breach)
+    { ...base, business_pick_time: '2026-11-14T02:00:00Z', issue_response_datetime: '2026-11-14T03:00:00Z' }, // pick 2h, resp 3h
+    { ...base, business_pick_time: '2026-11-14T10:00:00Z', issue_status: 'Closed', ops_issue_status: 'Resolved' }, // pick 10h (breach)
     { ...base, email: 'b@x', zone: 'CTG', concern_hub: 'Agrabad', priority_scale: 'P1' }, // unpicked, >4h -> breach
     { ...base, is_archived: true }, // excluded
   ];
@@ -33,9 +33,9 @@ test('KPIs and SLA counts', () => {
   assert.equal(r.kpi.unpicked, 1);
   assert.equal(r.kpi.resolved, 1);
   assert.equal(r.kpi.p1Open, 1);
-  assert.equal(r.kpi.pickSlaPct, 50); // 2h ok, 10h not
+  assert.equal(r.kpi.pickSlaPct, 33.3); // 1 met / (1 met + 1 late + 1 overdue)
   assert.equal(r.kpi.responseSlaPct, 0); // first comment 3h after raise, spec SLA is 2h
-  assert.equal(r.kpi.breaches, 1); // open, no comment, raised more than 2h ago (the unpicked P1)
+  assert.equal(r.kpi.breaches, 2); // open, no comment/pick; plus a due CM follow-up on the picked issue
   assert.equal(r.zones.find((z) => z.zone === 'CTG').total, 1);
 });
 
@@ -74,25 +74,27 @@ test('sample dataset produces a rich, consistent analytics payload', () => {
   assert.ok(r.kpi.pickSlaPct > 0 && r.kpi.pickSlaPct <= 100);
 });
 
-test('attention list holds open comment-SLA breaches, P1 first, and caps at 8', () => {
-  const now = new Date('2026-11-14T08:00:00Z');
-  const mk = (id, hoursAgo, extra = {}) => ({ issue_id: id, submitted_at: new Date(now.getTime() - hoursAgo * 3600e3).toISOString(), issue_status: 'Open', priority_scale: 'P3', zone: 'OSD', concern_hub: 'H', issue_category: 'C', channel: 'KAM', ...extra });
+test('attention list holds all open rule breaches, P1 first, and caps at 8', () => {
+  const at = new Date('2026-11-14T08:00:00Z');
+  const mk = (id, hoursAgo, extra = {}) => ({ issue_id: id, submitted_at: new Date(at.getTime() - hoursAgo * 3600e3).toISOString(), issue_status: 'Open', priority_scale: 'P3', zone: 'OSD', concern_hub: 'H', issue_category: 'C', channel: 'KAM', cm_assigned: false, ...extra });
   const picked = '2026-11-13T10:00:00Z';
   const escalations = [
-    mk('A', 10, { issue_pick_time: picked, issue_response_datetime: picked }), // commented: not a breach
-    mk('B', 30, { priority_scale: 'P1' }),                         // 30h, never picked: pick breach
-    mk('C', 30, { priority_scale: 'P2', issue_pick_time: picked }), // picked, no response after 30h: response breach
-    mk('D', 2, { priority_scale: 'P1' }),                          // 2h, not yet breached
+    mk('A', 10, { business_pick_time: picked, issue_response_datetime: picked, followups: [{ level: 1, done_at: '2026-11-13T12:30:00Z' }, { level: 2, done_at: '2026-11-13T14:30:00Z' }, { level: 3, done_at: '2026-11-13T16:30:00Z' }] }), // commented and CM follow-ups done
+    mk('B', 30, { priority_scale: 'P1' }),                         // 30h, never picked: comment/pick breach
+    mk('C', 30, { priority_scale: 'P2', business_pick_time: picked }), // picked, no response after 30h: response breach
+    mk('D', 2, { priority_scale: 'P1' }),                          // 2h, at the comment deadline: not overdue
   ];
-  const out = computeAnalytics({ escalations, users: [], hubs: [], now });
+  const out = computeAnalytics({ escalations, users: [], hubs: [], followupsByIssue: new Map([['A', escalations[0].followups]]), now: at });
   assert.equal(out.attentionTotal, 2);
   assert.deepEqual(out.attention.map((a) => a.issue_id), ['B', 'C']);
   assert.equal(out.attention[0].kind, 'No comment');
   assert.equal(out.attention[1].kind, 'No comment');
-  assert.equal(out.attention[1].nextAction, 'CM followup due');
+  assert.equal(out.attention[1].nextAction, 'Add the first comment');
+  assert.equal(out.attention[0].reasons.join('|'), 'First comment overdue');
+  assert.equal(out.attention[1].reasons.join('|'), 'First comment overdue|CM follow-up 1');
   assert.ok(out.attention[0].overdueH > 0);
   const many = Array.from({ length: 12 }, (_, i) => mk('X' + i, 40 + i));
-  const big = computeAnalytics({ escalations: many, users: [], hubs: [], now });
+  const big = computeAnalytics({ escalations: many, users: [], hubs: [], now: at });
   assert.equal(big.attention.length, 8);
   assert.equal(big.attentionTotal, 12);
 });
@@ -103,18 +105,18 @@ test('priority mix, zone SLA and weekly team counts', async () => {
   assert.equal(isoWeekKey('2026-11-02T06:00:00Z'), '2026 W45');
   const r = computeAnalytics({
     escalations: [
-      { ...base, issue_id: 'A', priority_scale: 'P1', submitted_at: '2026-11-14T00:00:00Z', issue_response_datetime: '2026-11-14T01:00:00Z' },
-      { ...base, issue_id: 'B', priority_scale: 'P2', submitted_at: '2026-11-07T00:00:00Z' },
+      { ...base, issue_id: 'A', priority_scale: 'P1', cm_assigned: false, submitted_at: '2026-11-14T00:00:00Z', issue_response_datetime: '2026-11-14T01:00:00Z' },
+      { ...base, issue_id: 'B', priority_scale: 'P2', cm_assigned: false, submitted_at: '2026-11-07T00:00:00Z' },
     ],
     users: [{ email: 'a@x', role: 'requester', teams: ['ISD Business'] }],
     hubs: [],
     now,
   });
   assert.deepEqual(r.priorities.map((p) => p.total), [1, 1, 0, 0]);
-  assert.equal(r.zones.find((z) => z.zone === 'ISD').responseSlaPct, 50); // A commented in time; B is an open breach
-  assert.equal(r.zones.find((z) => z.zone === 'ISD').breaches, 1);
+  assert.equal(r.zones.find((z) => z.zone === 'ISD').responseSlaPct, 50); // A met; B overdue
+  assert.equal(r.zones.find((z) => z.zone === 'ISD').breaches, 1); // B's first comment is overdue
   assert.deepEqual(r.weeks, ['2026 W45', '2026 W46']);
   assert.deepEqual(r.teams[0].weekly, [1, 1]);
-  assert.equal(r.kpi.picked, 0);
+  assert.equal(r.kpi.picked, 2); // both non-CM issues are auto-picked at raise
   assert.equal(r.kpi.responded, 1);
 });
