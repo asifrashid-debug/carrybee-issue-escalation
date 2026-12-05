@@ -1,5 +1,7 @@
 'use client';
 
+import KamFeedbackAction from './KamFeedbackAction';
+
 function RoutingPeople({ routing }) {
   if (!routing?.raisedBy || !routing?.assignedTo) return null;
   return (
@@ -41,11 +43,16 @@ export default function IssueCard({
   onOpen,
   leading,
   tools,
+  kamFeedbackAction = false,
+  onKamFeedbackChanged,
   className = '',
   style,
 }) {
   const open = () => onOpen?.(issueId);
   const stop = (event) => event.stopPropagation();
+  const primaryAction = kamFeedbackAction
+    ? <KamFeedbackAction issueId={issueId} onChanged={onKamFeedbackChanged} />
+    : <span className="btn primary icard-open">Open <span aria-hidden="true">→</span></span>;
   const onKeyDown = (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
@@ -97,7 +104,7 @@ export default function IssueCard({
         </div>
         <div className="icard-compact-actions" onClick={stop} onKeyDown={stop}>
           {tools}
-          <span className="btn primary icard-open">Open <span aria-hidden="true">→</span></span>
+          {primaryAction}
         </div>
       </article>
     );
@@ -193,7 +200,7 @@ export default function IssueCard({
             </span>
           </div>
         )}
-        <span className="btn primary icard-open">Open <span aria-hidden="true">→</span></span>
+        {primaryAction}
       </div>
     </article>
   );
