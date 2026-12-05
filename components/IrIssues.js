@@ -57,6 +57,7 @@ export default function IrIssues() {
                 key={r.issue_id}
                 e={r}
                 onOpen={setSel}
+                onKamFeedbackChanged={t.reload}
                 compact={cardView === 'compact'}
                 extraLines={[
                   { cls: 'muted small', text: `Mail subject: ${r.mail_subject || '—'}` },

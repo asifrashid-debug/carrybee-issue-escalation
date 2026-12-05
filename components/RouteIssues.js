@@ -56,6 +56,7 @@ export default function RouteIssues({ route, label, sheetName }) {
                 key={r.issue_id}
                 e={r}
                 onOpen={setOpenId}
+                onKamFeedbackChanged={t.reload}
                 compact={cardView === 'compact'}
                 extraLines={[{ cls: 'muted small', text: `Ops Status: ${r.ops_status || '—'} · Validation: ${r.validation || '—'} · Sheet row: ${r[rowKey] ?? '—'}` }]}
               />

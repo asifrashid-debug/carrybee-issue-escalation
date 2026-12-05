@@ -52,3 +52,18 @@ test('write block: justification first, then owner only, then Team Lead after fa
   assert.equal(feedbackWriteBlock(kam, failed, 'Resolved', null, at(80)).status, 403);
   assert.equal(feedbackWriteBlock(lead, failed, 'Resolved', { email: 'kam@carrybee.com', role: 'requester', teams: ['A'] }, at(80)), null);
 });
+
+test('quick card action: only an eligible owner can choose, and a missed window asks for justification first', async () => {
+  const { feedbackQuickAction, feedbackView } = await import('../lib/feedback.js');
+  assert.deepEqual(feedbackQuickAction(null), { kind: 'unavailable', message: 'KAM feedback is not available for this issue.' });
+  const pending = feedbackView(kam, base(), [], null, at(1));
+  assert.equal(feedbackQuickAction(pending).kind, 'choose');
+  const due = feedbackView(kam, base(), [], null, at(25));
+  assert.equal(feedbackQuickAction(due).kind, 'justify');
+  const otherDue = feedbackView(other, base(), [], null, at(25));
+  assert.equal(feedbackQuickAction(otherDue).kind, 'blocked');
+  const failed = base({ feedback_justifications: 2, feedback_due_at: windowEndFrom(at(50)) });
+  const leadFailure = feedbackView(lead, failed, [], { email: 'kam@carrybee.com', role: 'requester', teams: ['A'] }, at(80));
+  assert.equal(leadFailure.phase, 'escalated');
+  assert.equal(feedbackQuickAction(leadFailure).kind, 'choose');
+});

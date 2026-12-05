@@ -25,7 +25,7 @@ const BRAND = { flare: '#FF5470', azure: '#37A9FF' };
 
 // IR, Central Sort and TNL use the same operational card as KAM-ops and Ops-KAM.
 // extraLines and footer preserve route-specific details and attachment links.
-export default function TrackerCard({ e, onOpen, extraLines = [], footer = null, compact = false }) {
+export default function TrackerCard({ e, onOpen, onKamFeedbackChanged, extraLines = [], footer = null, compact = false }) {
   const s = sla(e);
   const age = hoursSince(e.submitted_at) || 0;
   const resDays = e.resolution_days || 3;
@@ -86,6 +86,8 @@ export default function TrackerCard({ e, onOpen, extraLines = [], footer = null,
       progress={{ pct, color: col }}
       compact={compact}
       onOpen={onOpen}
+      kamFeedbackAction
+      onKamFeedbackChanged={onKamFeedbackChanged}
       tools={<HiveStatus consignmentId={consignment.value} />}
     />
   );

@@ -555,6 +555,8 @@ export default function Tracker() {
                     progress={{ pct, color: col }}
                     compact={cardView === 'compact'}
                     onOpen={open}
+                    kamFeedbackAction
+                    onKamFeedbackChanged={() => { load(); analytics.reload(); }}
                     leading={isLead ? <input type="checkbox" aria-label={`Select ${e.issue_id}`} checked={selected.has(e.issue_id)} onChange={() => toggleSel(e.issue_id)} /> : null}
                     tools={<>
                       <HiveStatus consignmentId={consignment.value} />
