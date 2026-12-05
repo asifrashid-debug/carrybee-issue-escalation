@@ -3,6 +3,7 @@ import { supabaseAdmin } from '../../../lib/supabase';
 import { requireUser } from '../../../lib/session';
 import { loadScope, isVisible } from '../../../lib/visibility';
 import { readAllPages } from '../../../lib/pagination.mjs';
+import { consignmentView } from '../../../lib/reescalationIdentity.mjs';
 export const dynamic = 'force-dynamic';
 
 // Largest export. Beyond this the file says so in the X-Export-Truncated header instead of silently cutting rows.
@@ -30,7 +31,10 @@ export async function GET(req) {
   }
   const scope = await loadScope(sb, session);
   const data = all.filter((r) => isVisible(scope, r)); // same visibility as the tracker
-  const csv = [COLS.join(','), ...data.map((r) => COLS.map((c) => `"${String(r[c] ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+  const csv = [COLS.join(','), ...data.map((r) => COLS.map((c) => {
+    const value = c === 'consignment_id' ? consignmentView(r.consignment_id, r.concern_hub).value : r[c];
+    return `"${String(value ?? '').replace(/"/g, '""')}"`;
+  }).join(','))].join('\n');
   const headers = { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename=escalations.csv' };
   if (truncated) headers['X-Export-Truncated'] = String(MAX_ROWS);
   return new NextResponse(csv, { headers });

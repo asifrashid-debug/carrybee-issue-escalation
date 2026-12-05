@@ -12,6 +12,7 @@ import { OPS_SOURCE_TABS, OPS_SORT_OPTIONS, KAM_FEEDBACK_QUICK_REPLIES, KAM_FEED
 import { isOverdue } from '../lib/opsListView.mjs';
 import { useVisibleInterval } from './cw/useVisibleInterval';
 import { unseenCount } from '../lib/opsBadge.mjs';
+import { consignmentView } from '../lib/reescalationIdentity.mjs';
 import {
   ActivityItem,
   Avatar,
@@ -673,12 +674,17 @@ export default function KamIssues() {
                     : next.tone === 'warn'
                       ? { label: 'Action needed', tone: 'warn' }
                       : { label: 'On track', tone: 'neutral' };
+              const consignment = consignmentView(i.consignment_id, i.hub_name);
               return (
                 <IssueCard
                   key={i.issue_id}
                   issueId={i.issue_id}
                   title={<>{i.merchant_name || '—'}{i.merchant_name && <CopyButton text={i.merchant_name} label="Copy merchant name" />}</>}
-                  subtitle={i.consignment_id ? <><span className="mono">{i.consignment_id}</span><CopyButton text={i.consignment_id} label="Copy consignment ID" /></> : 'No consignment'}
+                  subtitle={consignment.invalid
+                    ? <span style={{ color: '#b45309', fontWeight: 600 }}>Consignment ID needs correction</span>
+                    : consignment.value
+                      ? <><span className="mono">{consignment.value}</span><CopyButton text={consignment.value} label="Copy consignment ID" /></>
+                      : 'No consignment'}
                   meta={<>{i.issue_category || 'Category to be uploaded'}{i.issue_sub_category ? ` · ${i.issue_sub_category}` : ''} · {i.hub_name || 'Hub not set'} · {i.zone || '—'}</>}
                   status={{ label: i.issue_status || 'No status', tone: STATUS_PILL[i.issue_status] || 'p-res' }}
                   tags={[

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatDhaka, hoursSince } from '../lib/time';
 import { canPick } from '../lib/roles';
 import { PICK_JUSTIFICATION_REASONS } from '../lib/pickSla';
+import { consignmentView } from '../lib/reescalationIdentity.mjs';
 import { getMe } from './cw/meClient';
 import { markTrackerSeen } from './useTrackerBadge';
 import {
@@ -153,6 +154,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
   const age = e ? hoursSince(e.submitted_at) : 0;
   const layer1Filled = !!(e?.layer1_response || '').trim();
   const closed = !!e && ['Resolved', 'Closed'].includes(e.issue_status);
+  const consignment = consignmentView(e?.consignment_id, e?.concern_hub);
   const feedbackDone = !!fb?.status && fb.status !== 'Pending';
 
   const layerRows = LAYERS.map((layer, index) => {
@@ -234,7 +236,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
           <DrawerHero
             title={e.merchant_name || e.issue_category || 'Issue'}
             subtitle={[e.issue_category, e.issue_sub_category].filter(Boolean).join(' · ')}
-            meta={`${e.consignment_id || 'No consignment'} · ${e.concern_hub || 'No hub'} · Raised by ${e.kam_name || e.email || '—'}`}
+            meta={`${consignment.invalid ? 'Consignment ID needs correction' : consignment.value || 'No consignment'} · ${e.concern_hub || 'No hub'} · Raised by ${e.kam_name || e.email || '—'}`}
           >
             <DrawerStepper steps={steps} />
             <SlaStrip items={slaItems} />
