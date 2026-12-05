@@ -1,7 +1,7 @@
 'use client';
 import DateRangeFilter from '../components/cw/DateRangeFilter';
 import { useDateRange } from '../components/cw/useDateRange';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useVisibleInterval } from '../components/cw/useVisibleInterval';
 import { getMe } from '../components/cw/meClient';
@@ -9,29 +9,23 @@ import ErrorBoundary from '../components/ErrorBoundary';
 const IssueDrawer = dynamic(() => import('../components/IssueDrawer'), { ssr: false });
 import CopyButton from '../components/CopyButton';
 import EscalateButton from '../components/EscalateButton';
+import ReescalateModal from '../components/ReescalateModal';
+import { ESCALATED_VIEW, escalatedLabel, isOnTeamSheet } from '../lib/escalateTo.mjs';
 import RetrySheetButton from '../components/RetrySheetButton';
 import HiveStatus from '../components/HiveStatus';
-arena/b0af6070-carrybee-issue-escalation
 import IssueCard from '../components/IssueCard';
 import IssueCardViewToggle, { useIssueCardView } from '../components/IssueCardViewToggle';
-=======
-import { ESCALATED_VIEW, escalatedLabel, isOnTeamSheet } from '../lib/escalateTo.mjs';
-main
 import { useAnalytics } from '../components/useAnalytics';
 import { fmtN } from '../components/cw/format';
 import { kpiStrip, pie, stackbar } from '../components/cw/chartlib';
 const BRAND = { bee: '#FFCC00', mint: '#00E5A0', flare: '#FF5470', azure: '#37A9FF', violet: '#A78BFA' };
+const ZONE_COLOR = { ISD: BRAND.bee, OSD: BRAND.azure, CTG: BRAND.violet };
+const PRI_COLOR = { P1: BRAND.flare, P2: BRAND.bee, P3: BRAND.mint, P4: '#A3A1A8' };
 const PRI_PILL = { P1: 'p-urg', P2: 'p-crit', P3: 'p-reg', P4: 'p-res' };
-const ZONE_PALETTE = { ISD: BRAND.bee, OSD: BRAND.azure, CTG: BRAND.violet };
-const PRIORITY_PALETTE = { P1: BRAND.flare, P2: BRAND.bee, P3: BRAND.mint, P4: '#A3A1A8' };
 
 import { formatDhaka, hoursSince } from '../lib/time';
-arena/b0af6070-carrybee-issue-escalation
 import { businessPickAt } from '../lib/analyticsRules.js';
 import { isResolutionComplete } from '../lib/categorySla.js';
-=======
-import { pagesAfterFirst } from '../lib/pagination.mjs';
-main
 
 const PAGE = 20;
 const ZONES = ['ISD', 'OSD', 'CTG'];
@@ -212,6 +206,7 @@ export default function Tracker() {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkMsg, setBulkMsg] = useState(null);
   const [escNotice, setEscNotice] = useState(null); // result of an Escalate to action on a card
+  const [reescalateIssue, setReescalateIssue] = useState(null);
   const [review, setReview] = useState(null); // { outcome, will, skipped } from the review step
   const [cardView, setCardView] = useIssueCardView();
 
@@ -313,19 +308,16 @@ export default function Tracker() {
     setZone(''); setView(key);
   }
 
-  // Export the same rows the list shows (all pages, capped at 1,000). Get page 1 first for its count,
-  // then fan out only the remaining pages that can contain results.
+  // Export the same rows the list shows (all pages, capped at 1,000).
   async function exportRows() {
-    const query = (page) => buildQuery({ zone, view, search, prio, channel, istat, ostat, page, from: range.from, to: range.to }, { pageSize: 100 });
-    const first = await fetch(`/api/escalations?${query(1)}`, { cache: 'no-store' }).then((r) => r.json());
-    if (first.error) throw new Error(first.error);
-    const pages = pagesAfterFirst(first.count ?? first.data?.length ?? 0, 100, 1000);
-    const rest = await Promise.all(pages.map((page) =>
-      fetch(`/api/escalations?${query(page)}`, { cache: 'no-store' }).then((r) => r.json())
-    ));
-    const failed = rest.find((result) => result.error);
-    if (failed) throw new Error(failed.error);
-    return [...(first.data || []), ...rest.flatMap((result) => result.data || [])].slice(0, 1000);
+    const out = [];
+    for (let p = 1; p <= 10; p++) {
+      const j = await fetch(`/api/escalations?${buildQuery({ zone, view, search, prio, channel, istat, ostat, page: p, from: range.from, to: range.to }, { pageSize: 100 })}`, { cache: 'no-store' }).then((r) => r.json());
+      if (j.error) throw new Error(j.error);
+      out.push(...(j.data || []));
+      if ((j.data || []).length < 100) break;
+    }
+    return out;
   }
   async function doExport(kind) {
     setExporting(true);
@@ -342,7 +334,7 @@ export default function Tracker() {
     }
   }
 
-  const pageIds = useMemo(() => list.rows.map((r) => r.issue_id), [list.rows]);
+  const pageIds = list.rows.map((r) => r.issue_id);
   const pageAllSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   function toggleSel(id) {
     setSelected((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -401,6 +393,9 @@ export default function Tracker() {
     { label: 'Resolved', value: k.resolved },
   ] : [];
   const zoneTotal = (z) => stats?.zones?.find((r) => r.zone === z)?.total;
+  const zoneBars = (stats?.zones || []).map((z) => ({ label: z.zone, value: z.open, color: ZONE_COLOR[z.zone] }));
+  const zoneBarTotal = zoneBars.reduce((a, b) => a + b.value, 0) || 1;
+  const priRows = (stats?.priorities || []).map((p) => ({ label: p.label, open: p.open, color: PRI_COLOR[p.label] }));
   const chipDefs = [
     { key: 'all', label: 'All escalations', n: k?.total },
     { key: 'mine', label: 'My escalations', n: viewCounts.mine },
@@ -423,9 +418,8 @@ export default function Tracker() {
   // Past SLA: change vs a week ago and a 14-day spark, from live data (same rules as the breach count).
   const bt = stats?.breachTrend;
   const btDelta = bt ? (bt.delta > 0 ? `+${fmtN(bt.delta)} vs last week` : bt.delta < 0 ? `−${fmtN(-bt.delta)} vs last week` : 'No change vs last week') : null;
-  const kpiItems = useMemo(() => [
+  const kpiItems = [
     { label: 'Open escalations', value: fmtN(k?.open), sub: stats ? zoneOpen : '…', icon: 'escalation' },
-arena/b0af6070-carrybee-issue-escalation
     { label: 'Awaiting business pick', value: fmtN(k?.unpicked), sub: 'CM-assigned issues waiting for Pick', icon: 'pick' },
     { label: 'Awaiting first response', value: fmtN(k?.awaitingResponse), sub: 'open, no first comment yet', icon: 'sla' },
     { label: 'Current SLA overdue', value: fmtN(k?.breaches), sub: 'comment, pick, resolution, feedback or follow-up', icon: 'breach', good: false },
@@ -433,22 +427,6 @@ arena/b0af6070-carrybee-issue-escalation
   const kpiHtml = kpiStrip(kpiItems);
   const pieHtml = pie({ segments: priRows.map((p) => ({ value: p.open, color: p.color })), size: 120 });
   const stackHtml = stackbar(zoneBars.map((z) => ({ label: z.label, value: z.value, color: z.color })));
-=======
-    { label: 'Unpicked queue', value: fmtN(k?.unpicked), sub: 'waiting for hub pick', icon: 'pick' },
-    { label: 'Awaiting first response', value: fmtN(k?.awaitingResponse), sub: 'open, no comment yet', icon: 'sla' },
-    { label: 'Past SLA', value: fmtN(k?.breaches), sub: 'breaches in scope', icon: 'breach', delta: btDelta, spark: bt?.daily, good: bt ? bt.delta <= 0 : false },
-  ], [k, zoneOpen, stats, btDelta, bt]);
-  const kpiHtml = useMemo(() => kpiStrip(kpiItems), [kpiItems]);
-  const queueChartVisuals = useMemo(() => {
-    const zones = (stats?.zones || []).map((z) => ({ label: z.zone, value: z.open, color: ZONE_PALETTE[z.zone] }));
-    const priorities = (stats?.priorities || []).map((p) => ({ label: p.label, open: p.open, color: PRIORITY_PALETTE[p.label] }));
-    return {
-      priorities,
-      stack: stackbar(zones.map((z) => ({ label: z.label, value: z.value, color: z.color }))),
-      pie: pie({ segments: priorities.map((p) => ({ value: p.open, color: p.color })), size: 120 }),
-    };
-  }, [stats]);
-main
 
   return (
     <div id="tracker">
@@ -647,6 +625,16 @@ main
                     tools={<>
                       <HiveStatus consignmentId={e.consignment_id} />
                       {!e.escalated_to && <EscalateButton issueId={e.issue_id} onDone={(r) => { setEscNotice({ text: `${r.issueId} escalated to ${r.team}.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
+                      {s.state === 'br' && (
+                        <button
+                          type="button"
+                          className="btn sm"
+                          style={{ background: '#FEF3C7', color: '#92400E', borderColor: '#F59E0B', fontWeight: 600 }}
+                          onClick={(ev) => { ev.stopPropagation(); setReescalateIssue(e); }}
+                        >
+                          Need Update
+                        </button>
+                      )}
                       {e.escalated_to && !isOnTeamSheet(e) && <RetrySheetButton issueId={e.issue_id} team={escalatedLabel(e.escalated_to)} onDone={(r) => { setEscNotice({ text: `${r.issueId} written to the ${r.team} sheet.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
                     </>}
                   />
@@ -676,16 +664,16 @@ main
             {stats && (
               <div className="card">
                 <div className="card-h"><h2>Open by zone</h2><small>{fmtN(k?.open)}</small></div>
-                <div dangerouslySetInnerHTML={{ __html: queueChartVisuals.stack }} />
+                <div dangerouslySetInnerHTML={{ __html: stackHtml }} />
               </div>
             )}
             {stats && (
               <div className="card">
                 <div className="card-h"><h2>Priority</h2><small>open</small></div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                  <div aria-hidden="true" dangerouslySetInnerHTML={{ __html: queueChartVisuals.pie }} />
+                  <div aria-hidden="true" dangerouslySetInnerHTML={{ __html: pieHtml }} />
                   <div className="stack" style={{ gap: 8, flex: 1 }}>
-                    {queueChartVisuals.priorities.map((p) => (
+                    {priRows.map((p) => (
                       <div key={p.label} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                         <i style={{ width: 9, height: 9, borderRadius: '50%', background: p.color, display: 'inline-block' }} />
                         {p.label}<b style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>{fmtN(p.open)}</b>
@@ -721,6 +709,17 @@ main
       <p className="note">Paged on the server, 20 per page, newest first. Click a card for the issue detail. Times are Asia/Dhaka. Exports include every row in the current view.</p>
 
       {openId && <ErrorBoundary><IssueDrawer issueId={openId} user={user} onClose={() => setOpenId(null)} onChanged={() => { load(); analytics.reload(); }} onOpen={setOpenId} /></ErrorBoundary>}
+      {reescalateIssue && (
+        <ReescalateModal
+          issue={reescalateIssue}
+          onClose={() => setReescalateIssue(null)}
+          onSuccess={(res) => {
+            setReescalateIssue(null);
+            setEscNotice({ text: `Re-escalated as ${res.issue_id} (Ref: ${res.reference_issue_id}, Escalation #${res.times_issue_escalated}).`, error: false });
+            load();
+          }}
+        />
+      )}
     </div>
   );
 }
