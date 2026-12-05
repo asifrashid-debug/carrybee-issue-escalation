@@ -6,7 +6,7 @@ import { completionBlock } from '../../../../lib/finalResponse';
 import { requireUser } from '../../../../lib/session';
 import { loadScope, isVisible } from '../../../../lib/visibility';
 import { priorityForIssueType } from '../../../../lib/priority';
-import { feedbackWriteBlock, feedbackView } from '../../../../lib/feedback';
+import { feedbackWriteBlock, feedbackView, isResolvedFeedback } from '../../../../lib/feedback';
 import { pickBlock, pickView } from '../../../../lib/pickSla';
 import { indexCategories, resolutionCheck } from '../../../../lib/categorySla';
 export const dynamic = 'force-dynamic';
@@ -67,7 +67,7 @@ export async function PATCH(req, ctx) {
       audits.push({ issue_id: id, field_name: 'priority_scale', old_value: cur.priority_scale, new_value: derived, actor_email: actor, source });
     }
   }
-  // KAM feedback: owner gives Resolved / Not Resolved / Improper Remarks, within the 24h window or after a justification.
+  // KAM feedback: owner chooses an outcome within the 24h window or after a justification.
   if (body.kam_feedback_status !== undefined && body.kam_feedback_status !== cur.kam_feedback_status) {
     const requester = (await sb.from('users_roles').select('email, role, teams').eq('email', cur.email).eq('is_active', true).maybeSingle()).data;
     const block = feedbackWriteBlock(session, cur, body.kam_feedback_status, requester, new Date());
@@ -75,11 +75,11 @@ export async function PATCH(req, ctx) {
     patch.kam_feedback_status = body.kam_feedback_status;
     patch.feedback_given_at = nowIso;
     audits.push({ issue_id: id, field_name: 'kam_feedback_status', old_value: cur.kam_feedback_status, new_value: body.kam_feedback_status, actor_email: actor, source });
-    // Resolved feedback closes the issue. Changing the outcome away from Resolved reopens a closed issue.
-    if (body.kam_feedback_status === 'Resolved' && cur.issue_status !== 'Closed') {
+    // Resolved outcomes close the issue. Other outcomes reopen a closed issue.
+    if (isResolvedFeedback(body.kam_feedback_status) && cur.issue_status !== 'Closed') {
       patch.issue_status = 'Closed';
       audits.push({ issue_id: id, field_name: 'issue_status', old_value: cur.issue_status, new_value: 'Closed', actor_email: actor, source });
-    } else if (body.kam_feedback_status !== 'Resolved' && cur.issue_status === 'Closed') {
+    } else if (!isResolvedFeedback(body.kam_feedback_status) && cur.issue_status === 'Closed') {
       patch.issue_status = 'Reopened';
       audits.push({ issue_id: id, field_name: 'issue_status', old_value: cur.issue_status, new_value: 'Reopened', actor_email: actor, source });
     }

@@ -16,10 +16,11 @@ test('shared card opens its drawer from the card, not from the KAM feedback acti
   assert.match(card, /<KamFeedbackAction issueId=\{issueId\} onChanged=\{onKamFeedbackChanged\} \/>/);
 });
 
-test('KAM feedback menu offers Resolved, Not Resolved and Improper Remarks', () => {
+test('KAM feedback menu offers every configured outcome', () => {
   const action = read('components/KamFeedbackAction.js');
   const feedback = read('lib/feedback.js');
-  assert.match(feedback, /FEEDBACK_OUTCOMES = \['Resolved', 'Not Resolved', 'Improper Remarks'\]/);
+  assert.match(feedback, /Auto Resolved \(HUB No Response\)/);
+  assert.match(feedback, /Not executed as requested/);
   assert.match(action, /FEEDBACK_OUTCOMES\.map/);
   assert.match(action, />KAM feedback</);
   assert.match(action, /aria-haspopup="menu"/);

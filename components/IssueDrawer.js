@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { formatDhaka, hoursSince } from '../lib/time';
 import { canPick } from '../lib/roles';
 import { PICK_JUSTIFICATION_REASONS } from '../lib/pickSla';
+import { FEEDBACK_OUTCOMES, isResolvedFeedback } from '../lib/feedback';
 import { consignmentView } from '../lib/reescalationIdentity.mjs';
 import { getMe } from './cw/meClient';
 import { markTrackerSeen } from './useTrackerBadge';
@@ -29,7 +30,6 @@ const LAYERS = [
   { key: 'layer2_response', label: 'Layer 2 · Cluster Lead', short: 'Layer 2', hours: 4 },
   { key: 'layer3_response', label: 'Layer 3 · Regional Lead', short: 'Layer 3', hours: 6 },
 ];
-const FB_OUTCOMES = ['Resolved', 'Not Resolved', 'Improper Remarks'];
 const FIELD_LABEL = {
   layer1_response: 'Layer 1 response',
   layer2_response: 'Layer 2 response',
@@ -349,7 +349,8 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
                       title="KAM feedback"
                       meta={`${fb.status || 'Pending'} · ${fb.phase_label || ''}${fb.phase === 'pending' && fb.due_at ? ` · due ${formatDhaka(fb.due_at)}` : ''}`}
                     >
-                      {fb.status === 'Resolved' && <div className="id-inline-note good"><b>Closed.</b> KAM feedback is Resolved, so this issue is closed.</div>}
+                      {isResolvedFeedback(fb.status) && <div className="id-inline-note good"><b>Closed.</b> KAM feedback is {fb.status}, so this issue is closed.</div>}
+                      {fb.status === 'Not executed as requested' && <div className="id-inline-note bad"><b>Not executed as requested.</b> Review the hub response and follow up.</div>}
                       {fb.phase === 'justification_due' && <div className="id-inline-note warn">Feedback was not given within 24h. Give a justification ({fb.justifications_used + 1} of {fb.justification_limit}) to reopen the 24h window.</div>}
                       {fb.phase === 'escalated' && <div className="id-inline-note bad">Raised to the Team Lead as a Feedback failure after {fb.justification_limit} justifications.</div>}
                       {fb.justifications.length > 0 && (
@@ -375,7 +376,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
                             <label htmlFor="kam-feedback-outcome">Feedback outcome</label>
                             <select id="kam-feedback-outcome" className="inp" value={drafts.fb ?? ''} onChange={(ev) => setDrafts({ ...drafts, fb: ev.target.value })}>
                               <option value="">Choose outcome…</option>
-                              {FB_OUTCOMES.map((o) => <option key={o}>{o}</option>)}
+                              {FEEDBACK_OUTCOMES.map((o) => <option key={o}>{o}</option>)}
                             </select>
                           </div>
                           <div className="id-form-actions">

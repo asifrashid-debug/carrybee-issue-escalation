@@ -127,3 +127,27 @@ test('KAM Resolved keeps its existing closed card state', () => {
   assert.equal(cardStatus(e, sla(e, NOW), NOW).label, 'Resolved');
   assert.equal(trackerCardNext(e, sla(e, NOW), pickLine(e, NOW), fbText(e, NOW), NOW).title, 'Issue resolved');
 });
+
+test('Auto Resolved (HUB No Response) and Not executed as requested are visible on the card', () => {
+  const auto = {
+    submitted_at: hoursAgo(5), kam_feedback_status: 'Auto Resolved (HUB No Response)',
+    feedback_phase: 'provided', issue_status: 'Closed', issue_response_datetime: hoursAgo(4), business_pick_time: hoursAgo(4),
+  };
+  assert.equal(feedbackOutcome(auto).status, 'Auto Resolved (HUB No Response)');
+  assert.equal(feedbackTag(auto).label, 'Auto Resolved (HUB No Response)');
+  assert.match(fbText(auto, NOW).text, /Auto Resolved \(HUB No Response\)/);
+  assert.equal(feedbackFactTone(auto), 'sla-ok');
+  assert.equal(cardStatus(auto, sla(auto, NOW), NOW).label, 'Auto Resolved (HUB No Response)');
+  assert.match(trackerCardNext(auto, sla(auto, NOW), pickLine(auto, NOW), fbText(auto, NOW), NOW).title, /Auto Resolved/);
+
+  const notExecuted = {
+    submitted_at: hoursAgo(2), kam_feedback_status: 'Not executed as requested',
+    feedback_phase: 'provided', issue_response_datetime: hoursAgo(1), business_pick_time: hoursAgo(1),
+  };
+  assert.equal(feedbackOutcome(notExecuted).status, 'Not executed as requested');
+  assert.equal(feedbackTag(notExecuted).label, 'KAM: Not executed as requested');
+  assert.match(fbText(notExecuted, NOW).text, /Not executed as requested/);
+  assert.equal(feedbackFactTone(notExecuted), 'sla-bad');
+  assert.equal(cardStatus(notExecuted, sla(notExecuted, NOW), NOW).label, 'Not executed as requested');
+  assert.match(trackerCardNext(notExecuted, sla(notExecuted, NOW), pickLine(notExecuted, NOW), fbText(notExecuted, NOW), NOW).title, /Not executed as requested/);
+});
