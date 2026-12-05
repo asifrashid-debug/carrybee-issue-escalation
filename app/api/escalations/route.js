@@ -135,7 +135,7 @@ export async function GET(req) {
       `and(kam_feedback_status.eq.${FEEDBACK_PENDING},submitted_at.lt.${t(24)})`,                     // KAM feedback: raised + 24h (any issue status)
       `and(cm_assigned.eq.true,business_pick_time.is.null,pick_due_at.is.null,submitted_at.lt.${t(0.34)})`,  // CM pick SLA fallback
       `and(cm_assigned.eq.true,business_pick_time.is.null,pick_due_at.lt.${base.toISOString()})`,      // CM pick SLA
-      `and(cm_assigned.eq.true,business_pick_time.is.not.null,completed_at.is.null,business_pick_time.lt.${t(2.5)})`, // CM follow-ups
+      `and(cm_assigned.eq.true,business_pick_time.not.is.null,completed_at.is.null,business_pick_time.lt.${t(2.5)})`, // CM follow-ups (PostgREST negation: field.not.op.value)
     ].join(','));
   }
   const search = searchParams.get('search');

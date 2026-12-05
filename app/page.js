@@ -18,7 +18,7 @@ import IssueCard from '../components/IssueCard';
 import IssueCardViewToggle, { useIssueCardView } from '../components/IssueCardViewToggle';
 import { useAnalytics } from '../components/useAnalytics';
 import { fmtN } from '../components/cw/format';
-import { ic, pie, stackbar } from '../components/cw/chartlib';
+import { pie, stackbar } from '../components/cw/chartlib';
 const BRAND = { bee: '#FFCC00', mint: '#00E5A0', flare: '#FF5470', azure: '#37A9FF', violet: '#A78BFA' };
 const ZONE_COLOR = { ISD: BRAND.bee, OSD: BRAND.azure, CTG: BRAND.violet };
 const PRI_COLOR = { P1: BRAND.flare, P2: BRAND.bee, P3: BRAND.mint, P4: '#A3A1A8' };
@@ -55,14 +55,15 @@ const SEG_SUBS = {
   cm: [
     { key: 'mx_cm', label: 'MX · assigned to CM' },
     { key: 'mx_kam', label: 'MX · assigned to KAM' },
+    { key: 'cm_mine', label: 'CM raised issues' },
   ],
 };
 const SEEN_UPDATES_KEY = 'cb_seen_updates';
 
-// Segment state → query params. MX segments also pin the channel; "My raised" filters on the raiser's email.
+// Segment state → query params. MX segments also pin the channel; "raised" sub-tabs filter on the raiser's email.
 function segParams(seg, email) {
   if (!seg) return {};
-  if (seg.section === 'kam' && seg.sub === 'mine') return email ? { mine: email } : {};
+  if (seg.sub === 'mine' || seg.sub === 'cm_mine') return email ? { mine: email } : {};
   if (seg.section === 'kam' && seg.sub === 'mx') return { channel: 'MX', assignee: 'kam' };
   if (seg.section === 'cm' && seg.sub === 'mx_cm') return { channel: 'MX', assignee: 'cm' };
   if (seg.section === 'cm' && seg.sub === 'mx_kam') return { channel: 'MX', assignee: 'kam' };
@@ -498,7 +499,10 @@ export default function Tracker() {
             onClick={() => { chooseView(kpi.view); scrollToQueue(); }}
             onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chooseView(kpi.view); scrollToQueue(); } }}
           >
-            <div className="lab">{ic(kpi.icon)}{kpi.label}</div>
+            <div className="lab">
+              <svg className="ic" aria-hidden="true"><use href={`#i-${kpi.icon}`} /></svg>
+              {kpi.label}
+            </div>
             <div className="num">{kpi.value}</div>
             <div className="delta muted">{kpi.sub}</div>
           </div>
