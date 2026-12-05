@@ -10,6 +10,7 @@ import {
 import { priorityForIssueType } from '../lib/priority';
 import { formatDhaka } from '../lib/time';
 import { lockedBox, routesForCategory, zoneSlaDays, NO_ROUTES } from '../lib/categoryRouting.mjs';
+import { consignmentHubError } from '../lib/reescalationIdentity.mjs';
 
 const CM = 'CM';
 
@@ -206,6 +207,8 @@ export default function EscalationForm({ channel }) {
     e.preventDefault(); setErr(null); setMsg(null);
     if (!routes.hub && !routes.ir && !routes.central_sort && !routes.tnl) { setErr('Tick at least one box: HUB, IR, Central Sort or TNL.'); return; }
     if (!hub) { setErr('Select a Concern Hub from the list.'); return; }
+    const identityError = consignmentHubError(form.consignment_id, form.concern_hub);
+    if (identityError) { setErr(identityError); return; }
     if (!form.issue_category || !form.issue_sub_category) { setErr('Select an Issue Category and Sub Category.'); return; }
     if (isKam && !form.consignment_id.trim()) { setErr('Consignment ID is required.'); return; }
     if (!isKam && !form.consignment_id.trim() && !form.merchant_name.trim()) { setErr('Consignment ID and Merchant name cannot both be empty. Provide at least one.'); return; }

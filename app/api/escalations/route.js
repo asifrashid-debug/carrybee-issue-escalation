@@ -19,6 +19,7 @@ import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteLis
 import { routesForCategory, zoneSlaDays } from '../../../lib/categoryRouting.mjs';
 import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
 import { trackerUpdate, sortTrackerUpdates } from '../../../lib/trackerUpdates.mjs';
+import { consignmentHubError } from '../../../lib/reescalationIdentity.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -188,6 +189,8 @@ export async function POST(req) {
   // Hub must exist (no free text)
   const { data: hub } = await sb.from('hub_master').select('*').eq('hub_name', body.concern_hub).single();
   if (!hub) return NextResponse.json({ error: 'Concern Hub must be selected from Hub Master (no free text).' }, { status: 400 });
+  const identityError = consignmentHubError(body.consignment_id, body.concern_hub);
+  if (identityError) return NextResponse.json({ error: identityError }, { status: 400 });
   // Category and sub category must be an exact active pair from the requester list (category_master).
   const { data: pair } = await sb.from('category_master').select('issue_type, routing_sheet, sla_isd, sla_osd, sla_ctg').eq('side', 'requester').eq('is_active', true)
     .eq('category', body.issue_category || '').eq('sub_category', body.issue_sub_category || '').maybeSingle();
