@@ -20,6 +20,8 @@ test('matchesSegment follows channel for KAM/MX and cm_assigned for CM', () => {
   assert.equal(matchesSegment({ channel: 'MX' }, 'kam'), false);
   assert.equal(matchesSegment({ channel: 'MX' }, 'mx'), true);
   assert.equal(matchesSegment({ channel: 'KAM', cm_assigned: 'bob@x' }, 'cm'), true);
+  assert.equal(matchesSegment({ channel: 'KAM', cm_assigned: true }, 'cm'), true);
+  assert.equal(matchesSegment({ channel: 'KAM', cm_assigned: false }, 'cm'), false);
   assert.equal(matchesSegment({ channel: 'KAM' }, 'cm'), false);
   assert.equal(matchesSegment({ channel: null }, 'mx'), false);
 });
@@ -109,16 +111,16 @@ test('metric 2: per-KAM Ops-KAM pick and close averages', () => {
 
 test('cohort response/completion averages and the CM leaderboard are safe', () => {
   const rows = [
-    { ...base, issue_id: 'C1', issue_status: 'Closed', cm_assigned: 'cm@x', issue_response_datetime: iso(T0 + 4 * 3600e3), completed_at: iso(T0 + 12 * 3600e3) },
-    { ...base, issue_id: 'C2', email: 'b@x', issue_status: 'Closed', cm_assigned: 'cm@x', completed_at: iso(T0 + 24 * 3600e3) },
-    { ...base, issue_id: 'C3', email: 'c@x', cm_assigned: 'cm@x' }, // open, no completion yet
-    { ...base, issue_id: 'C4', email: 'd@x', cm_assigned: true }, // legacy boolean owner -> not a CM row
+    { ...base, issue_id: 'C1', issue_status: 'Closed', cm_assigned: true, cm_owner_email: 'cm@x', issue_response_datetime: iso(T0 + 4 * 3600e3), completed_at: iso(T0 + 12 * 3600e3) },
+    { ...base, issue_id: 'C2', email: 'b@x', issue_status: 'Closed', cm_assigned: true, cm_owner_email: 'cm@x', completed_at: iso(T0 + 24 * 3600e3) },
+    { ...base, issue_id: 'C3', email: 'c@x', cm_assigned: true, cm_owner_email: 'cm@x' }, // open, no completion yet
+    { ...base, issue_id: 'C4', email: 'd@x', cm_assigned: true }, // flagged but no owner email -> not a CM row
   ];
   const r = computeAnalytics({ escalations: rows, now });
   // metric #3/#4 cohort-wide: only C1 has a first comment; C1-C2 completed.
   assert.deepEqual(r.responseTime, { count: 1, avgResponseHours: 4 });
   assert.deepEqual(r.completionTime, { count: 2, avgCompletionHours: 18 });
-  // CM leaderboard groups by the cm_assigned string owner.
+  // CM leaderboard groups by the cm_owner_email owner, not the boolean flag.
   assert.equal(r.cms.length, 1);
   const cm = r.cms[0];
   assert.equal(cm.email, 'cm@x');
@@ -127,7 +129,7 @@ test('cohort response/completion averages and the CM leaderboard are safe', () =
   assert.equal(cm.resolved, 2);
   assert.equal(cm.medianResponseHours, 4);
   assert.equal(cm.avgCompletionHours, 18);
-  assert.equal(r.cms.some((c) => c.email === true), false);
+  assert.equal(r.cms.every((c) => c.email === 'cm@x'), true);
 });
 
 test('missing or inverted timestamps stay out of the averages', () => {
@@ -175,6 +177,10 @@ test('dashboard revamp panels render league and leaderboard from the segment con
   assert.ok(src.includes('data.kams'));
   assert.ok(src.includes('ops.avgPickMins'));
   assert.ok(src.includes('ops.avgCloseHours'));
+  // CM leaderboard groups by the owner email (cm_assigned is a boolean flag).
+  const lib = readFileSync(new URL('../lib/analytics.js', import.meta.url), 'utf8');
+  assert.ok(lib.includes('item.issue.cm_owner_email'));
+  assert.equal(lib.includes("typeof item.issue.cm_assigned === 'string'"), false);
 });
 
 test('empty input keeps every new field safe', () => {
@@ -196,6 +202,7 @@ test('dashboard metrics test stays in sync with the route wiring', () => {
   assert.match(route, /qs\.get\('segment'\)/);
   assert.match(route, /buildKamOpsPerformance/);
   assert.match(route, /visibleOpsIssues\(session, withHubZone\(/);
+  assert.match(route, /cm_owner_email/); // CM leaderboard owner column must be fetched
   const hook = readFileSync(new URL('../components/useAnalytics.js', import.meta.url), 'utf8');
   assert.match(hook, /export function useAnalytics\(view, segment\)/);
   assert.match(hook, /qs\.set\('segment', segment\)/);
