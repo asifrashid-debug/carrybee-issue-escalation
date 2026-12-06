@@ -23,6 +23,12 @@ export async function POST(req) {
   if (route && !SORT_TNL_ROUTES.includes(route)) return NextResponse.json({ error: 'Unknown sheet_route' }, { status: 400 });
   const { data: cur } = await sb.from('escalations').select('*').eq('issue_id', issue_id).single();
   if (!cur) return NextResponse.json({ error: 'Issue not found' }, { status: 404 });
+  // Idempotent replay: a value identical to what the DB already holds is a no-op.
+  // Backfills and retried onEdit events must not bump row_version, re-audit, re-notify,
+  // or re-run derived-sheet writes for cells that never actually changed.
+  if (String(cur[field] ?? '').trim() === String(new_value ?? '').trim()) {
+    return NextResponse.json({ ok: true, unchanged: true, data: cur });
+  }
   // Field ownership: Requester block -> DB wins (reject sheet edits)
   const REQUESTER = ['submitted_at','email','consignment_id','merchant_name','channel','zone','concern_hub','issue_status','issue_category','issue_sub_category','issue_details','kam_name','week','priority_scale'];  // KAM feedback is set only in the tracker (owner + 24h rules)
   if (REQUESTER.includes(field)) {
