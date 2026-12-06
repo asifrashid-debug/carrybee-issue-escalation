@@ -216,7 +216,12 @@ html[data-theme=dark] .id-field .inp{background:#0E0F12;border-color:#2A2E36;col
   .id-scrim{display:none!important}
   /* On small screens the drawer is the scroll container. A fixed header plus a
      fixed footer used to leave the tab content with almost no usable height. */
-  .id-drawer{left:0;right:0;bottom:auto;width:100%;height:100vh;height:100dvh;border-left:0;box-shadow:none;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+  /* lvh last: on Chrome Android (webapk/scroll) dvh can stay at the
+     browser-toolbar-shown size after the toolbar hides, ending the drawer ~85px
+     early — the sticky footer then floats over the form and the page behind
+     shows below it. lvh = the largest viewport (toolbar hidden) always fills
+     the visible area; older browsers stop at dvh. */
+  .id-drawer{left:0;right:0;bottom:auto;width:100%;height:100vh;height:100dvh;height:100lvh;border-left:0;box-shadow:none;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
   .id-drawer-head{display:contents}
   .id-topbar{padding:calc(8px + env(safe-area-inset-top)) 14px 0;gap:8px}
   .id-topbar-main{gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}

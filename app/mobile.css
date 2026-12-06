@@ -90,6 +90,9 @@ html {
     height: auto;
     max-height: 100vh;
     max-height: 100dvh;
+    /* Same toolbar-stale dvh issue as the issue drawer: lvh fills the whole
+       visible area even when Chrome's dvh still reserves the hidden toolbar. */
+    max-height: 100lvh;
     align-self: stretch;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
