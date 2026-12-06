@@ -74,8 +74,17 @@ test('cellPlan adds the DB timestamp whenever an OSD layer response changes', ()
   assert.equal(plan.find((c) => c.col === 'AK').value, '14-Nov-2026 01:00 PM');
 });
 
-test('cellPlan does not add AK:AM to older non-OSD sheets', () => {
+test('cellPlan adds the DB timestamp on ISD/CTG layer responses too (zone-sync point 4)', () => {
   const plan = cellPlan({ issue_id: 'a', zone: 'ISD', channel: 'KAM', row_version: 2,
+    layer1_response: 'done', layer1_response_time: '2026-11-14T07:00:00Z' }, ['layer1_response', 'layer1_response_time']);
+  assert.ok(plan.some((c) => c.col === 'AK'), 'ISD layer edits must push AK');
+  const ctg = cellPlan({ issue_id: 'a', zone: 'CTG', channel: 'KAM', row_version: 2,
+    layer2_response: 'done', layer2_response_time: '2026-11-14T07:00:00Z' }, ['layer2_response']);
+  assert.ok(ctg.some((c) => c.col === 'AL'), 'CTG layer edits must push AL (auto-added from the response field)');
+});
+
+test('cellPlan still never writes AK:AM for non-hub zones', () => {
+  const plan = cellPlan({ issue_id: 'a', zone: 'ROUTE_ONLY', channel: 'KAM', row_version: 2,
     layer1_response: 'done', layer1_response_time: '2026-11-14T07:00:00Z' }, ['layer1_response', 'layer1_response_time']);
   assert.equal(plan.some((c) => c.col === 'AK'), false);
 });

@@ -24,6 +24,10 @@
     {
       "path": "/api/cron/division-response-times",
       "schedule": "*/15 * * * *"
+    },
+    {
+      "path": "/api/cron/zone-response-times",
+      "schedule": "*/15 * * * *"
     }
   ]
 }
