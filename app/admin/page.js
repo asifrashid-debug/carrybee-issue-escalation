@@ -298,25 +298,58 @@ function csvCell(v) {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-// CSV export of exactly what the report shows: meta, zone summary, feedback split,
-// top/bottom hubs, the two hub-wise sections and the zone-scoped hub scorecard.
+// CSV export mirrors the on-screen .hr report section-for-section, in the same order:
+// meta → KPI summary → zone summary → chart data → top/bottom hubs → KAM feedback →
+// the two hub-wise sections → scorecard → methodology. Same labels as the screen.
 function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped = [], rescScoped = []) {
   const L = [];
   const push = (...cells) => L.push(cells);
   const npCsv = (s) => (!s ? '' : `${s.count} (${s.pct == null ? '' : s.pct}%)`);
+  const zoneCards = [...report.zones, { zone: 'All', ...report.overall }];
+
   push('Hub performance report');
   push('Generated (UTC)', report.generatedAt);
   push('Range', report.range ? `${report.range.from} to ${report.range.to} (Dhaka days)` : 'All time');
   push('Hub tables zone scope', zone);
   push('');
-  push('Zone-wise summary');
-  push('Zone', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Open', 'Closed', 'Completed', 'In progress', 'Pending');
-  for (const z of [...report.zones, { zone: 'All', ...report.overall }]) {
-    push(z.zone, z.total, npCsv(z.responded), z.avgResponseHours ?? '', z.medianResponseHours ?? '',
+  push('Summary (KPI cards)');
+  push('Metric', 'Value', 'Detail');
+  push('Issues in range', report.total, report.range ? `${report.range.from} → ${report.range.to}` : 'all time');
+  push('Responded', npCsv(report.overall.responded),
+    `avg ${report.overall.avgResponseHours ?? ''}h · median ${report.overall.medianResponseHours ?? ''}h`);
+  push('Open', npCsv(report.overall.open), 'issue not Closed');
+  push('Completed', npCsv(report.overall.completed), 'ops_status Completed');
+  push('Pending', npCsv(report.overall.pending), 'Pending + Critical');
+  push('');
+  push('Zone-wise summary (zone cards on screen)');
+  push('Zone', 'Issues', 'Response rate (%)', 'Responded', 'Avg response (h)', 'Median response (h)', 'Open', 'Closed', 'Completed', 'In progress', 'Pending');
+  for (const z of zoneCards) {
+    push(z.zone, z.total, z.responded.pct ?? '', npCsv(z.responded), z.avgResponseHours ?? '', z.medianResponseHours ?? '',
       npCsv(z.open), npCsv(z.closed), npCsv(z.completed), npCsv(z.inProgress), npCsv(z.pending));
   }
   push('');
-  push('KAM feedback (count · percentage of issues in scope)');
+  push('Charts');
+  push('Response rate by zone');
+  push('Zone', 'Response rate (%)', 'Responded', 'Issues');
+  for (const z of zoneCards) push(z.zone, z.responded.pct ?? '', z.responded.count, z.total);
+  push('Ops split');
+  push('Bucket', 'Count', 'Share (%)');
+  push('Completed', report.overall.completed.count, report.overall.completed.pct ?? '');
+  push('In progress', report.overall.inProgress.count, report.overall.inProgress.pct ?? '');
+  push('Pending', report.overall.pending.count, report.overall.pending.pct ?? '');
+  push('');
+  push('Top / bottom hubs by median first response');
+  push(`Top 10 best performing hubs (median first response, ${league.minVolume}+ issues)`);
+  push('Rank', 'Hub', 'Zone', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Completed');
+  league.top.forEach((h, i) => push(i + 1, h.hub, h.zone || '', h.total, npCsv(h.responded),
+    h.avgResponseHours ?? '', h.medianResponseHours ?? '', npCsv(h.completed)));
+  push('');
+  push(`Top 10 worst performing hubs (median first response, ${league.minVolume}+ issues)`);
+  push('Rank', 'Hub', 'Zone', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Completed');
+  league.bottom.forEach((h, i) => push(i + 1, h.hub, h.zone || '', h.total, npCsv(h.responded),
+    h.avgResponseHours ?? '', h.medianResponseHours ?? '', npCsv(h.completed)));
+  push('');
+  push('KAM feedback-wise data');
   push('Feedback status', 'ISD', 'CTG', 'OSD', 'All');
   for (const f of report.overall.feedback) {
     const cell = (arr) => { const hit = (arr || []).find((x) => x.label === f.label); return hit ? npCsv(hit) : '0 (0%)'; };
@@ -331,16 +364,6 @@ function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped = [], r
   push('Hub', 'Zone', 'Issues', 'Re-escalated');
   for (const h of rescScoped) push(h.hub, h.zone || '', h.total, npCsv(h.reescalated));
   push('');
-  push(`Top 10 best performing hubs (median first response, ${league.minVolume}+ issues)`);
-  push('Rank', 'Hub', 'Zone', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Completed');
-  league.top.forEach((h, i) => push(i + 1, h.hub, h.zone || '', h.total, npCsv(h.responded),
-    h.avgResponseHours ?? '', h.medianResponseHours ?? '', npCsv(h.completed)));
-  push('');
-  push(`Top 10 worst performing hubs (median first response, ${league.minVolume}+ issues)`);
-  push('Rank', 'Hub', 'Zone', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Completed');
-  league.bottom.forEach((h, i) => push(i + 1, h.hub, h.zone || '', h.total, npCsv(h.responded),
-    h.avgResponseHours ?? '', h.medianResponseHours ?? '', npCsv(h.completed)));
-  push('');
   push('Hub scorecard');
   push('Hub', 'Zone', 'Division', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Open', 'Completed', 'In progress', 'Pending');
   for (const h of hubsScoped) {
@@ -348,6 +371,17 @@ function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped = [], r
       h.avgResponseHours ?? '', h.medianResponseHours ?? '',
       npCsv(h.open), npCsv(h.completed), npCsv(h.inProgress), npCsv(h.pending));
   }
+  push('');
+  push('How this report is computed');
+  push('Term', 'Definition');
+  push('Response time', 'submitted → first layer response (issue_response_datetime)');
+  push('Responded', 'has a parseable first-layer response timestamp');
+  push('Open', 'issue_status ≠ Closed — Reopened counts as open');
+  push('Ops partition', 'Completed / In progress by ops_status; Pending = everything else (Pending, Critical, blanks) — the three never overlap and always sum to the total');
+  push('No response by layer', 'blank layer1/2/3_response cell — an issue resolved at Layer 1 counts as no response for Layers 2 and 3');
+  push('Re-escalated', 'times_issue_escalated > 0 or a reference_issue_id (same rule as the analytics page)');
+  push('Percentages', 'of the scope\'s issues, rounded to one decimal');
+  push('Archived', 'excluded; empty dates mean all time (Dhaka days on submitted_at)');
   return L.map((row) => row.map(csvCell).join(',')).join('\n');
 }
 
