@@ -62,8 +62,10 @@ export async function GET(req) {
   await upsertConfig(sb, RUN_KEY, { started_at: startedAt, schedule, status: 'sweeping' },
     'Last Vercel Cron sheet row sweep invocation');
 
+  // PostgREST caps unbounded selects at 1000 rows; the archived set is larger than that,
+  // so ask for the full list explicitly or rows beyond the first page are never classified.
   const { data: archivedRows, error: archivedError } = await sb.from('escalations')
-    .select('issue_id').eq('is_archived', true);
+    .select('issue_id').eq('is_archived', true).limit(10000);
   if (archivedError) {
     const payload = { started_at: startedAt, finished_at: new Date().toISOString(), status: 'error', error: archivedError.message };
     await upsertConfig(sb, RUN_KEY, payload, 'Last Vercel Cron sheet row sweep invocation');
