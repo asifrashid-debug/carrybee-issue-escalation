@@ -61,7 +61,9 @@ test('successful Ops Issues mutations invalidate the list and defer the OSD mirr
   assert.match(route, /after\(async \(\) =>/);
   assert.match(route, /invalidateOpsIssuesCache\(\)/);
   assert.match(route, /return saved\(issue, patch\)/);
-  assert.match(route, /return saved\(issue, \{ kam_feedback: parsed\.value \}\)/);
+  // the feedback-only save echoes the save result (kam_feedback, and the auto-start fields when it applies)
+  assert.match(route, /return saved\(issue, fbPatch\)/);
+  assert.match(read('lib/opsIssueSync.js'), /return \{ row, kam_feedback: text, \.\.\.\(start \? start\.patch : \{\}\) \}/);
 });
 
 test('the request path no longer waits for the best-effort OSD mirror', () => {
