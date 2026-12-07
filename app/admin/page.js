@@ -299,8 +299,8 @@ function csvCell(v) {
 }
 
 // CSV export of exactly what the report shows: meta, zone summary, feedback split,
-// top/bottom hubs and the zone-scoped hub scorecard.
-function buildHubReportCsv(report, zone, hubsScoped, league) {
+// top/bottom hubs, the two hub-wise sections and the zone-scoped hub scorecard.
+function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped = [], rescScoped = []) {
   const L = [];
   const push = (...cells) => L.push(cells);
   const npCsv = (s) => (!s ? '' : `${s.count} (${s.pct == null ? '' : s.pct}%)`);
@@ -322,6 +322,14 @@ function buildHubReportCsv(report, zone, hubsScoped, league) {
     const cell = (arr) => { const hit = (arr || []).find((x) => x.label === f.label); return hit ? npCsv(hit) : '0 (0%)'; };
     push(f.label, ...report.zones.map((z) => cell(z.feedback)), cell(report.overall.feedback));
   }
+  push('');
+  push('No response by layer (hub-wise · blank layer response cell)');
+  push('Hub', 'Zone', 'Issues', 'Layer 1', 'Layer 2', 'Layer 3');
+  for (const h of layerScoped) push(h.hub, h.zone || '', h.total, npCsv(h.layer1), npCsv(h.layer2), npCsv(h.layer3));
+  push('');
+  push('Re-escalated issues (hub-wise)');
+  push('Hub', 'Zone', 'Issues', 'Re-escalated');
+  for (const h of rescScoped) push(h.hub, h.zone || '', h.total, npCsv(h.reescalated));
   push('');
   push(`Top 10 best performing hubs (median first response, ${league.minVolume}+ issues)`);
   push('Rank', 'Hub', 'Zone', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Completed');
@@ -345,7 +353,8 @@ function buildHubReportCsv(report, zone, hubsScoped, league) {
 
 // Hub Report (super admin): fetches /api/admin/hub-report for a Dhaka-day range and renders
 // counts + percentages for response, ops status and KAM feedback, split by zone, plus the
-// top/bottom 10 hubs and the full scorecard. Empty dates mean all time.
+// top/bottom 10 hubs, hub-wise blank-layer no-response and re-escalated counts, and the
+// full scorecard. Empty dates mean all time.
 function HubReportPanel() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -380,7 +389,7 @@ function HubReportPanel() {
     if (!report) return;
     const hubsScoped = filterHubsByZone(report.hubs, zone);
     const league = rankHubs(hubsScoped);
-    const csv = buildHubReportCsv(report, zone, hubsScoped, league);
+    const csv = buildHubReportCsv(report, zone, hubsScoped, league, layerScoped, rescScoped);
     const name = `hub-report_${from || 'all'}_${to || 'all'}_${zone.replace(/\s+/g, '-').toLowerCase()}.csv`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
@@ -392,13 +401,15 @@ function HubReportPanel() {
   }
 
   const hubsScoped = report ? filterHubsByZone(report.hubs, zone) : [];
+  const layerScoped = report ? filterHubsByZone(report.layerNoResponse || [], zone) : [];
+  const rescScoped = report ? filterHubsByZone(report.reescalated || [], zone) : [];
   const league = report ? rankHubs(hubsScoped) : null;
   const leagueEmpty = league && league.top.length === 0;
 
   return (
     <div>
       <div className="box" style={{ marginBottom: 12 }}>
-        <b>Hub performance report.</b> Every metric as a count and a percentage, split by zone (<b>ISD · CTG · OSD</b>): response rate and response time, open / completed / pending (ops partition: Completed · In progress · Pending + Critical), and KAM-feedback-wise outcomes. Top/bottom 10 hubs are ranked by median first-response time and need <b>5+ issues</b> in range. Archived issues are excluded; empty dates mean all time.
+        <b>Hub performance report.</b> Every metric as a count and a percentage, split by zone (<b>ISD · CTG · OSD</b>): response rate and response time, open / completed / pending (ops partition: Completed · In progress · Pending + Critical), KAM-feedback-wise outcomes, plus hub-wise <b>blank-layer no-response</b> (Layer 1/2/3) and <b>re-escalated</b> counts. Top/bottom 10 hubs are ranked by median first-response time and need <b>5+ issues</b> in range. Archived issues are excluded; empty dates mean all time.
       </div>
       <div className="grid g4" role="group" aria-label="Report controls" style={{ marginBottom: 12 }}>
         <Field id="hr-from" label="From (Dhaka)"><input id="hr-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
@@ -516,6 +527,44 @@ function HubReportPanel() {
                       return <td key={z.zone} className="mono">{np(hit)}</td>;
                     })}
                     <td className="mono">{np(f)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>No response by layer (hub-wise)</h2><small>issues with a blank layer response cell · count · percentage of the hub&apos;s issues · sorted by Layer 1 no-response · zone scope applies</small></div></div>
+          <div style={{ overflowX: 'auto', marginBottom: 12 }}>
+            <table>
+              <thead><tr><th>Hub</th><th>Zone</th><th>Issues</th><th>Layer 1</th><th>Layer 2</th><th>Layer 3</th></tr></thead>
+              <tbody>
+                {layerScoped.length === 0 && <tr><td colSpan={6}><div className="empty">No hubs in this zone scope.</div></td></tr>}
+                {layerScoped.map((h) => (
+                  <tr key={h.hub}>
+                    <td><b>{h.hub}</b></td>
+                    <td>{h.zone || '—'}</td>
+                    <td className="mono">{fmtN(h.total)}</td>
+                    <td className="mono">{np(h.layer1)}</td>
+                    <td className="mono">{np(h.layer2)}</td>
+                    <td className="mono">{np(h.layer3)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Re-escalated issues (hub-wise)</h2><small>times_issue_escalated &gt; 0 or a reference issue (same rule as analytics) · count · percentage of the hub&apos;s issues · sorted by count · zone scope applies</small></div></div>
+          <div style={{ overflowX: 'auto', marginBottom: 12 }}>
+            <table>
+              <thead><tr><th>Hub</th><th>Zone</th><th>Issues</th><th>Re-escalated</th></tr></thead>
+              <tbody>
+                {rescScoped.length === 0 && <tr><td colSpan={4}><div className="empty">No hubs in this zone scope.</div></td></tr>}
+                {rescScoped.map((h) => (
+                  <tr key={h.hub}>
+                    <td><b>{h.hub}</b></td>
+                    <td>{h.zone || '—'}</td>
+                    <td className="mono">{fmtN(h.total)}</td>
+                    <td className="mono">{np(h.reescalated)}</td>
                   </tr>
                 ))}
               </tbody>

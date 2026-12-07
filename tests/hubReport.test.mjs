@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildHubReport, feedbackBreakdown, filterHubsByZone, hubRows, rankHubs, scopeStats,
+  buildHubReport, feedbackBreakdown, filterHubsByZone, hubRows, layerNoResponseRows,
+  rankHubs, reescalatedRows, scopeStats,
 } from '../lib/hubReport.mjs';
 
 const H = 3600e3;
@@ -145,6 +146,60 @@ test('hubRows groups by concern_hub and enriches from hub_master', () => {
   assert.equal(a.completed.count, 1);
   // sorted by volume, then name
   assert.equal(hubs[0].hub, 'Hub A');
+});
+
+test('layerNoResponseRows counts blank layer responses per hub with percentages', () => {
+  const rows = [
+    row({ concern_hub: 'Hub A', layer1_response: null, layer2_response: '', layer3_response: 'ok' }),
+    row({ concern_hub: 'Hub A', layer1_response: 'answered', layer2_response: '   ', layer3_response: null }),
+    row({ concern_hub: 'Hub B', layer1_response: null, layer2_response: null, layer3_response: null }),
+    row({ concern_hub: null, layer1_response: 'x', layer2_response: 'y', layer3_response: 'z' }),
+  ];
+  const hubs = layerNoResponseRows(rows, [{ hub_name: 'Hub B', zone: 'CTG' }]);
+  const a = hubs.find((h) => h.hub === 'Hub A');
+  const b = hubs.find((h) => h.hub === 'Hub B');
+  const u = hubs.find((h) => h.hub === 'Unspecified');
+  assert.deepEqual([a.layer1.count, a.layer2.count, a.layer3.count], [1, 2, 1]);
+  assert.equal(a.layer1.pct, 50);
+  assert.deepEqual([b.layer1.count, b.layer2.count, b.layer3.count], [1, 1, 1]);
+  assert.equal(b.zone, 'CTG'); // hub_master wins
+  assert.equal(b.layer1.pct, 100);
+  assert.deepEqual([u.layer1.count, u.layer2.count, u.layer3.count], [0, 0, 0]); // all three cells have content
+  assert.equal(a.total, 2);
+  // sorted by the layer-1 no-response count, then volume
+  assert.deepEqual(hubs.map((h) => h.hub), ['Hub A', 'Hub B', 'Unspecified']);
+});
+
+test('reescalatedRows uses the dashboard rule: times > 0 or a reference issue', () => {
+  const rows = [
+    row({ concern_hub: 'Hub A', times_issue_escalated: 2, reference_issue_id: null }),
+    row({ concern_hub: 'Hub A', times_issue_escalated: 0, reference_issue_id: 'ESC-PARENT' }),
+    row({ concern_hub: 'Hub A', times_issue_escalated: null, reference_issue_id: null }),
+    row({ concern_hub: 'Hub A', times_issue_escalated: 0, reference_issue_id: null }),
+    row({ concern_hub: 'Hub B', times_issue_escalated: 1, reference_issue_id: null }),
+    row({ concern_hub: 'Hub B', times_issue_escalated: null, reference_issue_id: 'ESC-PARENT' }),
+  ];
+  const hubs = reescalatedRows(rows, []);
+  const a = hubs.find((h) => h.hub === 'Hub A');
+  const b = hubs.find((h) => h.hub === 'Hub B');
+  assert.equal(a.reescalated.count, 2); // times>0 + reference only; the plain rows don't count
+  assert.equal(a.reescalated.pct, 50);
+  assert.equal(b.reescalated.count, 2);
+  assert.equal(b.reescalated.pct, 100);
+  // sorted by re-escalated count, then volume
+  assert.deepEqual(hubs.map((h) => h.hub), ['Hub A', 'Hub B']);
+});
+
+test('buildHubReport includes both hub-wise sections', () => {
+  const rows = [
+    row({ layer1_response: null, times_issue_escalated: 1 }),
+    row({ layer1_response: 'ok' }),
+  ];
+  const report = buildHubReport({ rows, now: new Date('2026-12-01T00:00:00Z') });
+  assert.equal(report.layerNoResponse.length, 1);
+  assert.equal(report.layerNoResponse[0].layer1.count, 1);
+  assert.equal(report.reescalated.length, 1);
+  assert.equal(report.reescalated[0].reescalated.count, 1);
 });
 
 test('rankHubs: min volume qualification, fastest on top, slowest at the bottom', () => {
