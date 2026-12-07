@@ -298,6 +298,9 @@ function csvCell(v) {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+// One plain-language definition of "median", reused by both reports' methodology blocks.
+const MEDIAN_DEF = 'the middle value when the times are sorted — half the issues were faster, half slower. Unlike the average (mean), a single extreme value barely moves it.';
+
 // CSV export mirrors the on-screen .hr report section-for-section, in the same order:
 // meta → KPI summary → zone summary → chart data → top/bottom hubs → KAM feedback →
 // the two hub-wise sections → scorecard → methodology. Same labels as the screen.
@@ -375,6 +378,7 @@ function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped = [], r
   push('How this report is computed');
   push('Term', 'Definition');
   push('Response time', 'submitted → first layer response (issue_response_datetime)');
+  push('Median', MEDIAN_DEF);
   push('Responded', 'has a parseable first-layer response timestamp');
   push('Open', 'issue_status ≠ Closed — Reopened counts as open');
   push('Ops partition', 'Completed / In progress by ops_status; Pending = everything else (Pending, Critical, blanks) — the three never overlap and always sum to the total');
@@ -755,6 +759,7 @@ function HubReportPanel() {
             <summary>How this report is computed</summary>
             <dl>
               <dt>Response time</dt><dd>submitted → first layer response (issue_response_datetime)</dd>
+              <dt>Median</dt><dd>{MEDIAN_DEF}</dd>
               <dt>Responded</dt><dd>has a parseable first-layer response timestamp</dd>
               <dt>Open</dt><dd>issue_status ≠ Closed — Reopened counts as open</dd>
               <dt>Ops partition</dt><dd>Completed / In progress by ops_status; Pending = everything else (Pending, Critical, blanks) — the three never overlap and always sum to the total</dd>
@@ -820,6 +825,10 @@ function buildOpsKamReportCsv(report, kams, league) {
       npCsv(k.closed), k.avgCloseHours ?? '', k.medianCloseHours ?? '', npCsv(k.open),
       covCsv(k.coverage.feedback), covCsv(k.coverage.validation));
   }
+  push('');
+  push('How this report is computed');
+  push('Term', 'Definition');
+  push('Median', MEDIAN_DEF);
   return L.map((row) => row.map(csvCell).join(',')).join('\n');
 }
 
@@ -877,7 +886,7 @@ function OpsKamReportPanel() {
   return (
     <div>
       <div className="box" style={{ marginBottom: 12 }}>
-        <b>Ops-KAM performance report.</b> Every metric as a count and a percentage, split by zone (<b>ISD · CTG · OSD</b>): pick and close times (raise → pick <b>30 min</b> window, raise → close <b>24 h</b> window), <b>Closed = Resolved + Not Resolved</b> with Raised / Picked / In progress detail lines for everything still open, validation-wise data (Valid · Invalid · Duplicate · No proper info · Not set) and feedback/validation coverage (eligible = picked or later). Top/bottom 10 KAMs are ranked by <b>median time-to-pick</b> and need <b>5+ issues</b>. All four sources (HUB · IR · Sort · TNL); empty dates mean all time.
+        <b>Ops-KAM performance report.</b> Every metric as a count and a percentage, split by zone (<b>ISD · CTG · OSD</b>): pick and close times (raise → pick <b>30 min</b> window, raise → close <b>24 h</b> window), <b>Closed = Resolved + Not Resolved</b> with Raised / Picked / In progress detail lines for everything still open, validation-wise data (Valid · Invalid · Duplicate · No proper info · Not set) and feedback/validation coverage (eligible = picked or later). Top/bottom 10 KAMs are ranked by <b>median time-to-pick</b> and need <b>5+ issues</b>. All four sources (HUB · IR · Sort · TNL); empty dates mean all time. <b>Median</b> = {MEDIAN_DEF}
       </div>
       <div className="grid g4" role="group" aria-label="Report controls" style={{ marginBottom: 12 }}>
         <Field id="okr-from" label="From (Dhaka)"><input id="okr-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
