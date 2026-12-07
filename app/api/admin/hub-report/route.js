@@ -10,9 +10,10 @@ export const maxDuration = 60;
 
 // Admin & Masters → Hub Report (super admin only).
 // Reads the live, non-archived issues (optionally a submitted_at Dhaka-day range) and returns
-// the count/percentage report: zone-wise response and status, ops partition, KAM feedback split
-// and per-hub rows. The pure maths lives in lib/hubReport.mjs.
-const COLS = 'issue_id,submitted_at,zone,concern_hub,division,regional_lead,issue_status,ops_status,kam_feedback_status,issue_response_datetime';
+// the count/percentage report: zone-wise response and status, ops partition, KAM feedback split,
+// per-hub rows, hub-wise blank-layer no-response counts and hub-wise re-escalated counts.
+// The pure maths lives in lib/hubReport.mjs.
+const COLS = 'issue_id,submitted_at,zone,concern_hub,division,regional_lead,issue_status,ops_status,kam_feedback_status,issue_response_datetime,layer1_response,layer2_response,layer3_response,times_issue_escalated,reference_issue_id';
 
 export async function GET(req) {
   const auth = await requireUser(); if (auth.response) return auth.response;
