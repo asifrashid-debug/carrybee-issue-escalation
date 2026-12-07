@@ -244,10 +244,13 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
     const body = {};
     if (validationDirty) body.validation = validation;
     if (feedbackDirty) body.kam_feedback = text;
-    const done = validationDirty && feedbackDirty
+    const base = validationDirty && feedbackDirty
       ? 'Validation and KAM feedback saved'
       : validationDirty ? 'Validation saved' : 'Feedback saved';
-    send(body, done);
+    // Same rule as the API: a content save on a Picked issue moves it to In Progress.
+    const hasContent = (validationDirty && validation.trim() !== '') || (feedbackDirty && text.trim() !== '');
+    const willStart = issue.issue_status === 'Picked' && hasContent;
+    send(body, willStart ? `${base} · status set to In Progress` : base);
   }
 
   function runAction(action) {

@@ -81,8 +81,8 @@ export async function PATCH(req, ctx) {
       const patch = await applyValidationChange(issue, validationPlan);
       return saved(issue, patch);
     }
-    await saveKamFeedback(issue, parsed.value);
-    return saved(issue, { kam_feedback: parsed.value });
+    const fbPatch = await saveKamFeedback(issue, parsed.value);
+    return saved(issue, fbPatch);
   } catch (e) {
     if (e instanceof OpsError) return fail(e.status, e.message);
     return fail(502, 'Save failed: ' + e.message);
