@@ -1,0 +1,187 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildHubReport, feedbackBreakdown, filterHubsByZone, hubRows, rankHubs, scopeStats,
+} from '../lib/hubReport.mjs';
+
+const H = 3600e3;
+const T0 = Date.parse('2026-11-20T06:00:00.000Z'); // 12:00 Dhaka
+const at = (h) => new Date(T0 + h * H).toISOString();
+
+// responded: submits at T0, first response `h` hours later when h != null.
+const row = (over = {}) => ({
+  issue_id: 'ESC-1',
+  submitted_at: at(0),
+  zone: 'ISD',
+  concern_hub: 'Hub A',
+  division: 'Dhaka',
+  regional_lead: 'Lead A',
+  issue_status: 'Open',
+  ops_status: 'Pending',
+  kam_feedback_status: 'Pending',
+  issue_response_datetime: null,
+  ...over,
+});
+
+test('ops_status partitions the scope: completed + in progress + pending = total', () => {
+  const rows = [
+    row({ ops_status: 'Completed' }),
+    row({ ops_status: 'In progress' }),
+    row({ ops_status: 'Pending' }),
+    row({ ops_status: 'Critical issue' }),
+    row({ ops_status: null }),
+    row({ ops_status: 'Something new' }),
+  ];
+  const s = scopeStats(rows);
+  assert.equal(s.total, 6);
+  assert.equal(s.completed.count, 1);
+  assert.equal(s.inProgress.count, 1);
+  assert.equal(s.pending.count, 4); // Pending + Critical + blank + unknown
+  assert.equal(s.completed.count + s.inProgress.count + s.pending.count, s.total);
+  assert.equal(s.completed.pct, 16.7);
+  assert.equal(s.pending.pct, 66.7);
+});
+
+test('issue_status gives the open/closed indicators: Reopened counts as open', () => {
+  const rows = [
+    row({ issue_status: 'Closed' }),
+    row({ issue_status: 'Open' }),
+    row({ issue_status: 'Reopened' }),
+  ];
+  const s = scopeStats(rows);
+  assert.equal(s.closed.count, 1);
+  assert.equal(s.closed.pct, 33.3);
+  assert.equal(s.open.count, 2);
+  assert.equal(s.open.pct, 66.7);
+  assert.equal(s.open.count + s.closed.count, s.total);
+});
+
+test('response metrics: responded count/pct, avg and median hours', () => {
+  const rows = [
+    row({ issue_response_datetime: at(2) }), // 2h
+    row({ issue_response_datetime: at(4) }), // 4h
+    row({ issue_response_datetime: at(6) }), // 6h
+    row(), // never responded
+    row({ issue_response_datetime: 'not-a-date' }), // ignored
+  ];
+  const s = scopeStats(rows);
+  assert.equal(s.total, 5);
+  assert.equal(s.responded.count, 3);
+  assert.equal(s.responded.pct, 60);
+  assert.equal(s.avgResponseHours, 4);
+  assert.equal(s.medianResponseHours, 4);
+});
+
+test('an empty scope returns zeros and nulls, never NaN', () => {
+  const s = scopeStats([]);
+  assert.equal(s.total, 0);
+  assert.equal(s.responded.count, 0);
+  assert.equal(s.responded.pct, null);
+  assert.equal(s.avgResponseHours, null);
+  assert.equal(s.medianResponseHours, null);
+  assert.equal(s.completed.pct, null);
+});
+
+test('buildHubReport splits by zone and the All row equals the totals', () => {
+  const rows = [
+    row({ zone: 'ISD', issue_response_datetime: at(2) }),
+    row({ zone: 'ISD', ops_status: 'Completed' }),
+    row({ zone: 'CTG', ops_status: 'In progress' }),
+    row({ zone: 'OSD', ops_status: 'Pending' }),
+    row({ zone: 'Other', ops_status: 'Pending' }), // outside the three report zones
+  ];
+  const report = buildHubReport({ rows, now: new Date('2026-12-01T00:00:00Z') });
+  assert.equal(report.total, 5);
+  assert.deepEqual(report.zones.map((z) => z.zone), ['ISD', 'CTG', 'OSD']);
+  assert.equal(report.zones[0].total, 2);
+  assert.equal(report.zones[0].responded.count, 1);
+  assert.equal(report.zones[1].total, 1);
+  assert.equal(report.zones[1].inProgress.count, 1);
+  assert.equal(report.zones[2].pending.count, 1);
+  // zone rows only cover the three report zones, so their sums may be below the total;
+  // the overall scope must still account for every row.
+  assert.equal(report.overall.total, 5);
+  assert.equal(report.overall.completed.count + report.overall.inProgress.count + report.overall.pending.count, 5);
+  assert.equal(report.generatedAt, '2026-12-01T00:00:00.000Z');
+});
+
+test('feedback breakdown keeps the outcome order and buckets unknowns', () => {
+  const rows = [
+    row({ kam_feedback_status: 'Resolved' }),
+    row({ kam_feedback_status: 'Resolved' }),
+    row({ kam_feedback_status: 'Not Resolved' }),
+    row({ kam_feedback_status: 'Pending' }),
+    row({ kam_feedback_status: null }),
+    row({ kam_feedback_status: 'Brand new status' }),
+  ];
+  const items = feedbackBreakdown(rows);
+  assert.deepEqual(items.map((i) => i.label), [
+    'Resolved', 'Not Resolved', 'Improper Remarks', 'Auto Resolved (HUB No Response)',
+    'Not executed as requested', 'Pending', 'No feedback yet',
+  ]);
+  const byLabel = Object.fromEntries(items.map((i) => [i.label, i]));
+  assert.equal(byLabel.Resolved.count, 2);
+  assert.equal(byLabel.Resolved.pct, 33.3);
+  assert.equal(byLabel['No feedback yet'].count, 2); // null + unknown
+  const sum = items.reduce((n, i) => n + i.count, 0);
+  assert.equal(sum, rows.length);
+});
+
+test('hubRows groups by concern_hub and enriches from hub_master', () => {
+  const rows = [
+    row({ concern_hub: 'Hub A' }),
+    row({ concern_hub: 'Hub A', zone: 'ISD', ops_status: 'Completed' }),
+    row({ concern_hub: 'Hub B', zone: 'CTG' }),
+    row({ concern_hub: null }),
+  ];
+  const hubs = hubRows(rows, [{ hub_name: 'Hub B', zone: 'OSD', division: 'CTG', regional_lead: 'Lead B' }]);
+  const names = hubs.map((h) => h.hub);
+  assert.ok(names.includes('Hub A') && names.includes('Hub B') && names.includes('Unspecified'));
+  const b = hubs.find((h) => h.hub === 'Hub B');
+  assert.equal(b.zone, 'OSD'); // hub_master wins over the issue row
+  assert.equal(b.division, 'CTG');
+  const a = hubs.find((h) => h.hub === 'Hub A');
+  assert.equal(a.total, 2);
+  assert.equal(a.completed.count, 1);
+  // sorted by volume, then name
+  assert.equal(hubs[0].hub, 'Hub A');
+});
+
+test('rankHubs: min volume qualification, fastest on top, slowest at the bottom', () => {
+  const mk = (hub, total, medianH) => ({ hub, zone: 'ISD', total, medianResponseHours: medianH, responded: { count: total, pct: 100 }, completed: { count: 0, pct: 0 }, avgResponseHours: medianH });
+  const hubs = [
+    mk('Fast', 10, 1),
+    mk('Mid', 8, 3),
+    mk('Slow', 12, 9),
+    mk('Slowest', 6, 20),
+    mk('Tiny', 2, 0.5), // below min volume
+    mk('Silent', 9, null), // never responded
+  ];
+  const league = rankHubs(hubs, { minVolume: 5 });
+  assert.equal(league.qualified, 4);
+  assert.equal(league.minVolume, 5);
+  assert.deepEqual(league.top.map((h) => h.hub), ['Fast', 'Mid', 'Slow', 'Slowest']);
+  assert.deepEqual(league.bottom.map((h) => h.hub), ['Slowest', 'Slow', 'Mid', 'Fast']);
+  assert.equal(league.top.length <= 10, true);
+});
+
+test('rankHubs caps both lists at 10 and filterHubsByZone scopes hub tables', () => {
+  const hubs = Array.from({ length: 14 }, (_, i) => ({
+    hub: `Hub ${String(i).padStart(2, '0')}`,
+    zone: i % 2 ? 'ISD' : 'CTG',
+    total: 6,
+    medianResponseHours: 14 - i,
+    responded: { count: 6, pct: 100 },
+    completed: { count: 0, pct: 0 },
+    avgResponseHours: 14 - i,
+  }));
+  const league = rankHubs(hubs, { minVolume: 5 });
+  assert.equal(league.top.length, 10);
+  assert.equal(league.bottom.length, 10);
+  assert.equal(league.top[0].hub, 'Hub 13'); // median 1h is the fastest
+  assert.equal(league.bottom[0].hub, 'Hub 00'); // median 14h is the slowest
+  const isd = filterHubsByZone(hubs, 'ISD');
+  assert.ok(isd.length > 0 && isd.every((h) => h.zone === 'ISD'));
+  assert.equal(filterHubsByZone(hubs, 'All Zones').length, 14);
+  assert.equal(filterHubsByZone(hubs, null).length, 14);
+});
