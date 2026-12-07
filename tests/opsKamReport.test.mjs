@@ -1,0 +1,196 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildOpsKamReport, coverageStats, kamRows, rankKams, scopeStats, validationBreakdown,
+} from '../lib/opsKamReport.mjs';
+
+const T0 = Date.parse('2026-12-01T06:00:00.000Z'); // 12:00 Dhaka
+const iso = (ms) => new Date(T0 + ms).toISOString();
+const MIN = 60000;
+const HOUR = 3600000;
+
+// One ops_issue row: raised at T0 unless overridden.
+const row = (over = {}) => ({
+  issue_id: 'OP-1',
+  raised_at: iso(0),
+  picked_at: null,
+  closed_at: null,
+  issue_status: 'Raised',
+  validation: '',
+  kam_feedback: '',
+  kam_name: 'Kam One',
+  hub_name: 'Hub A',
+  zone: 'ISD',
+  ...over,
+});
+
+test('closed vs open partition: Resolved + Not Resolved close, rest is open with detail lines', () => {
+  const rows = [
+    row({ issue_status: 'Resolved' }),
+    row({ issue_status: 'Not Resolved' }),
+    row({ issue_status: 'Raised' }),
+    row({ issue_status: 'Picked' }),
+    row({ issue_status: 'In Progress' }),
+  ];
+  const s = scopeStats(rows);
+  assert.equal(s.total, 5);
+  assert.equal(s.closed.count, 2);
+  assert.equal(s.closed.pct, 40);
+  assert.equal(s.open.count, 3);
+  assert.equal(s.open.pct, 60);
+  assert.equal(s.closed.count + s.open.count, s.total);
+  assert.deepEqual(s.detail, { raised: 1, picked: 1, inProgress: 1 });
+});
+
+test('a blank status counts as open and lands in the Raised detail line', () => {
+  const s = scopeStats([row({ issue_status: null }), row({ issue_status: 'Resolved' })]);
+  assert.equal(s.open.count, 1);
+  assert.equal(s.detail.raised, 1);
+});
+
+test('pick and close times: minutes for pick, hours for close, bad pairs excluded', () => {
+  const rows = [
+    row({ picked_at: iso(10 * MIN) }),                 // 10m
+    row({ picked_at: iso(50 * MIN) }),                 // 50m
+    row({ picked_at: iso(-5 * MIN) }),                 // before raise → excluded
+    row({ picked_at: 'not-a-date' }),                  // unparseable → excluded
+    row({ closed_at: iso(3 * HOUR) }),                 // 3h
+    row({ closed_at: iso(5 * HOUR) }),                 // 5h
+  ];
+  const s = scopeStats(rows);
+  assert.equal(s.picked.count, 2);
+  assert.equal(s.picked.pct, 33.3);
+  assert.equal(s.avgPickMins, 30);
+  assert.equal(s.medianPickMins, 30);
+  assert.equal(s.avgCloseHours, 4);
+  assert.equal(s.medianCloseHours, 4);
+});
+
+test('an empty scope returns zeros and nulls, never NaN', () => {
+  const s = scopeStats([]);
+  assert.equal(s.total, 0);
+  assert.equal(s.picked.count, 0);
+  assert.equal(s.picked.pct, null);
+  assert.equal(s.avgPickMins, null);
+  assert.equal(s.medianPickMins, null);
+  assert.equal(s.closed.pct, null);
+  assert.equal(s.avgCloseHours, null);
+  assert.deepEqual(s.detail, { raised: 0, picked: 0, inProgress: 0 });
+});
+
+test('validation breakdown keeps the verdict order and buckets blanks as Not set', () => {
+  const rows = [
+    row({ validation: 'Valid' }),
+    row({ validation: 'Valid' }),
+    row({ validation: 'Invalid' }),
+    row({ validation: 'Duplicate' }),
+    row({ validation: 'No proper info' }),
+    row({ validation: '' }),
+    row({ validation: null }),
+  ];
+  const items = validationBreakdown(rows);
+  assert.deepEqual(items.map((i) => i.label), ['Valid', 'Invalid', 'Duplicate', 'No proper info', 'Not set']);
+  const byLabel = Object.fromEntries(items.map((i) => [i.label, i]));
+  assert.equal(byLabel.Valid.count, 2);
+  assert.equal(byLabel.Valid.pct, 28.6);
+  assert.equal(byLabel['Not set'].count, 2);
+  assert.equal(items.reduce((n, i) => n + i.count, 0), rows.length);
+});
+
+test('coverage counts only pick-first-eligible issues (status set, not Raised)', () => {
+  const rows = [
+    row({ issue_status: 'Picked', kam_feedback: 'ok', validation: 'Valid' }), // eligible, both given
+    row({ issue_status: 'Resolved', kam_feedback: '', validation: 'Valid' }), // eligible, feedback missing
+    row({ issue_status: 'Raised', kam_feedback: 'too early', validation: 'x' }), // not eligible
+    row({ issue_status: null, kam_feedback: 'x' }),                            // not eligible
+    row({ issue_status: 'In Progress', kam_feedback: ' note ', validation: '' }), // eligible, feedback only
+  ];
+  const c = coverageStats(rows);
+  assert.equal(c.eligible, 3);
+  assert.equal(c.feedback.given, 2);
+  assert.equal(c.feedback.pct, 66.7);
+  assert.equal(c.validation.given, 2);
+  assert.equal(c.validation.pct, 66.7);
+});
+
+test('kamRows groups by KAM name, blank names become Not set, sorted by volume', () => {
+  const rows = [
+    row({ kam_name: 'Kam One' }),
+    row({ kam_name: 'Kam One' }),
+    row({ kam_name: 'Kam Two' }),
+    row({ kam_name: '  ' }),
+    row({ kam_name: null }),
+  ];
+  const kams = kamRows(rows);
+  // sorted by volume desc then name: Kam One (2) and Not set (2) tie → name order, Kam Two (1) last
+  assert.deepEqual(kams.map((k) => k.kam), ['Kam One', 'Not set', 'Kam Two']);
+  assert.equal(kams[0].total, 2);
+  assert.equal(kams[1].total, 2); // two blanks grouped as 'Not set'
+  assert.equal(kams[2].total, 1);
+});
+
+test('rankKams: min volume + pick-time qualification, fastest on top, slowest at bottom', () => {
+  const mk = (kam, total, medianMins) => ({
+    kam, total, medianPickMins: medianMins, picked: { count: total, pct: 100 },
+    closed: { count: 0, pct: 0 }, avgPickMins: medianMins, open: { count: 0, pct: 0 },
+    coverage: { eligible: 0, feedback: { given: 0, pct: null }, validation: { given: 0, pct: null } },
+  });
+  const kams = [
+    mk('Fast', 10, 5),
+    mk('Mid', 8, 20),
+    mk('Slow', 12, 90),
+    mk('Slowest', 6, 300),
+    mk('Tiny', 2, 1),     // below min volume
+    mk('Unpicked', 9, null), // never picked
+  ];
+  const league = rankKams(kams, { minVolume: 5 });
+  assert.equal(league.qualified, 4);
+  assert.equal(league.minVolume, 5);
+  assert.deepEqual(league.top.map((k) => k.kam), ['Fast', 'Mid', 'Slow', 'Slowest']);
+  assert.deepEqual(league.bottom.map((k) => k.kam), ['Slowest', 'Slow', 'Mid', 'Fast']);
+});
+
+test('rankKams caps both lists at 10', () => {
+  const kams = Array.from({ length: 14 }, (_, i) => ({
+    kam: `KAM ${String(i).padStart(2, '0')}`,
+    total: 6,
+    medianPickMins: 14 - i,
+    picked: { count: 6, pct: 100 },
+    closed: { count: 0, pct: 0 },
+    avgPickMins: 14 - i,
+    open: { count: 0, pct: 0 },
+    coverage: { eligible: 0, feedback: { given: 0, pct: null }, validation: { given: 0, pct: null } },
+  }));
+  const league = rankKams(kams, { minVolume: 5 });
+  assert.equal(league.top.length, 10);
+  assert.equal(league.bottom.length, 10);
+  assert.equal(league.top[0].kam, 'KAM 13'); // 1 minute = fastest
+  assert.equal(league.bottom[0].kam, 'KAM 00'); // 14 minutes = slowest
+});
+
+test('buildOpsKamReport splits by zone with per-zone validation and coverage', () => {
+  const rows = [
+    row({ zone: 'ISD', issue_status: 'Resolved', picked_at: iso(10 * MIN), validation: 'Valid', kam_feedback: 'ok' }),
+    row({ zone: 'ISD', issue_status: 'Raised' }),
+    row({ zone: 'CTG', issue_status: 'In Progress', picked_at: iso(30 * MIN) }),
+    row({ zone: 'OSD', issue_status: 'Not Resolved', kam_name: 'Kam Two' }),
+    row({ zone: 'Other', issue_status: 'Resolved' }), // outside the three report zones
+  ];
+  const report = buildOpsKamReport({ rows, range: { from: '2026-12-01', to: '2026-12-07' }, now: new Date('2026-12-07T00:00:00Z') });
+  assert.equal(report.total, 5);
+  assert.deepEqual(report.zones.map((z) => z.zone), ['ISD', 'CTG', 'OSD']);
+  assert.equal(report.zones[0].total, 2);
+  assert.equal(report.zones[0].closed.count, 1);
+  assert.equal(report.zones[0].picked.count, 1);
+  assert.equal(report.zones[0].medianPickMins, 10);
+  assert.equal(report.zones[1].open.count, 1);
+  assert.equal(report.zones[1].detail.inProgress, 1);
+  assert.equal(report.zones[2].closed.count, 1);
+  assert.equal(report.zones[2].validation.find((v) => v.label === 'Not set').count, 1);
+  // overall accounts for every row, including zones outside the three
+  assert.equal(report.overall.total, 5);
+  assert.equal(report.overall.closed.count + report.overall.open.count, 5);
+  assert.deepEqual(report.range, { from: '2026-12-01', to: '2026-12-07' });
+  assert.equal(report.generatedAt, '2026-12-07T00:00:00.000Z');
+  assert.equal(report.kams.length, 2); // Kam One (4) + Kam Two (1)
+});
