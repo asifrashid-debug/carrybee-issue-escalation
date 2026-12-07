@@ -62,16 +62,29 @@ export async function GET(req) {
   await upsertConfig(sb, RUN_KEY, { started_at: startedAt, schedule, status: 'sweeping' },
     'Last Vercel Cron sheet row sweep invocation');
 
-  // PostgREST caps unbounded selects at 1000 rows; the archived set is larger than that,
-  // so ask for the full list explicitly or rows beyond the first page are never classified.
-  const { data: archivedRows, error: archivedError } = await sb.from('escalations')
-    .select('issue_id').eq('is_archived', true).limit(10000);
+  // Supabase's PostgREST hard-caps any single response at db-max-rows (1000 by default) and
+  // silently clamps a client .limit(n) down to that ceiling — a single select can never see
+  // the whole archived set. Page through it with range() + a stable order instead; the cap
+  // applies to rows per request, not to the offset, so pages of 1000 walk past it.
+  const archivedIds = new Set();
+  const PAGE_SIZE = 1000;
+  const MAX_PAGES = 100;
+  let archivedError = null;
+  for (let page = 0; page < MAX_PAGES; page += 1) {
+    const from = page * PAGE_SIZE;
+    const { data, error } = await sb.from('escalations')
+      .select('issue_id').eq('is_archived', true)
+      .order('issue_id', { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) { archivedError = error; break; }
+    for (const row of data || []) archivedIds.add(row.issue_id);
+    if (!data || data.length < PAGE_SIZE) break;
+  }
   if (archivedError) {
     const payload = { started_at: startedAt, finished_at: new Date().toISOString(), status: 'error', error: archivedError.message };
     await upsertConfig(sb, RUN_KEY, payload, 'Last Vercel Cron sheet row sweep invocation');
     return NextResponse.json({ ok: false, ...payload }, { status: 500 });
   }
-  const archivedIds = new Set((archivedRows || []).map((row) => row.issue_id));
 
   const inventory = inventorySheetIds();
   const sheets = [];
