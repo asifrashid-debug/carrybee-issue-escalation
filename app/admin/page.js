@@ -170,8 +170,9 @@ function KamFunnelPanel() {
   );
 }
 
-// Data Archive (super admin): pick a Dhaka-day range, archive those issues out of the tracker, analytics,
-// reports and sheet syncs, and read the archived rows back here. Nothing is deleted — is_archived only.
+// Data Archive (super admin): pick a Dhaka-day range, archive those issues out of the tracker,
+// analytics, reports and sheet syncs, and read the archived rows back here. DB rows are kept
+// (flagged is_archived); their rows are deleted from every sheet that shows them.
 function ArchivePanel() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -203,7 +204,7 @@ function ArchivePanel() {
       const r = await fetch('/api/admin/archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'archive', from, to }) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Archive failed.');
-      setMsg({ kind: 'ok', text: `Archived ${fmtN(j.archived)} issues · ${fmtN(j.blank_jobs)} sheet rows queued for blanking.` });
+      setMsg({ kind: 'ok', text: `Archived ${fmtN(j.archived)} issues · ${fmtN(j.blank_jobs)} sheet rows queued for deletion.` });
       await loadPreview();
     } catch (e) {
       setMsg({ kind: 'bad', text: e.message || 'Archive failed.' });
@@ -213,12 +214,12 @@ function ArchivePanel() {
   }
 
   // Stop/undo an archive: with dates set it unarchives that range; with both dates empty it
-  // unarchives everything currently archived. Sheet rows that were blanked are re-queued to be written back.
+  // unarchives everything currently archived. Sheet rows that were deleted are re-queued to be written back.
   async function runUnarchive() {
     const scoped = from && to;
     const ok = window.confirm(scoped
-      ? `Unarchive every issue submitted ${from} to ${to} (Dhaka days)? They return to the tracker, and blanked sheet rows are queued to be written back.`
-      : 'Unarchive ALL currently archived issues? They return to the tracker, and every blanked sheet row is queued to be written back.');
+      ? `Unarchive every issue submitted ${from} to ${to} (Dhaka days)? They return to the tracker, and deleted sheet rows are queued to be written back.`
+      : 'Unarchive ALL currently archived issues? They return to the tracker, and every deleted sheet row is queued to be written back.');
     if (!ok) return;
     setBusy(true);
     setMsg(null);
@@ -229,7 +230,7 @@ function ArchivePanel() {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || 'Unarchive failed.');
       const parts = [`Unarchived ${fmtN(j.unarchived)} issues`];
-      if (j.blank_jobs_cancelled) parts.push(`${fmtN(j.blank_jobs_cancelled)} pending blanks cancelled`);
+      if (j.blank_jobs_cancelled) parts.push(`${fmtN(j.blank_jobs_cancelled)} pending sheet deletions cancelled`);
       if (j.restore_jobs) parts.push(`${fmtN(j.restore_jobs)} sheet rows queued for restore`);
       setMsg({ kind: 'ok', text: `${parts.join(' · ')}. Restored rows appear in their sheets over the next few queue-drain minutes.` });
       await loadPreview();
@@ -243,7 +244,7 @@ function ArchivePanel() {
   return (
     <div>
       <div className="box" style={{ marginBottom: 12 }}>
-        <b>Archive a date range.</b> Archived issues leave the tracker, analytics, reports and sheet syncs. Their sheet rows are blanked in place, so row numbers below stay valid. Nothing is deleted — archived data stays in the database and in this list. <b>Unarchive</b> undoes it: with dates it restores that range, with both dates empty it restores everything currently archived.
+        <b>Archive a date range.</b> Archived issues leave the tracker, analytics, reports and sheet syncs, and their rows are <b>deleted from every sheet</b> (hub, division, IR, Central Sort, TNL). Nothing is deleted from the database — archived rows stay flagged and readable here and in the DB. <b>Unarchive</b> undoes it: with dates it restores that range, with both dates empty it restores everything currently archived (their sheet rows are written back).
       </div>
       <div className="grid g4" role="group" aria-label="Archive range" style={{ marginBottom: 12 }}>
         <Field id="arch-from" label="From (Dhaka)" required><input id="arch-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>

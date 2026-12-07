@@ -95,6 +95,10 @@ test('admin Data Archive archives a Dhaka-day range out of the tracker and sheet
   assert.equal((route.match(/requireRole\(auth\.user, \['admin'\]\)/g) || []).length, 2);
   assert.match(route, /update\(\{ is_archived: true \}\)/);
   assert.match(route, /blank: true/);
+  // Archive reaches every sheet that shows the issue: hub, division, IR and the route sheets.
+  assert.match(route, /divisionSheetId/);
+  assert.match(route, /'division', \{ blank: true \}/);
+  assert.match(route, /e\.route_hub !== false/);
   assert.match(route, /readAllPages/);
   // Archived rows stay readable here.
   assert.match(route, /archived_rows/);
@@ -140,15 +144,21 @@ test('active queue excludes resolved issues; Resolved view separates them; bulk 
   assert.match(page, /Mark resolved/);
 });
 
-test('sheet layer keeps archived issues out and blanks their rows in place', () => {
+test('sheet layer keeps archived issues out and deletes their rows by Issue ID', () => {
   const jobs = read('lib/sheetJobs.js');
   assert.match(jobs, /payload\?\.blank/);
-  assert.match(jobs, /clearSheetRow/);
+  assert.match(jobs, /removeIssueRow/);
   assert.match(jobs, /skipped_archived/);
+  // Division sheets are archive targets too (OSD issues live on them).
+  assert.match(jobs, /target === 'division'/);
+  assert.match(jobs, /blankTargetSheetId/);
   const sheets = read('lib/sheets.js');
-  assert.match(sheets, /export async function clearSheetRow/);
-  // values.clear, not delete: row numbers below stay valid.
-  assert.match(sheets, /values\.clear/);
+  assert.match(sheets, /export async function removeIssueRow/);
+  // The row is located by Issue ID and removed with deleteDimension — never by a stored row
+  // number (deletions shift the rows below, so stored numbers go stale).
+  assert.match(sheets, /deleteDimension/);
+  assert.match(sheets, /findIssueRow\(read\.data\.values \|\| \[\], issueId\)/);
+  assert.doesNotMatch(sheets, /export async function clearSheetRow/);
   assert.match(sheets, /if \(input\.is_archived\) return \{ row: input\.sheet_row_number \?\? null, action: 'skipped' \};/);
   const queue = read('lib/sheetQueue.mjs');
   assert.match(queue, /extra = \{\}/);
