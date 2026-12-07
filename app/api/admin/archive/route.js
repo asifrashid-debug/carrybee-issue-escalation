@@ -5,6 +5,7 @@ import { resolveRange, rangeBounds } from '../../../../lib/dateRange';
 import { sheetIdForZone } from '../../../../lib/sheets';
 import { irSheetId } from '../../../../lib/irSheet';
 import { sortTnlSheetId } from '../../../../lib/sortTnlRoutes.mjs';
+import { divisionSheetId } from '../../../../lib/divisionRows.mjs';
 import { enqueueSheetJob } from '../../../../lib/sheetQueue.mjs';
 import { readAllPages } from '../../../../lib/pagination.mjs';
 
@@ -12,9 +13,10 @@ export const dynamic = 'force-dynamic';
 
 // Admin & Masters → Data Archive (super admin only).
 // Archiving sets is_archived for every issue submitted in a Dhaka-day range: the tracker, analytics,
-// reports and exports all skip archived rows, and the stored sheet rows are queued to be blanked.
-// Archived data stays in the database and stays readable here.
-const ROW_COLS = 'issue_id,submitted_at,zone,concern_hub,issue_status,ops_issue_status,sheet_row_number,ir_sheet_row,central_sort_sheet_row,tnl_sheet_row';
+// reports and exports all skip archived rows, and the issue's rows are queued for DELETION on every
+// sheet that shows it (hub, division, IR, Central Sort, TNL). DB rows are kept, flagged is_archived,
+// so Unarchive can restore them.
+const ROW_COLS = 'issue_id,submitted_at,zone,division,concern_hub,issue_status,ops_issue_status,sheet_row_number,ir_sheet_row,central_sort_sheet_row,tnl_sheet_row';
 const SAMPLE = 100;
 const CHUNK = 500;
 
@@ -126,6 +128,7 @@ async function unarchive(sb, rb) {
     if (!row) continue;
     const sid = p.target === 'hub' ? sheetIdForZone(row.zone)
       : p.target === 'ir' ? irSheetId()
+      : p.target === 'division' ? divisionSheetId(row.division)
       : sortTnlSheetId(p.target);
     if (!sid) continue;
     if ((await enqueueSheetJob(sb, row, sid, p.target)).queued) restoreJobs++;
@@ -178,11 +181,15 @@ export async function POST(req) {
     if (error) return NextResponse.json({ error: `Archive write failed: ${error.message}` }, { status: 500 });
   }
 
-  // Queue one blank job per stored sheet row; the cron queue drain clears them row by row.
+  // Queue one delete job per stored sheet row; the cron queue drain removes them row by row.
+  // Rows are located by Issue ID at write time, so no stored row number has to be current.
   let blankJobs = 0;
   for (const e of targets) {
-    if (e.sheet_row_number && e.zone && sheetIdForZone(e.zone)) {
+    if (e.zone && sheetIdForZone(e.zone) && e.route_hub !== false) {
       if ((await enqueueSheetJob(sb, e, sheetIdForZone(e.zone), 'hub', { blank: true })).queued) blankJobs++;
+    }
+    if (e.zone === 'OSD' && e.division && divisionSheetId(e.division)) {
+      if ((await enqueueSheetJob(sb, e, divisionSheetId(e.division), 'division', { blank: true })).queued) blankJobs++;
     }
     if (e.ir_sheet_row && irSheetId()) {
       if ((await enqueueSheetJob(sb, e, irSheetId(), 'ir', { blank: true })).queued) blankJobs++;
