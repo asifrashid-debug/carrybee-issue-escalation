@@ -1,7 +1,8 @@
 'use client';
 import { useEffect, useMemo, useState } from 'react';
-import { fmtN } from '../../components/cw/format';
+import { fmtN, fmtH, fmtPct } from '../../components/cw/format';
 import { formatDhaka } from '../../lib/time';
+import { REPORT_ZONES, filterHubsByZone, rankHubs } from '../../lib/hubReport.mjs';
 
 const TABS = [
   { key: 'hubs', label: 'Hub Master' },
@@ -9,6 +10,7 @@ const TABS = [
   { key: 'users', label: 'Users & RBAC' },
   { key: 'sla', label: 'SLA & Policy' },
   { key: 'kam', label: 'KAM Funnel' },
+  { key: 'report', label: 'Hub Report' },
   { key: 'archive', label: 'Data Archive' },
 ];
 const SHEET_LINK_DEFAULT = 'https://docs.google.com/spreadsheets/d/1YBOhdN5r6dPFfYg19ebSEsu0I0_cusZ-HrWVAgbm6UE/edit';
@@ -279,6 +281,269 @@ function ArchivePanel() {
             </tbody>
           </table>
           {preview?.truncated && <p className="muted small">Showing the newest {rows.length} of {fmtN(preview.archived_count)} archived issues in this range.</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// "n (pct%)" cell for the report tables — one helper keeps every table in the same format.
+const np = (s) => (!s ? '—' : `${fmtN(s.count)}${s.pct == null ? '' : ` (${s.pct}%)`}`);
+
+function csvCell(v) {
+  const s = String(v ?? '');
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+// CSV export of exactly what the report shows: meta, zone summary, feedback split,
+// top/bottom hubs and the zone-scoped hub scorecard.
+function buildHubReportCsv(report, zone, hubsScoped, league) {
+  const L = [];
+  const push = (...cells) => L.push(cells);
+  const npCsv = (s) => (!s ? '' : `${s.count} (${s.pct == null ? '' : s.pct}%)`);
+  push('Hub performance report');
+  push('Generated (UTC)', report.generatedAt);
+  push('Range', report.range ? `${report.range.from} to ${report.range.to} (Dhaka days)` : 'All time');
+  push('Hub tables zone scope', zone);
+  push('');
+  push('Zone-wise summary');
+  push('Zone', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Open', 'Closed', 'Completed', 'In progress', 'Pending');
+  for (const z of [...report.zones, { zone: 'All', ...report.overall }]) {
+    push(z.zone, z.total, npCsv(z.responded), z.avgResponseHours ?? '', z.medianResponseHours ?? '',
+      npCsv(z.open), npCsv(z.closed), npCsv(z.completed), npCsv(z.inProgress), npCsv(z.pending));
+  }
+  push('');
+  push('KAM feedback (count · percentage of issues in scope)');
+  push('Feedback status', 'ISD', 'CTG', 'OSD', 'All');
+  for (const f of report.overall.feedback) {
+    const cell = (arr) => { const hit = (arr || []).find((x) => x.label === f.label); return hit ? npCsv(hit) : '0 (0%)'; };
+    push(f.label, ...report.zones.map((z) => cell(z.feedback)), cell(report.overall.feedback));
+  }
+  push('');
+  push(`Top 10 best performing hubs (median first response, ${league.minVolume}+ issues)`);
+  push('Rank', 'Hub', 'Zone', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Completed');
+  league.top.forEach((h, i) => push(i + 1, h.hub, h.zone || '', h.total, npCsv(h.responded),
+    h.avgResponseHours ?? '', h.medianResponseHours ?? '', npCsv(h.completed)));
+  push('');
+  push(`Top 10 worst performing hubs (median first response, ${league.minVolume}+ issues)`);
+  push('Rank', 'Hub', 'Zone', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Completed');
+  league.bottom.forEach((h, i) => push(i + 1, h.hub, h.zone || '', h.total, npCsv(h.responded),
+    h.avgResponseHours ?? '', h.medianResponseHours ?? '', npCsv(h.completed)));
+  push('');
+  push('Hub scorecard');
+  push('Hub', 'Zone', 'Division', 'Issues', 'Responded', 'Avg response (h)', 'Median response (h)', 'Open', 'Completed', 'In progress', 'Pending');
+  for (const h of hubsScoped) {
+    push(h.hub, h.zone || '', h.division || '', h.total, npCsv(h.responded),
+      h.avgResponseHours ?? '', h.medianResponseHours ?? '',
+      npCsv(h.open), npCsv(h.completed), npCsv(h.inProgress), npCsv(h.pending));
+  }
+  return L.map((row) => row.map(csvCell).join(',')).join('\n');
+}
+
+// Hub Report (super admin): fetches /api/admin/hub-report for a Dhaka-day range and renders
+// counts + percentages for response, ops status and KAM feedback, split by zone, plus the
+// top/bottom 10 hubs and the full scorecard. Empty dates mean all time.
+function HubReportPanel() {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [zone, setZone] = useState('All Zones');
+  const [report, setReport] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+
+  async function generate() {
+    if ((from && !to) || (!from && to)) {
+      setMsg({ kind: 'bad', text: 'Pick both dates, or leave both empty for all time.' });
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const qs = new URLSearchParams();
+      if (from && to) { qs.set('from', from); qs.set('to', to); }
+      const r = await fetch(`/api/admin/hub-report${qs.toString() ? `?${qs}` : ''}`, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Report failed.');
+      setReport(j);
+      setMsg({ kind: 'ok', text: `Report ready · ${fmtN(j.total)} issues · ${j.range ? `${j.range.from} to ${j.range.to}` : 'all time'} (Dhaka days).` });
+    } catch (e) {
+      setMsg({ kind: 'bad', text: String(e.message || e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadCsv() {
+    if (!report) return;
+    const hubsScoped = filterHubsByZone(report.hubs, zone);
+    const league = rankHubs(hubsScoped);
+    const csv = buildHubReportCsv(report, zone, hubsScoped, league);
+    const name = `hub-report_${from || 'all'}_${to || 'all'}_${zone.replace(/\s+/g, '-').toLowerCase()}.csv`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const hubsScoped = report ? filterHubsByZone(report.hubs, zone) : [];
+  const league = report ? rankHubs(hubsScoped) : null;
+  const leagueEmpty = league && league.top.length === 0;
+
+  return (
+    <div>
+      <div className="box" style={{ marginBottom: 12 }}>
+        <b>Hub performance report.</b> Every metric as a count and a percentage, split by zone (<b>ISD · CTG · OSD</b>): response rate and response time, open / completed / pending (ops partition: Completed · In progress · Pending + Critical), and KAM-feedback-wise outcomes. Top/bottom 10 hubs are ranked by median first-response time and need <b>5+ issues</b> in range. Archived issues are excluded; empty dates mean all time.
+      </div>
+      <div className="grid g4" role="group" aria-label="Report controls" style={{ marginBottom: 12 }}>
+        <Field id="hr-from" label="From (Dhaka)"><input id="hr-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field id="hr-to" label="To (Dhaka)"><input id="hr-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        <div className="field">
+          <label htmlFor="hr-zone-seg">Hub tables · zone</label>
+          <div id="hr-zone-seg" className="seg" role="group" aria-label="Zone scope for hub tables" style={{ alignSelf: 'flex-start' }}>
+            {['All Zones', ...REPORT_ZONES].map((z) => (
+              <span key={z} role="button" tabIndex={0} aria-pressed={zone === z} className={zone === z ? 'on' : ''}
+                onClick={() => setZone(z)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setZone(z); } }}>
+                {z}
+              </span>
+            ))}
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', paddingBottom: 2, flexWrap: 'wrap' }}>
+          <button type="button" className="btn bee" disabled={busy} onClick={generate}>{busy ? 'Generating…' : 'Generate report'}</button>
+          <button type="button" className="btn" disabled={!report} onClick={downloadCsv}>Download CSV</button>
+        </div>
+      </div>
+      {msg && <div className={`box ${msg.kind === 'ok' ? 'box-ok' : 'box-bad'}`} role={msg.kind === 'ok' ? 'status' : 'alert'} style={{ marginBottom: 12 }}>{msg.text}</div>}
+
+      {report && (
+        <div>
+          <div className="kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', marginBottom: 12 }}>
+            <div className="kpi"><div className="lab">Issues in range</div><div className="num">{fmtN(report.total)}</div><div className="delta muted">{report.range ? `${report.range.from} → ${report.range.to}` : 'all time'} · non-archived</div></div>
+            <div className="kpi"><div className="lab">Responded</div><div className="num">{fmtN(report.overall.responded.count)}</div><div className="delta muted">{fmtPct(report.overall.responded.pct)} of issues · avg {fmtH(report.overall.avgResponseHours)} · median {fmtH(report.overall.medianResponseHours)}</div></div>
+            <div className="kpi"><div className="lab">Open</div><div className="num">{fmtN(report.overall.open.count)}</div><div className="delta muted">{fmtPct(report.overall.open.pct)} · issue not Closed</div></div>
+            <div className="kpi"><div className="lab">Completed</div><div className="num">{fmtN(report.overall.completed.count)}</div><div className="delta muted">{fmtPct(report.overall.completed.pct)} · ops_status Completed</div></div>
+            <div className="kpi"><div className="lab">Pending</div><div className="num">{fmtN(report.overall.pending.count)}</div><div className="delta muted">{fmtPct(report.overall.pending.pct)} · Pending + Critical</div></div>
+          </div>
+
+          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Zone-wise summary</h2><small>count · percentage of the zone&apos;s issues · all time or your range</small></div></div>
+          <div style={{ overflowX: 'auto', marginBottom: 12 }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Zone</th><th>Issues</th><th>Responded</th><th>Avg response</th><th>Median response</th>
+                  <th>Open</th><th>Closed</th><th>Completed</th><th>In progress</th><th>Pending</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...report.zones, { zone: 'All', ...report.overall }].map((z) => (
+                  <tr key={z.zone}>
+                    <td><b>{z.zone}</b></td>
+                    <td className="mono">{fmtN(z.total)}</td>
+                    <td className="mono">{np(z.responded)}</td>
+                    <td className="mono">{fmtH(z.avgResponseHours)}</td>
+                    <td className="mono">{fmtH(z.medianResponseHours)}</td>
+                    <td className="mono">{np(z.open)}</td>
+                    <td className="mono">{np(z.closed)}</td>
+                    <td className="mono">{np(z.completed)}</td>
+                    <td className="mono">{np(z.inProgress)}</td>
+                    <td className="mono">{np(z.pending)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="grid g2" style={{ marginBottom: 12 }}>
+            <div>
+              <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Top 10 best performing hubs</h2><small>fastest median first response · {league.minVolume}+ issues · zone scope applies</small></div></div>
+              {leagueEmpty ? <div className="empty">No hub has {league.minVolume}+ issues with a response in this scope.</div> : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table>
+                    <thead><tr><th>#</th><th>Hub</th><th>Zone</th><th>Issues</th><th>Responded</th><th>Avg</th><th>Median</th><th>Completed</th></tr></thead>
+                    <tbody>
+                      {league.top.map((h, i) => (
+                        <tr key={h.hub}>
+                          <td className="mono">{i + 1}</td><td><b>{h.hub}</b></td><td>{h.zone || '—'}</td>
+                          <td className="mono">{fmtN(h.total)}</td><td className="mono">{np(h.responded)}</td>
+                          <td className="mono">{fmtH(h.avgResponseHours)}</td><td className="mono">{fmtH(h.medianResponseHours)}</td>
+                          <td className="mono">{np(h.completed)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+            <div>
+              <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Top 10 worst performing hubs</h2><small>slowest median first response · {league.minVolume}+ issues · zone scope applies</small></div></div>
+              {leagueEmpty ? <div className="empty">No hub qualifies in this scope.</div> : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table>
+                    <thead><tr><th>#</th><th>Hub</th><th>Zone</th><th>Issues</th><th>Responded</th><th>Avg</th><th>Median</th><th>Completed</th></tr></thead>
+                    <tbody>
+                      {league.bottom.map((h, i) => (
+                        <tr key={h.hub}>
+                          <td className="mono">{i + 1}</td><td><b>{h.hub}</b></td><td>{h.zone || '—'}</td>
+                          <td className="mono">{fmtN(h.total)}</td><td className="mono">{np(h.responded)}</td>
+                          <td className="mono">{fmtH(h.avgResponseHours)}</td><td className="mono">{fmtH(h.medianResponseHours)}</td>
+                          <td className="mono">{np(h.completed)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>KAM feedback-wise data</h2><small>count · percentage of each zone&apos;s issues</small></div></div>
+          <div style={{ overflowX: 'auto', marginBottom: 12 }}>
+            <table>
+              <thead><tr><th>Feedback status</th><th>ISD</th><th>CTG</th><th>OSD</th><th>All</th></tr></thead>
+              <tbody>
+                {report.overall.feedback.map((f) => (
+                  <tr key={f.label}>
+                    <td><b>{f.label}</b></td>
+                    {report.zones.map((z) => {
+                      const hit = z.feedback.find((x) => x.label === f.label);
+                      return <td key={z.zone} className="mono">{np(hit)}</td>;
+                    })}
+                    <td className="mono">{np(f)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Hub scorecard</h2><small>{fmtN(hubsScoped.length)} hubs with issues · sorted by volume · zone scope applies</small></div></div>
+          <div style={{ overflowX: 'auto' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Hub</th><th>Zone</th><th>Division</th><th>Issues</th><th>Responded</th>
+                  <th>Avg response</th><th>Median response</th><th>Open</th><th>Completed</th><th>In progress</th><th>Pending</th>
+                </tr>
+              </thead>
+              <tbody>
+                {hubsScoped.length === 0 && <tr><td colSpan={11}><div className="empty">No hubs in this zone scope.</div></td></tr>}
+                {hubsScoped.map((h) => (
+                  <tr key={h.hub}>
+                    <td><b>{h.hub}</b>{h.regionalLead ? <div className="muted small">{h.regionalLead}</div> : null}</td>
+                    <td>{h.zone || '—'}</td><td>{h.division || '—'}</td>
+                    <td className="mono">{fmtN(h.total)}</td><td className="mono">{np(h.responded)}</td>
+                    <td className="mono">{fmtH(h.avgResponseHours)}</td><td className="mono">{fmtH(h.medianResponseHours)}</td>
+                    <td className="mono">{np(h.open)}</td><td className="mono">{np(h.completed)}</td>
+                    <td className="mono">{np(h.inProgress)}</td><td className="mono">{np(h.pending)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="note">Response time = submitted → first layer response. Open = issue_status not Closed (Reopened included). Completed / In progress / Pending split by ops_status and never overlap. Percentages are of the scope&apos;s issues and round to one decimal.</p>
         </div>
       )}
     </div>
@@ -584,6 +849,7 @@ export default function Admin() {
         )}
 
         {tab === 'kam' && <KamFunnelPanel />}
+        {tab === 'report' && <HubReportPanel />}
         {tab === 'archive' && <ArchivePanel />}
       </div>
       <p className="note2">Last loaded {loadedAt ? formatDhaka(loadedAt) : '—'} (Dhaka). Refresh to see the latest masters.</p>
