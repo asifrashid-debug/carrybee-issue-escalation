@@ -355,6 +355,49 @@ function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped = [], r
 // counts + percentages for response, ops status and KAM feedback, split by zone, plus the
 // top/bottom 10 hubs, hub-wise blank-layer no-response and re-escalated counts, and the
 // full scorecard. Empty dates mean all time.
+// The report follows the tracker's own theme toggle (html[data-theme]) so the .hr
+// tokens switch with the rest of the app, not just the OS setting.
+function useHtmlTheme() {
+  const [theme, setTheme] = useState('light');
+  useEffect(() => {
+    const el = document.documentElement;
+    const sync = () => setTheme(el.getAttribute('data-theme') || 'light');
+    sync();
+    const mo = new MutationObserver(sync);
+    mo.observe(el, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => mo.disconnect();
+  }, []);
+  return theme;
+}
+
+const HR_ZONE_COLOR = { ISD: 'var(--hr-chart-1)', CTG: 'var(--hr-chart-2)', OSD: 'var(--hr-chart-3)', All: 'var(--hr-fg)' };
+
+// Minimal horizontal bar chart in the report's own SVG style (no chart library).
+function HrBars({ rows }) {
+  const W = 580; const labelW = 92; const valueW = 100;
+  const barMax = W - labelW - valueW;
+  const rowH = 30; const pad = 6;
+  const H = rows.length * rowH + pad * 2;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={rows.map((r) => `${r.label}: ${r.text}`).join('; ')}>
+      {rows.map((r, i) => {
+        const y = pad + i * rowH;
+        const pct = Number.isFinite(r.pct) ? Math.max(0, Math.min(100, r.pct)) : 0;
+        return (
+          <g key={r.label}>
+            <text x="0" y={y + 15}>{r.label}</text>
+            <rect x={labelW} y={y + 5} width={barMax} height="14" rx="4" fill="var(--hr-grid)" />
+            <rect x={labelW} y={y + 5} width={(pct / 100) * barMax} height="14" rx="4" fill={r.color}>
+              <title>{`${r.label}: ${r.text}`}</title>
+            </rect>
+            <text x={labelW + barMax + 8} y={y + 15} className="hr-lab-strong">{r.text}</text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
 function HubReportPanel() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -405,13 +448,41 @@ function HubReportPanel() {
   const rescScoped = report ? filterHubsByZone(report.reescalated || [], zone) : [];
   const league = report ? rankHubs(hubsScoped) : null;
   const leagueEmpty = league && league.top.length === 0;
+  const zoneCards = report ? [...report.zones, { zone: 'All', ...report.overall }] : [];
+  const respRows = zoneCards.map((z) => ({
+    label: z.zone,
+    pct: z.responded.pct ?? 0,
+    text: z.responded.pct == null ? '—' : `${fmtPct(z.responded.pct)} · ${fmtN(z.responded.count)}/${fmtN(z.total)}`,
+    color: HR_ZONE_COLOR[z.zone] || 'var(--hr-fg)',
+  }));
+  const opsBucket = (label, s, color) => ({
+    label, pct: s.pct ?? 0, text: `${fmtN(s.count)} · ${fmtPct(s.pct)}`, color,
+  });
+  const opsRows = report ? [
+    opsBucket('Completed', report.overall.completed, 'var(--hr-ok)'),
+    opsBucket('In progress', report.overall.inProgress, 'var(--hr-chart-4)'),
+    opsBucket('Pending', report.overall.pending, 'var(--hr-warn)'),
+  ] : [];
+  const rPct = report ? report.overall.responded.pct : null;
+  const respAccent = rPct == null ? '' : rPct >= 70 ? 'hr-kpi--good' : rPct < 50 ? 'hr-kpi--bad' : '';
+  const pendingAccent = report && report.overall.pending.count > 0 ? 'hr-kpi--bad' : '';
+  const theme = useHtmlTheme();
 
   return (
-    <div>
-      <div className="box" style={{ marginBottom: 12 }}>
-        <b>Hub performance report.</b> Every metric as a count and a percentage, split by zone (<b>ISD · CTG · OSD</b>): response rate and response time, open / completed / pending (ops partition: Completed · In progress · Pending + Critical), KAM-feedback-wise outcomes, plus hub-wise <b>blank-layer no-response</b> (Layer 1/2/3) and <b>re-escalated</b> counts. Top/bottom 10 hubs are ranked by median first-response time and need <b>5+ issues</b> in range. Archived issues are excluded; empty dates mean all time.
-      </div>
-      <div className="grid g4" role="group" aria-label="Report controls" style={{ marginBottom: 12 }}>
+    <div className="hr" data-theme={theme}>
+      <p className="hr-eyebrow">Admin · Hub analytics</p>
+      <h1 className="hr-title">Hub performance report</h1>
+      <p className="hr-scope">
+        {report?.range ? `${report.range.from} → ${report.range.to} (Dhaka days)` : 'All time'} · zone scope: {zone}
+        {report ? ` · generated ${formatDhaka(report.generatedAt)} (Dhaka)` : ''}
+      </p>
+      <p className="hr-lede">
+        Every metric as a count and a percentage, split by zone (<b>ISD · CTG · OSD</b>): response rate and response time,
+        the ops partition (Completed · In progress · Pending + Critical), KAM-feedback outcomes, hub-wise
+        <b> blank-layer no-response</b> (Layer 1/2/3) and <b>re-escalated</b> counts. Top/bottom 10 hubs are ranked by
+        median first-response time and need <b>5+ issues</b> in range. Archived issues are excluded; empty dates mean all time.
+      </p>
+      <div className="hr-controls" role="group" aria-label="Report controls">
         <Field id="hr-from" label="From (Dhaka)"><input id="hr-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
         <Field id="hr-to" label="To (Dhaka)"><input id="hr-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
         <div className="field">
@@ -435,167 +506,230 @@ function HubReportPanel() {
 
       {report && (
         <div>
-          <div className="kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', marginBottom: 12 }}>
-            <div className="kpi"><div className="lab">Issues in range</div><div className="num">{fmtN(report.total)}</div><div className="delta muted">{report.range ? `${report.range.from} → ${report.range.to}` : 'all time'} · non-archived</div></div>
-            <div className="kpi"><div className="lab">Responded</div><div className="num">{fmtN(report.overall.responded.count)}</div><div className="delta muted">{fmtPct(report.overall.responded.pct)} of issues · avg {fmtH(report.overall.avgResponseHours)} · median {fmtH(report.overall.medianResponseHours)}</div></div>
-            <div className="kpi"><div className="lab">Open</div><div className="num">{fmtN(report.overall.open.count)}</div><div className="delta muted">{fmtPct(report.overall.open.pct)} · issue not Closed</div></div>
-            <div className="kpi"><div className="lab">Completed</div><div className="num">{fmtN(report.overall.completed.count)}</div><div className="delta muted">{fmtPct(report.overall.completed.pct)} · ops_status Completed</div></div>
-            <div className="kpi"><div className="lab">Pending</div><div className="num">{fmtN(report.overall.pending.count)}</div><div className="delta muted">{fmtPct(report.overall.pending.pct)} · Pending + Critical</div></div>
-          </div>
-
-          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Zone-wise summary</h2><small>count · percentage of the zone&apos;s issues · all time or your range</small></div></div>
-          <div style={{ overflowX: 'auto', marginBottom: 12 }}>
-            <table>
-              <thead>
-                <tr>
-                  <th>Zone</th><th>Issues</th><th>Responded</th><th>Avg response</th><th>Median response</th>
-                  <th>Open</th><th>Closed</th><th>Completed</th><th>In progress</th><th>Pending</th>
-                </tr>
-              </thead>
-              <tbody>
-                {[...report.zones, { zone: 'All', ...report.overall }].map((z) => (
-                  <tr key={z.zone}>
-                    <td><b>{z.zone}</b></td>
-                    <td className="mono">{fmtN(z.total)}</td>
-                    <td className="mono">{np(z.responded)}</td>
-                    <td className="mono">{fmtH(z.avgResponseHours)}</td>
-                    <td className="mono">{fmtH(z.medianResponseHours)}</td>
-                    <td className="mono">{np(z.open)}</td>
-                    <td className="mono">{np(z.closed)}</td>
-                    <td className="mono">{np(z.completed)}</td>
-                    <td className="mono">{np(z.inProgress)}</td>
-                    <td className="mono">{np(z.pending)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="grid g2" style={{ marginBottom: 12 }}>
-            <div>
-              <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Top 10 best performing hubs</h2><small>fastest median first response · {league.minVolume}+ issues · zone scope applies</small></div></div>
-              {leagueEmpty ? <div className="empty">No hub has {league.minVolume}+ issues with a response in this scope.</div> : (
-                <div style={{ overflowX: 'auto' }}>
-                  <table>
-                    <thead><tr><th>#</th><th>Hub</th><th>Zone</th><th>Issues</th><th>Responded</th><th>Avg</th><th>Median</th><th>Completed</th></tr></thead>
-                    <tbody>
-                      {league.top.map((h, i) => (
-                        <tr key={h.hub}>
-                          <td className="mono">{i + 1}</td><td><b>{h.hub}</b></td><td>{h.zone || '—'}</td>
-                          <td className="mono">{fmtN(h.total)}</td><td className="mono">{np(h.responded)}</td>
-                          <td className="mono">{fmtH(h.avgResponseHours)}</td><td className="mono">{fmtH(h.medianResponseHours)}</td>
-                          <td className="mono">{np(h.completed)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+          <p className="hr-sent">
+            Across <b>{fmtN(report.total)}</b> issues, <b>{fmtPct(report.overall.responded.pct) ?? '—'}</b> responded
+            (median <b>{fmtH(report.overall.medianResponseHours)}</b>); <b>{fmtN(report.overall.pending.count)}</b> pending
+            and <b>{fmtN(report.overall.open.count)}</b> open.
+          </p>
+          <div className="hr-kpis">
+            <div className="hr-card">
+              <p className="hr-label">Issues in range</p>
+              <div className="hr-big">{fmtN(report.total)}</div>
+              <p className="hr-sub">{report.range ? `${report.range.from} → ${report.range.to}` : 'all time'} · non-archived</p>
             </div>
-            <div>
-              <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Top 10 worst performing hubs</h2><small>slowest median first response · {league.minVolume}+ issues · zone scope applies</small></div></div>
-              {leagueEmpty ? <div className="empty">No hub qualifies in this scope.</div> : (
-                <div style={{ overflowX: 'auto' }}>
-                  <table>
-                    <thead><tr><th>#</th><th>Hub</th><th>Zone</th><th>Issues</th><th>Responded</th><th>Avg</th><th>Median</th><th>Completed</th></tr></thead>
-                    <tbody>
-                      {league.bottom.map((h, i) => (
-                        <tr key={h.hub}>
-                          <td className="mono">{i + 1}</td><td><b>{h.hub}</b></td><td>{h.zone || '—'}</td>
-                          <td className="mono">{fmtN(h.total)}</td><td className="mono">{np(h.responded)}</td>
-                          <td className="mono">{fmtH(h.avgResponseHours)}</td><td className="mono">{fmtH(h.medianResponseHours)}</td>
-                          <td className="mono">{np(h.completed)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
+            <div className={`hr-card ${respAccent}`}>
+              <p className="hr-label">Responded</p>
+              <div className="hr-big">{fmtPct(report.overall.responded.pct) ?? '—'}</div>
+              <p className="hr-sub">{fmtN(report.overall.responded.count)} issues · avg {fmtH(report.overall.avgResponseHours)} · median {fmtH(report.overall.medianResponseHours)}</p>
+            </div>
+            <div className="hr-card">
+              <p className="hr-label">Open</p>
+              <div className="hr-big">{fmtN(report.overall.open.count)}</div>
+              <p className="hr-sub">{fmtPct(report.overall.open.pct)} · issue not Closed</p>
+            </div>
+            <div className="hr-card">
+              <p className="hr-label">Completed</p>
+              <div className="hr-big">{fmtN(report.overall.completed.count)}</div>
+              <p className="hr-sub">{fmtPct(report.overall.completed.pct)} · ops_status Completed</p>
+            </div>
+            <div className={`hr-card ${pendingAccent}`}>
+              <p className="hr-label">Pending</p>
+              <div className="hr-big">{fmtN(report.overall.pending.count)}</div>
+              <p className="hr-sub">{fmtPct(report.overall.pending.pct)} · Pending + Critical</p>
             </div>
           </div>
 
-          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>KAM feedback-wise data</h2><small>count · percentage of each zone&apos;s issues</small></div></div>
-          <div style={{ overflowX: 'auto', marginBottom: 12 }}>
-            <table>
-              <thead><tr><th>Feedback status</th><th>ISD</th><th>CTG</th><th>OSD</th><th>All</th></tr></thead>
-              <tbody>
-                {report.overall.feedback.map((f) => (
-                  <tr key={f.label}>
-                    <td><b>{f.label}</b></td>
-                    {report.zones.map((z) => {
-                      const hit = z.feedback.find((x) => x.label === f.label);
-                      return <td key={z.zone} className="mono">{np(hit)}</td>;
-                    })}
-                    <td className="mono">{np(f)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="hr-sec">
+            <h2>Zone-wise summary</h2>
+            <p className="hr-note">Response rate per zone with an animated meter · count · percentage of the zone&apos;s issues · all time or your range</p>
+            <div className="hr-zones">
+              {zoneCards.map((z) => (
+                <div className="hr-card" key={z.zone}>
+                  <div className="hr-zone-head"><h3>{z.zone}</h3><p>{fmtN(z.total)} issues</p></div>
+                  <div className="hr-zone-rate"><span>Response rate</span><b>{fmtPct(z.responded.pct) ?? '—'}</b></div>
+                  <div className="hr-meter"><i style={{ width: `${z.responded.pct ?? 0}%` }} /></div>
+                  <dl className="hr-stats">
+                    <dt>Responded</dt><dd>{np(z.responded)}</dd>
+                    <dt>Avg · median response</dt><dd>{fmtH(z.avgResponseHours)} · {fmtH(z.medianResponseHours)}</dd>
+                    <dt>Open · closed</dt><dd>{np(z.open)} · {np(z.closed)}</dd>
+                    <dt>Completed</dt><dd>{np(z.completed)}</dd>
+                    <dt>In progress</dt><dd>{np(z.inProgress)}</dd>
+                    <dt>Pending</dt><dd>{np(z.pending)}</dd>
+                  </dl>
+                </div>
+              ))}
+            </div>
           </div>
 
-          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>No response by layer (hub-wise)</h2><small>issues with a blank layer response cell · count · percentage of the hub&apos;s issues · sorted by Layer 1 no-response · zone scope applies</small></div></div>
-          <div style={{ overflowX: 'auto', marginBottom: 12 }}>
-            <table>
-              <thead><tr><th>Hub</th><th>Zone</th><th>Issues</th><th>Layer 1</th><th>Layer 2</th><th>Layer 3</th></tr></thead>
-              <tbody>
-                {layerScoped.length === 0 && <tr><td colSpan={6}><div className="empty">No hubs in this zone scope.</div></td></tr>}
-                {layerScoped.map((h) => (
-                  <tr key={h.hub}>
-                    <td><b>{h.hub}</b></td>
-                    <td>{h.zone || '—'}</td>
-                    <td className="mono">{fmtN(h.total)}</td>
-                    <td className="mono">{np(h.layer1)}</td>
-                    <td className="mono">{np(h.layer2)}</td>
-                    <td className="mono">{np(h.layer3)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="hr-sec">
+            <h2>Charts</h2>
+            <p className="hr-note">Response rate by zone and the ops partition for everything in range (all zones). Hover a bar for the exact numbers.</p>
+            <div className="hr-grid2">
+              <div className="hr-card">
+                <p className="hr-h3" style={{ marginTop: 0 }}>Response rate by zone</p>
+                <div className="hr-chart"><HrBars rows={respRows} /></div>
+              </div>
+              <div className="hr-card">
+                <p className="hr-h3" style={{ marginTop: 0 }}>Ops split</p>
+                <div className="hr-chart"><HrBars rows={opsRows} /></div>
+              </div>
+            </div>
           </div>
 
-          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Re-escalated issues (hub-wise)</h2><small>times_issue_escalated &gt; 0 or a reference issue (same rule as analytics) · count · percentage of the hub&apos;s issues · sorted by count · zone scope applies</small></div></div>
-          <div style={{ overflowX: 'auto', marginBottom: 12 }}>
-            <table>
-              <thead><tr><th>Hub</th><th>Zone</th><th>Issues</th><th>Re-escalated</th></tr></thead>
-              <tbody>
-                {rescScoped.length === 0 && <tr><td colSpan={4}><div className="empty">No hubs in this zone scope.</div></td></tr>}
-                {rescScoped.map((h) => (
-                  <tr key={h.hub}>
-                    <td><b>{h.hub}</b></td>
-                    <td>{h.zone || '—'}</td>
-                    <td className="mono">{fmtN(h.total)}</td>
-                    <td className="mono">{np(h.reescalated)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="hr-sec">
+            <h2>Top / bottom hubs by median first response</h2>
+            <p className="hr-note">fastest and slowest · {league.minVolume}+ issues with a response · zone scope applies</p>
+            <div className="hr-grid2">
+              <div>
+                <p className="hr-h3" style={{ marginTop: 0 }}>Top 10 best performing hubs</p>
+                {leagueEmpty ? <p className="hr-empty">No hub has {league.minVolume}+ issues with a response in this scope.</p> : (
+                  <div className="hr-tablewrap">
+                    <table className="hr-table">
+                      <thead><tr><th>#</th><th>Hub</th><th>Zone</th><th className="num">Issues</th><th className="num">Responded</th><th className="num">Avg</th><th className="num">Median</th><th className="num">Completed</th></tr></thead>
+                      <tbody>
+                        {league.top.map((h, i) => (
+                          <tr key={h.hub}>
+                            <td>{i + 1}</td><td className="hr-hub">{h.hub}</td><td>{h.zone || '—'}</td>
+                            <td className="num">{fmtN(h.total)}</td><td className="num">{np(h.responded)}</td>
+                            <td className="num">{fmtH(h.avgResponseHours)}</td><td className="num">{fmtH(h.medianResponseHours)}</td>
+                            <td className="num">{np(h.completed)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+              <div>
+                <p className="hr-h3" style={{ marginTop: 0 }}>Top 10 worst performing hubs</p>
+                {leagueEmpty ? <p className="hr-empty">No hub qualifies in this scope.</p> : (
+                  <div className="hr-tablewrap">
+                    <table className="hr-table">
+                      <thead><tr><th>#</th><th>Hub</th><th>Zone</th><th className="num">Issues</th><th className="num">Responded</th><th className="num">Avg</th><th className="num">Median</th><th className="num">Completed</th></tr></thead>
+                      <tbody>
+                        {league.bottom.map((h, i) => (
+                          <tr key={h.hub}>
+                            <td>{i + 1}</td><td className="hr-hub">{h.hub}</td><td>{h.zone || '—'}</td>
+                            <td className="num">{fmtN(h.total)}</td><td className="num">{np(h.responded)}</td>
+                            <td className="num">{fmtH(h.avgResponseHours)}</td><td className="num">{fmtH(h.medianResponseHours)}</td>
+                            <td className="num">{np(h.completed)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
 
-          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Hub scorecard</h2><small>{fmtN(hubsScoped.length)} hubs with issues · sorted by volume · zone scope applies</small></div></div>
-          <div style={{ overflowX: 'auto' }}>
-            <table>
-              <thead>
-                <tr>
-                  <th>Hub</th><th>Zone</th><th>Division</th><th>Issues</th><th>Responded</th>
-                  <th>Avg response</th><th>Median response</th><th>Open</th><th>Completed</th><th>In progress</th><th>Pending</th>
-                </tr>
-              </thead>
-              <tbody>
-                {hubsScoped.length === 0 && <tr><td colSpan={11}><div className="empty">No hubs in this zone scope.</div></td></tr>}
-                {hubsScoped.map((h) => (
-                  <tr key={h.hub}>
-                    <td><b>{h.hub}</b>{h.regionalLead ? <div className="muted small">{h.regionalLead}</div> : null}</td>
-                    <td>{h.zone || '—'}</td><td>{h.division || '—'}</td>
-                    <td className="mono">{fmtN(h.total)}</td><td className="mono">{np(h.responded)}</td>
-                    <td className="mono">{fmtH(h.avgResponseHours)}</td><td className="mono">{fmtH(h.medianResponseHours)}</td>
-                    <td className="mono">{np(h.open)}</td><td className="mono">{np(h.completed)}</td>
-                    <td className="mono">{np(h.inProgress)}</td><td className="mono">{np(h.pending)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="hr-sec">
+            <h2>KAM feedback-wise data</h2>
+            <p className="hr-note">count · percentage of each zone&apos;s issues</p>
+            <div className="hr-tablewrap">
+              <table className="hr-table">
+                <thead><tr><th>Feedback status</th><th className="num">ISD</th><th className="num">CTG</th><th className="num">OSD</th><th className="num">All</th></tr></thead>
+                <tbody>
+                  {report.overall.feedback.map((f) => (
+                    <tr key={f.label}>
+                      <td className="hr-hub">{f.label}</td>
+                      {report.zones.map((z) => {
+                        const hit = z.feedback.find((x) => x.label === f.label);
+                        return <td key={z.zone} className="num">{np(hit)}</td>;
+                      })}
+                      <td className="num">{np(f)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-          <p className="note">Response time = submitted → first layer response. Open = issue_status not Closed (Reopened included). Completed / In progress / Pending split by ops_status and never overlap. Percentages are of the scope&apos;s issues and round to one decimal.</p>
+
+          <div className="hr-sec">
+            <h2>No response by layer (hub-wise)</h2>
+            <p className="hr-note">issues with a blank layer response cell · count · percentage of the hub&apos;s issues · mini-bar in red · sorted by Layer 1 no-response · zone scope applies</p>
+            <div className="hr-tablewrap">
+              <table className="hr-table">
+                <thead><tr><th>Hub</th><th>Zone</th><th className="num">Issues</th><th className="num">Layer 1</th><th className="num">Layer 2</th><th className="num">Layer 3</th></tr></thead>
+                <tbody>
+                  {layerScoped.length === 0 && <tr><td colSpan={6}><div className="hr-empty">No hubs in this zone scope.</div></td></tr>}
+                  {layerScoped.map((h) => (
+                    <tr key={h.hub}>
+                      <td className="hr-hub">{h.hub}</td>
+                      <td>{h.zone || '—'}</td>
+                      <td className="num">{fmtN(h.total)}</td>
+                      <td className="num"><span className="hr-cellbar"><i style={{ width: `${h.layer1.pct ?? 0}%`, background: 'var(--hr-bad)' }} /></span>{np(h.layer1)}</td>
+                      <td className="num"><span className="hr-cellbar"><i style={{ width: `${h.layer2.pct ?? 0}%`, background: 'var(--hr-bad)' }} /></span>{np(h.layer2)}</td>
+                      <td className="num"><span className="hr-cellbar"><i style={{ width: `${h.layer3.pct ?? 0}%`, background: 'var(--hr-bad)' }} /></span>{np(h.layer3)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="hr-sec">
+            <h2>Re-escalated issues (hub-wise)</h2>
+            <p className="hr-note">times_issue_escalated &gt; 0 or a reference issue (same rule as analytics) · count · percentage of the hub&apos;s issues · mini-bar in amber · sorted by count · zone scope applies</p>
+            <div className="hr-tablewrap">
+              <table className="hr-table">
+                <thead><tr><th>Hub</th><th>Zone</th><th className="num">Issues</th><th className="num">Re-escalated</th></tr></thead>
+                <tbody>
+                  {rescScoped.length === 0 && <tr><td colSpan={4}><div className="hr-empty">No hubs in this zone scope.</div></td></tr>}
+                  {rescScoped.map((h) => (
+                    <tr key={h.hub}>
+                      <td className="hr-hub">{h.hub}</td>
+                      <td>{h.zone || '—'}</td>
+                      <td className="num">{fmtN(h.total)}</td>
+                      <td className="num"><span className="hr-cellbar"><i style={{ width: `${h.reescalated.pct ?? 0}%`, background: 'var(--hr-warn)' }} /></span>{np(h.reescalated)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="hr-sec">
+            <h2>Hub scorecard</h2>
+            <p className="hr-note">{fmtN(hubsScoped.length)} hubs with issues · sorted by volume · zone scope applies</p>
+            <div className="hr-tablewrap">
+              <table className="hr-table">
+                <thead>
+                  <tr>
+                    <th>Hub</th><th>Zone</th><th>Division</th><th className="num">Issues</th><th className="num">Responded</th>
+                    <th className="num">Avg response</th><th className="num">Median response</th><th className="num">Open</th><th className="num">Completed</th><th className="num">In progress</th><th className="num">Pending</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {hubsScoped.length === 0 && <tr><td colSpan={11}><div className="hr-empty">No hubs in this zone scope.</div></td></tr>}
+                  {hubsScoped.map((h) => (
+                    <tr key={h.hub}>
+                      <td><span className="hr-hub">{h.hub}</span>{h.regionalLead ? <div className="hr-sub">{h.regionalLead}</div> : null}</td>
+                      <td>{h.zone || '—'}</td><td>{h.division || '—'}</td>
+                      <td className="num">{fmtN(h.total)}</td><td className="num">{np(h.responded)}</td>
+                      <td className="num">{fmtH(h.avgResponseHours)}</td><td className="num">{fmtH(h.medianResponseHours)}</td>
+                      <td className="num">{np(h.open)}</td><td className="num">{np(h.completed)}</td>
+                      <td className="num">{np(h.inProgress)}</td><td className="num">{np(h.pending)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <details className="hr-details">
+            <summary>How this report is computed</summary>
+            <dl>
+              <dt>Response time</dt><dd>submitted → first layer response (issue_response_datetime)</dd>
+              <dt>Responded</dt><dd>has a parseable first-layer response timestamp</dd>
+              <dt>Open</dt><dd>issue_status ≠ Closed — Reopened counts as open</dd>
+              <dt>Ops partition</dt><dd>Completed / In progress by ops_status; Pending = everything else (Pending, Critical, blanks) — the three never overlap and always sum to the total</dd>
+              <dt>No response by layer</dt><dd>blank layer1/2/3_response cell — an issue resolved at Layer 1 counts as no response for Layers 2 and 3</dd>
+              <dt>Re-escalated</dt><dd>times_issue_escalated &gt; 0 or a reference_issue_id (same rule as the analytics page)</dd>
+              <dt>Percentages</dt><dd>of the scope&apos;s issues, rounded to one decimal</dd>
+              <dt>Archived</dt><dd>excluded; empty dates mean all time (Dhaka days on submitted_at)</dd>
+            </dl>
+          </details>
         </div>
       )}
     </div>
