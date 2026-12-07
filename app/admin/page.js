@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { fmtN, fmtH, fmtPct } from '../../components/cw/format';
 import { formatDhaka } from '../../lib/time';
 import { REPORT_ZONES, filterHubsByZone, rankHubs } from '../../lib/hubReport.mjs';
+import { rankKams } from '../../lib/opsKamReport.mjs';
 
 const TABS = [
   { key: 'hubs', label: 'Hub Master' },
@@ -11,6 +12,7 @@ const TABS = [
   { key: 'sla', label: 'SLA & Policy' },
   { key: 'kam', label: 'KAM Funnel' },
   { key: 'report', label: 'Hub Report' },
+  { key: 'opskam', label: 'Ops-KAM Report' },
   { key: 'archive', label: 'Data Archive' },
 ];
 const SHEET_LINK_DEFAULT = 'https://docs.google.com/spreadsheets/d/1YBOhdN5r6dPFfYg19ebSEsu0I0_cusZ-HrWVAgbm6UE/edit';
@@ -289,6 +291,7 @@ function ArchivePanel() {
 
 // "n (pct%)" cell for the report tables — one helper keeps every table in the same format.
 const np = (s) => (!s ? '—' : `${fmtN(s.count)}${s.pct == null ? '' : ` (${s.pct}%)`}`);
+const fmtM = (v) => (v == null ? '—' : `${v}m`);
 
 function csvCell(v) {
   const s = String(v ?? '');
@@ -544,6 +547,285 @@ function HubReportPanel() {
             </table>
           </div>
           <p className="note">Response time = submitted → first layer response. Open = issue_status not Closed (Reopened included). Completed / In progress / Pending split by ops_status and never overlap. Percentages are of the scope&apos;s issues and round to one decimal.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// CSV export of exactly what the Ops-KAM report shows.
+function buildOpsKamReportCsv(report, kams, league) {
+  const L = [];
+  const push = (...cells) => L.push(cells);
+  const npCsv = (s) => (!s ? '' : `${s.count} (${s.pct == null ? '' : s.pct}%)`);
+  const covCsv = (c) => `${c.given}/${c.eligible} (${c.pct == null ? '' : c.pct}%)`;
+  push('Ops-KAM performance report');
+  push('Generated (UTC)', report.generatedAt);
+  push('Range', report.range ? `${report.range.from} to ${report.range.to} (Dhaka days)` : 'All time');
+  push('Sources', 'HUB · IR · Sort · TNL (all)');
+  push('');
+  push('Zone-wise summary');
+  push('Zone', 'Issues', 'Picked', 'Avg pick (min)', 'Median pick (min)', 'Closed', 'Open',
+    'Raised (open)', 'Picked (open)', 'In progress (open)', 'Avg close (h)', 'Median close (h)');
+  for (const z of [...report.zones, { zone: 'All', ...report.overall }]) {
+    push(z.zone, z.total, npCsv(z.picked), z.avgPickMins ?? '', z.medianPickMins ?? '',
+      npCsv(z.closed), npCsv(z.open), z.detail.raised, z.detail.picked, z.detail.inProgress,
+      z.avgCloseHours ?? '', z.medianCloseHours ?? '');
+  }
+  push('');
+  push('Validation (count · percentage of issues in scope)');
+  push('Validation status', 'ISD', 'CTG', 'OSD', 'All');
+  for (const v of report.overall.validation) {
+    const cell = (arr) => { const hit = (arr || []).find((x) => x.label === v.label); return hit ? npCsv(hit) : '0 (0%)'; };
+    push(v.label, ...report.zones.map((z) => cell(z.validation)), cell(report.overall.validation));
+  }
+  push('');
+  push('Coverage (eligible = picked or later)');
+  push('Zone', 'Eligible', 'Feedback given', 'Validation given');
+  for (const z of [...report.zones, { zone: 'All', coverage: report.overall.coverage }]) {
+    push(z.zone, z.coverage.eligible, covCsv(z.coverage.feedback), covCsv(z.coverage.validation));
+  }
+  push('');
+  push(`Top 10 best KAMs (median time-to-pick, ${league.minVolume}+ issues)`);
+  push('Rank', 'KAM', 'Issues', 'Picked', 'Avg pick (min)', 'Median pick (min)', 'Closed', 'Feedback coverage', 'Validation coverage');
+  league.top.forEach((k, i) => push(i + 1, k.kam, k.total, npCsv(k.picked), k.avgPickMins ?? '', k.medianPickMins ?? '',
+    npCsv(k.closed), covCsv(k.coverage.feedback), covCsv(k.coverage.validation)));
+  push('');
+  push(`Top 10 worst KAMs (median time-to-pick, ${league.minVolume}+ issues)`);
+  push('Rank', 'KAM', 'Issues', 'Picked', 'Avg pick (min)', 'Median pick (min)', 'Closed', 'Feedback coverage', 'Validation coverage');
+  league.bottom.forEach((k, i) => push(i + 1, k.kam, k.total, npCsv(k.picked), k.avgPickMins ?? '', k.medianPickMins ?? '',
+    npCsv(k.closed), covCsv(k.coverage.feedback), covCsv(k.coverage.validation)));
+  push('');
+  push('KAM scorecard');
+  push('KAM', 'Issues', 'Picked', 'Avg pick (min)', 'Median pick (min)', 'Closed', 'Avg close (h)', 'Median close (h)', 'Open', 'Feedback coverage', 'Validation coverage');
+  for (const k of kams) {
+    push(k.kam, k.total, npCsv(k.picked), k.avgPickMins ?? '', k.medianPickMins ?? '',
+      npCsv(k.closed), k.avgCloseHours ?? '', k.medianCloseHours ?? '', npCsv(k.open),
+      covCsv(k.coverage.feedback), covCsv(k.coverage.validation));
+  }
+  return L.map((row) => row.map(csvCell).join(',')).join('\n');
+}
+
+// Ops-KAM Report (super admin): fetches /api/admin/ops-kam-report for a Dhaka-day range and
+// renders counts + percentages for pick/close, closed-vs-open, validation and coverage, split
+// by zone, plus top/bottom 10 KAMs by median time-to-pick and the full KAM scorecard.
+// Empty dates mean all time; all four sources (HUB · IR · Sort · TNL) are included.
+function OpsKamReportPanel() {
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [report, setReport] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState(null);
+
+  async function generate() {
+    if ((from && !to) || (!from && to)) {
+      setMsg({ kind: 'bad', text: 'Pick both dates, or leave both empty for all time.' });
+      return;
+    }
+    setBusy(true);
+    setMsg(null);
+    try {
+      const qs = new URLSearchParams();
+      if (from && to) { qs.set('from', from); qs.set('to', to); }
+      const r = await fetch(`/api/admin/ops-kam-report${qs.toString() ? `?${qs}` : ''}`, { cache: 'no-store' });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || 'Report failed.');
+      setReport(j);
+      setMsg({ kind: 'ok', text: `Report ready · ${fmtN(j.total)} OPS-KAM issues · ${j.range ? `${j.range.from} to ${j.range.to}` : 'all time'} (Dhaka days).` });
+    } catch (e) {
+      setMsg({ kind: 'bad', text: String(e.message || e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function downloadCsv() {
+    if (!report) return;
+    const league = rankKams(report.kams);
+    const csv = buildOpsKamReportCsv(report, report.kams, league);
+    const name = `ops-kam-report_${from || 'all'}_${to || 'all'}.csv`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const league = report ? rankKams(report.kams) : null;
+  const leagueEmpty = league && league.top.length === 0;
+  const kpiCov = report?.overall.coverage;
+
+  return (
+    <div>
+      <div className="box" style={{ marginBottom: 12 }}>
+        <b>Ops-KAM performance report.</b> Every metric as a count and a percentage, split by zone (<b>ISD · CTG · OSD</b>): pick and close times (raise → pick <b>30 min</b> window, raise → close <b>24 h</b> window), <b>Closed = Resolved + Not Resolved</b> with Raised / Picked / In progress detail lines for everything still open, validation-wise data (Valid · Invalid · Duplicate · No proper info · Not set) and feedback/validation coverage (eligible = picked or later). Top/bottom 10 KAMs are ranked by <b>median time-to-pick</b> and need <b>5+ issues</b>. All four sources (HUB · IR · Sort · TNL); empty dates mean all time.
+      </div>
+      <div className="grid g4" role="group" aria-label="Report controls" style={{ marginBottom: 12 }}>
+        <Field id="okr-from" label="From (Dhaka)"><input id="okr-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></Field>
+        <Field id="okr-to" label="To (Dhaka)"><input id="okr-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></Field>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', paddingBottom: 2, flexWrap: 'wrap' }}>
+          <button type="button" className="btn bee" disabled={busy} onClick={generate}>{busy ? 'Generating…' : 'Generate report'}</button>
+          <button type="button" className="btn" disabled={!report} onClick={downloadCsv}>Download CSV</button>
+        </div>
+        <p className="note" style={{ margin: 0, alignSelf: 'center' }}>Same flow as the Hub Report · super admin only</p>
+      </div>
+      {msg && <div className={`box ${msg.kind === 'ok' ? 'box-ok' : 'box-bad'}`} role={msg.kind === 'ok' ? 'status' : 'alert'} style={{ marginBottom: 12 }}>{msg.text}</div>}
+
+      {report && (
+        <div>
+          <div className="kpis" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', marginBottom: 12 }}>
+            <div className="kpi"><div className="lab">Issues in range</div><div className="num">{fmtN(report.total)}</div><div className="delta muted">{report.range ? `${report.range.from} → ${report.range.to}` : 'all time'} · all sources</div></div>
+            <div className="kpi"><div className="lab">Picked</div><div className="num">{fmtN(report.overall.picked.count)}</div><div className="delta muted">{fmtPct(report.overall.picked.pct)} · avg {fmtM(report.overall.avgPickMins)} · median {fmtM(report.overall.medianPickMins)}</div></div>
+            <div className="kpi"><div className="lab">Closed</div><div className="num">{fmtN(report.overall.closed.count)}</div><div className="delta muted">{fmtPct(report.overall.closed.pct)} · Resolved + Not Resolved · median {fmtH(report.overall.medianCloseHours)}</div></div>
+            <div className="kpi"><div className="lab">Open</div><div className="num">{fmtN(report.overall.open.count)}</div><div className="delta muted">{fmtPct(report.overall.open.pct)} · Raised {fmtN(report.overall.detail.raised)} · In progress {fmtN(report.overall.detail.inProgress)}</div></div>
+            <div className="kpi"><div className="lab">Feedback coverage</div><div className="num">{fmtPct(kpiCov?.feedback?.pct)}</div><div className="delta muted">{fmtN(kpiCov?.feedback?.given)} of {fmtN(kpiCov?.eligible)} eligible · picked or later</div></div>
+          </div>
+
+          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Zone-wise summary</h2><small>count · percentage · Picked = raise→pick action · Raised/Picked/In progress = open status detail</small></div></div>
+          <div style={{ overflowX: 'auto', marginBottom: 12 }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Zone</th><th>Issues</th><th>Picked</th><th>Avg pick</th><th>Median pick</th>
+                  <th>Closed</th><th>Open</th><th>Raised (open)</th><th>Picked (open)</th><th>In progress (open)</th>
+                  <th>Avg close</th><th>Median close</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[...report.zones, { zone: 'All', ...report.overall }].map((z) => (
+                  <tr key={z.zone}>
+                    <td><b>{z.zone}</b></td>
+                    <td className="mono">{fmtN(z.total)}</td>
+                    <td className="mono">{np(z.picked)}</td>
+                    <td className="mono">{fmtM(z.avgPickMins)}</td>
+                    <td className="mono">{fmtM(z.medianPickMins)}</td>
+                    <td className="mono">{np(z.closed)}</td>
+                    <td className="mono">{np(z.open)}</td>
+                    <td className="mono">{fmtN(z.detail.raised)}</td>
+                    <td className="mono">{fmtN(z.detail.picked)}</td>
+                    <td className="mono">{fmtN(z.detail.inProgress)}</td>
+                    <td className="mono">{fmtH(z.avgCloseHours)}</td>
+                    <td className="mono">{fmtH(z.medianCloseHours)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="grid g2" style={{ marginBottom: 12 }}>
+            <div>
+              <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Validation-wise data</h2><small>count · percentage of each zone&apos;s issues · set by the named KAM after pick</small></div></div>
+              <div style={{ overflowX: 'auto' }}>
+                <table>
+                  <thead><tr><th>Validation</th><th>ISD</th><th>CTG</th><th>OSD</th><th>All</th></tr></thead>
+                  <tbody>
+                    {report.overall.validation.map((v) => (
+                      <tr key={v.label}>
+                        <td><b>{v.label}</b></td>
+                        {report.zones.map((z) => {
+                          const hit = z.validation.find((x) => x.label === v.label);
+                          return <td key={z.zone} className="mono">{np(hit)}</td>;
+                        })}
+                        <td className="mono">{np(v)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Feedback &amp; validation coverage</h2><small>eligible = picked or later · given = non-empty value</small></div></div>
+              <div style={{ overflowX: 'auto' }}>
+                <table>
+                  <thead><tr><th>Zone</th><th>Eligible</th><th>Feedback given</th><th>Validation given</th></tr></thead>
+                  <tbody>
+                    {[...report.zones, { zone: 'All', coverage: report.overall.coverage }].map((z) => (
+                      <tr key={z.zone}>
+                        <td><b>{z.zone}</b></td>
+                        <td className="mono">{fmtN(z.coverage.eligible)}</td>
+                        <td className="mono">{np({ count: z.coverage.feedback.given, pct: z.coverage.feedback.pct })}</td>
+                        <td className="mono">{np({ count: z.coverage.validation.given, pct: z.coverage.validation.pct })}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid g2" style={{ marginBottom: 12 }}>
+            <div>
+              <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Top 10 best KAMs</h2><small>fastest median time-to-pick · {league.minVolume}+ issues</small></div></div>
+              {leagueEmpty ? <div className="empty">No KAM has {league.minVolume}+ issues with a pick time.</div> : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table>
+                    <thead><tr><th>#</th><th>KAM</th><th>Issues</th><th>Picked</th><th>Avg pick</th><th>Median pick</th><th>Closed</th></tr></thead>
+                    <tbody>
+                      {league.top.map((k, i) => (
+                        <tr key={k.kam}>
+                          <td className="mono">{i + 1}</td><td><b>{k.kam}</b></td>
+                          <td className="mono">{fmtN(k.total)}</td><td className="mono">{np(k.picked)}</td>
+                          <td className="mono">{fmtM(k.avgPickMins)}</td><td className="mono">{fmtM(k.medianPickMins)}</td>
+                          <td className="mono">{np(k.closed)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+            <div>
+              <div className="card-h" style={{ marginBottom: 4 }}><div><h2>Top 10 worst KAMs</h2><small>slowest median time-to-pick · {league.minVolume}+ issues</small></div></div>
+              {leagueEmpty ? <div className="empty">No KAM qualifies in this range.</div> : (
+                <div style={{ overflowX: 'auto' }}>
+                  <table>
+                    <thead><tr><th>#</th><th>KAM</th><th>Issues</th><th>Picked</th><th>Avg pick</th><th>Median pick</th><th>Closed</th></tr></thead>
+                    <tbody>
+                      {league.bottom.map((k, i) => (
+                        <tr key={k.kam}>
+                          <td className="mono">{i + 1}</td><td><b>{k.kam}</b></td>
+                          <td className="mono">{fmtN(k.total)}</td><td className="mono">{np(k.picked)}</td>
+                          <td className="mono">{fmtM(k.avgPickMins)}</td><td className="mono">{fmtM(k.medianPickMins)}</td>
+                          <td className="mono">{np(k.closed)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="card-h" style={{ marginBottom: 4 }}><div><h2>KAM scorecard</h2><small>{fmtN(report.kams.length)} KAMs · sorted by volume</small></div></div>
+          <div style={{ overflowX: 'auto' }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>KAM</th><th>Issues</th><th>Picked</th><th>Avg pick</th><th>Median pick</th>
+                  <th>Closed</th><th>Avg close</th><th>Median close</th><th>Open</th>
+                  <th>Feedback coverage</th><th>Validation coverage</th>
+                </tr>
+              </thead>
+              <tbody>
+                {report.kams.length === 0 && <tr><td colSpan={11}><div className="empty">No OPS-KAM issues in this range.</div></td></tr>}
+                {report.kams.map((k) => (
+                  <tr key={k.kam}>
+                    <td><b>{k.kam}</b></td>
+                    <td className="mono">{fmtN(k.total)}</td><td className="mono">{np(k.picked)}</td>
+                    <td className="mono">{fmtM(k.avgPickMins)}</td><td className="mono">{fmtM(k.medianPickMins)}</td>
+                    <td className="mono">{np(k.closed)}</td>
+                    <td className="mono">{fmtH(k.avgCloseHours)}</td><td className="mono">{fmtH(k.medianCloseHours)}</td>
+                    <td className="mono">{np(k.open)}</td>
+                    <td className="mono">{np({ count: k.coverage.feedback.given, pct: k.coverage.feedback.pct })}</td>
+                    <td className="mono">{np({ count: k.coverage.validation.given, pct: k.coverage.validation.pct })}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="note">Pick time = raised → picked (minutes); close time = raised → closed (hours); timestamps decide the times, statuses decide the buckets. Closed = Resolved + Not Resolved. Coverage counts only issues past Raised (pick-first rule). Percentages are of the scope&apos;s issues and round to one decimal. KAMs with a blank name group under &quot;Not set&quot;.</p>
         </div>
       )}
     </div>
@@ -850,6 +1132,7 @@ export default function Admin() {
 
         {tab === 'kam' && <KamFunnelPanel />}
         {tab === 'report' && <HubReportPanel />}
+        {tab === 'opskam' && <OpsKamReportPanel />}
         {tab === 'archive' && <ArchivePanel />}
       </div>
       <p className="note2">Last loaded {loadedAt ? formatDhaka(loadedAt) : '—'} (Dhaka). Refresh to see the latest masters.</p>
