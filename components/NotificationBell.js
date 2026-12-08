@@ -96,12 +96,20 @@ export default function NotificationBell() {
     };
   }, []);
 
-  // Close when clicking outside the bell.
+  // Close when clicking outside the bell, or on Escape.
+  // While open, <html data-bell="open"> locks the page behind (CSS), so scrolling stays inside the panel.
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    document.documentElement.dataset.bell = 'open';
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      delete document.documentElement.dataset.bell;
+    };
   }, [open]);
 
   async function markRead(body) {
@@ -167,6 +175,7 @@ export default function NotificationBell() {
         <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
         {unread > 0 && <span className="bell-badge">{unread > 99 ? '99+' : unread}</span>}
       </button>
+      {open && <div className="nb-backdrop" aria-hidden="true" onClick={() => setOpen(false)} />}
       {open && (
         <div className="bell-panel nb" role="dialog" aria-label="Notifications">
           <div className="bell-head nb-head">

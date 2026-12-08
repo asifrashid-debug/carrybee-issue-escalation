@@ -58,7 +58,9 @@ html[data-theme=dark] .side-logout{border-color:#2E323A}
 }
 
 /* ---- Notification panel ---- */
-.bell-panel.nb{width:min(400px,94vw);padding:0;max-height:min(620px,78vh);display:flex;flex-direction:column;overflow:auto}
+.bell-panel.nb{width:min(400px,94vw);padding:0;max-height:min(620px,78vh);display:flex;flex-direction:column;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.bell-panel.nb>*{flex-shrink:0}
+.nb-backdrop{display:none}
 .nb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 10px;position:sticky;top:0;background:inherit;z-index:1}
 .nb-head b{font-size:15px;display:inline-flex;align-items:center;gap:8px}
 .nb-count{font-size:11px;font-weight:700;background:#FFF1B8;color:#7A5A00;border-radius:999px;padding:2px 8px}
@@ -110,7 +112,10 @@ html[data-theme=dark] .nb-other{background:#22252C;color:#C4C9D2}
 html[data-theme=dark] .nb-foot{border-color:#2A2E36}
 html[data-theme=dark] .nb-track{background:#3A3F49}
 @media (max-width:640px){
-  .bell-panel.nb{padding:0;max-height:calc(100dvh - 90px)}
+  .bell-panel.nb{padding:0;max-height:calc(100dvh - 90px);z-index:61}
+  /* Phone: the page behind is locked and dimmed while the panel is open; a tap on it closes the panel. */
+  html[data-bell=open],html[data-bell=open] body{overflow:hidden!important;overscroll-behavior:none}
+  .nb-backdrop{display:block;position:fixed;inset:0;z-index:60;background:rgba(10,12,16,.32);touch-action:none}
   .bell-panel.nb li a{min-height:56px}
   .nb-tabs button{min-height:36px;padding:6px 13px;font-size:13px}
 }

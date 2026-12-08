@@ -82,7 +82,7 @@ export default function SendReportButton() {
 
   return (
     <>
-      <button type="button" className="btn-primary" onClick={openDraft}>Send report</button>
+      <button type="button" className="btn btn-primary" onClick={openDraft}>Send report</button>
       {open && (
         <div role="dialog" aria-modal="true" aria-labelledby="send-report-title"
           style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
@@ -142,11 +142,11 @@ export default function SendReportButton() {
             </div>
             <div style={{ padding: '12px 18px', borderTop: '1px solid rgba(128,128,128,0.25)', display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
               {result ? (
-                <button type="button" className="btn-primary" onClick={close}>Done</button>
+                <button type="button" className="btn btn-primary" onClick={close}>Done</button>
               ) : (
                 <>
                   <button type="button" className="btn" onClick={close} disabled={sending}>Cancel</button>
-                  <button type="button" className="btn-primary" onClick={send} disabled={!draft || sending || chosenCount === 0}>
+                  <button type="button" className="btn btn-primary" onClick={send} disabled={!draft || sending || chosenCount === 0}>
                     {sending ? 'Sending…' : `Send to ${chosenCount} recipient${chosenCount === 1 ? '' : 's'}`}
                   </button>
                 </>

@@ -5,6 +5,7 @@ import { formatDhaka } from '../../lib/time';
 import { REPORT_ZONES, filterHubsByZone, rankHubs } from '../../lib/hubReport.mjs';
 import { rankKams } from '../../lib/opsKamReport.mjs';
 import { PageTitle } from '../../components/cw/Tile';
+import HubHealthPanel from '../../components/HubHealthPanel';
 
 const TABS = [
   { key: 'hubs', label: 'Hub Master' },
@@ -1146,6 +1147,7 @@ export default function Admin() {
 
         {!masters && !error && <div className="empty">Loading masters…</div>}
 
+        {masters && tab === 'hubs' && <HubHealthPanel hubs={hubs} onPick={setQ} />}
         {masters && tab === 'hubs' && (
           <div className="admin-split">
             <div>
