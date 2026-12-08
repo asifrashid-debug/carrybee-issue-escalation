@@ -5,6 +5,7 @@ import { isHubRole, HUB_BLOCKED_MESSAGE, LAYER_BLOCKED_MESSAGE } from '../../../
 import { completionBlock } from '../../../../lib/finalResponse';
 import { requireUser } from '../../../../lib/session';
 import { loadScope, isVisible } from '../../../../lib/visibility';
+import { isViewOnlyFor, VIEW_ONLY_MESSAGE } from '../../../../lib/roles';
 import { priorityForIssueType } from '../../../../lib/priority';
 import { feedbackWriteBlock, feedbackView, isResolvedFeedback } from '../../../../lib/feedback';
 import { pickBlock, pickView } from '../../../../lib/pickSla';
@@ -25,6 +26,7 @@ export async function PATCH(req, ctx) {
   const { data: cur, error: e1 } = await sb.from('escalations').select('*').eq('issue_id', id).single();
   if (e1) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!isVisible(await loadScope(sb, session), cur)) return NextResponse.json({ error: 'Not found' }, { status: 404 }); // not visible to this viewer
+  if (isViewOnlyFor(session, cur)) return NextResponse.json({ error: VIEW_ONLY_MESSAGE }, { status: 403 }); // MX: view only on others' issues
   // Hub layer responses come only from the hub response sheet (webhook), for every role.
   if (LAYER_FIELDS.some((f) => body[f] !== undefined)) return NextResponse.json({ error: LAYER_BLOCKED_MESSAGE }, { status: 403 });
   // Final Response comes only from the hub response sheet, like the layer responses.

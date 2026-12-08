@@ -21,7 +21,10 @@ test('a member sees only the issues they raised', () => {
   const teammate = { email: 'req2@carrybee.com' };
   assert.equal(canView(user('req1@carrybee.com'), mine, by('req1@carrybee.com')), true);
   assert.equal(canView(user('req1@carrybee.com'), teammate, by('req2@carrybee.com')), false);
-  assert.equal(canView(user('mx1@carrybee.com'), { email: 'req1@carrybee.com' }, by('req1@carrybee.com')), false);
+});
+
+test('an MX member sees every issue (view only)', () => {
+  assert.equal(canView(user('mx1@carrybee.com'), { email: 'req1@carrybee.com' }, by('req1@carrybee.com')), true);
 });
 
 test('a team lead sees their full team, not other teams', () => {

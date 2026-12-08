@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../../lib/supabase';
 import { requireUser } from '../../../../../lib/session';
 import { loadScope, isVisible } from '../../../../../lib/visibility';
+import { isViewOnlyFor, VIEW_ONLY_MESSAGE } from '../../../../../lib/roles';
 import { escalateTeam, escalateError, escalateFields, escalatedLabel } from '../../../../../lib/escalateTo.mjs';
 import { queueIrSync, queueRouteSync } from '../../../../../lib/escalationSync';
 
@@ -26,6 +27,7 @@ export async function POST(req, ctx) {
   if (readErr) return NextResponse.json({ error: readErr.message }, { status: 500 });
   // Same visibility as the tracker: an issue the viewer cannot see is "not found".
   if (!cur || !isVisible(await loadScope(sb, session), cur)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (isViewOnlyFor(session, cur)) return NextResponse.json({ error: VIEW_ONLY_MESSAGE }, { status: 403 }); // MX: view only on others' issues
   if (cur.escalated_to) return NextResponse.json({ error: `Already escalated to ${escalatedLabel(cur.escalated_to)}.` }, { status: 409 });
 
   // Guarded update: only one request can take an issue that is not yet escalated.

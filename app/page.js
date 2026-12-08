@@ -13,6 +13,7 @@ const ReescalateModal = dynamic(() => import('../components/ReescalateModal'), {
 import { consignmentView, consignmentMatchesHub } from '../lib/reescalationIdentity.mjs';
 import { ESCALATED_VIEW, escalatedLabel, isOnTeamSheet } from '../lib/escalateTo.mjs';
 import RetrySheetButton from '../components/RetrySheetButton';
+import { isViewOnlyFor } from '../lib/roles';
 import HiveStatus from '../components/HiveStatus';
 import IssueCard from '../components/IssueCard';
 import IssueCardViewToggle, { useIssueCardView } from '../components/IssueCardViewToggle';
@@ -44,8 +45,9 @@ const ZONES = ['ISD', 'OSD', 'CTG'];
 const LIST_VIEWS = ['mine', 'unpicked', 'awaiting', 'resolved_week', 'resolved', 'open', 'breaches', ESCALATED_VIEW];
 const OPS_STATUSES = ['New', 'Picked', 'In Progress', 'On Hold', 'Resolved', 'Unresolved'];
 // KAM-OPS segment tabs (update: role-based KAM / CM sections). KAM roles see the KAM tab, CM roles
-// the CM tab; every other role (ops, leads, admin) sees both.
-const KAM_ROLES = ['requester', 'team_lead', 'mx'];
+// the CM tab; every other role (MX, ops, leads, admin) sees both. MX members see every issue (view only),
+// so they start on All Escalations like admin.
+const KAM_ROLES = ['requester', 'team_lead'];
 const CM_ROLES = ['cm_member', 'cm_lead'];
 const SEG_SUBS = {
   kam: [
@@ -698,6 +700,7 @@ export default function Tracker() {
                 const breachTags = slaBreachTags(e, status);
                 const col = status.tone === 'p-breach' ? BRAND.flare : status.tone === 'p-wait' ? BRAND.azure : '#00C98D';
                 const open = () => openIssue(e.issue_id);
+                const viewOnly = isViewOnlyFor(user, e); // MX member on an issue raised by someone else: no action buttons
                 const who = initials(e.email); // raiser: initials of the person who raised the issue
                 const pl = pickLine(e);
                 const fb = fbText(e);
@@ -754,8 +757,8 @@ export default function Tracker() {
                     leading={isLead ? <input type="checkbox" aria-label={`Select ${e.issue_id}`} checked={selected.has(e.issue_id)} onChange={() => toggleSel(e.issue_id)} /> : null}
                     tools={<>
                       <HiveStatus consignmentId={consignment.value} />
-                      {!e.escalated_to && <EscalateButton issueId={e.issue_id} onDone={(r) => { setEscNotice({ text: `${r.issueId} escalated to ${r.team}.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
-                      {s.state === 'br' && (
+                      {!viewOnly && !e.escalated_to && <EscalateButton issueId={e.issue_id} onDone={(r) => { setEscNotice({ text: `${r.issueId} escalated to ${r.team}.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
+                      {!viewOnly && s.state === 'br' && (
                         <button
                           type="button"
                           className="btn sm"
@@ -765,7 +768,7 @@ export default function Tracker() {
                           Need Update
                         </button>
                       )}
-                      {e.escalated_to && !isOnTeamSheet(e) && <RetrySheetButton issueId={e.issue_id} team={escalatedLabel(e.escalated_to)} onDone={(r) => { setEscNotice({ text: `${r.issueId} written to the ${r.team} sheet.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
+                      {!viewOnly && e.escalated_to && !isOnTeamSheet(e) && <RetrySheetButton issueId={e.issue_id} team={escalatedLabel(e.escalated_to)} onDone={(r) => { setEscNotice({ text: `${r.issueId} written to the ${r.team} sheet.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
                     </>}
                   />
                 );

@@ -65,7 +65,7 @@ const EXPECTED = {
   'asif@x': ['B', 'D', 'F', 'H', 'I', 'L'],         // CM lead: MX channel (B, D, H, I, L) + CM member raised (F)
   'tanzim@x': ['B', 'D', 'E', 'F', 'H', 'I', 'J', 'L'], // CM member: own (F) + MX channel (B, D, H, I, L) + KAM name CM (E, I, J)
   'nahid@x': ['B', 'D', 'E', 'H', 'I', 'J', 'L'],   // CM member: MX channel + KAM name CM
-  'mafi@x': ['B'],                                  // MX (IB) member: own only
+  'mafi@x': ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'], // MX (IB) member: every issue, view only
   'admin@x': ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'],
 };
 
@@ -100,6 +100,13 @@ test('list filter: named-KAM MX rule for requesters', async () => {
   const scope = await loadScope(fakeSb(), { email: 'jaber@x', role: 'requester', teams: ['KAM'], display_name: 'Jaber Al Aunto' });
   const f = scopeFilter(scope);
   assert.ok(f.includes('and(channel.eq.MX,or(kam_name.ilike."jaber al aunto",kam_name.ilike."jaber aunto"))'), f);
+});
+
+test('MX member: list has no filter, and the viewer keeps their KAM names for the badge', async () => {
+  const scope = await loadScope(fakeSb(), { email: 'mafi@x', role: 'mx', teams: ['IB'], display_name: 'Md Mojahidul Islam Mafi' });
+  assert.equal(scope.all, true);
+  assert.equal(scope.user.display_name, 'Md Mojahidul Islam Mafi');
+  assert.ok(Array.isArray(scope.user.kam_aliases));
 });
 
 test('admin sees everything', async () => {
