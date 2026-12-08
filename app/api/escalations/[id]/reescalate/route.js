@@ -9,6 +9,7 @@ import { irSheetId } from '../../../../../lib/irSheet';
 import { sortTnlSheetId } from '../../../../../lib/sortTnlRoutes.mjs';
 import { enqueueHubWrite, enqueueIrWrite, enqueueRouteWrite } from '../../../../../lib/sheetQueue.mjs';
 import { resolveReescalationIdentity } from '../../../../../lib/reescalationIdentity.mjs';
+import { loadScope, isVisible } from '../../../../../lib/visibility';
 
 export const dynamic = 'force-dynamic';
 
@@ -44,6 +45,10 @@ export async function POST(req, { params }) {
 
   if (fetchErr) {
     return NextResponse.json({ error: fetchErr.message || 'Could not load the parent issue.' }, { status: 500 });
+  }
+  // Same visibility as the tracker: an issue the viewer cannot see is "not found".
+  if (parent && !isVisible(await loadScope(sb, session), parent)) {
+    return NextResponse.json({ error: 'Parent issue not found.' }, { status: 404 });
   }
   if (!parent) {
     return NextResponse.json({ error: 'Parent issue not found.' }, { status: 404 });
