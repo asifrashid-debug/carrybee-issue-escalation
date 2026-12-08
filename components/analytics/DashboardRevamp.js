@@ -40,13 +40,13 @@ export function MetricCards({ data }) {
   const ops = data.kamOps;
   return (
     <div className="grid g3 mt">
-      <Panel title="Avg time for KAM to resolve" subtitle="Feedback given − submitted · this cohort">
+      <Panel icon="kam" tone="blue" title="Avg time for KAM to resolve" subtitle="Feedback given − submitted · this cohort">
         <div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em' }}>{fmtH(rt.avgResolveHours)}</div>
         <div className="small muted" style={{ marginTop: 4 }}>
           {fmtN(rt.count)} resolved by KAM · KAM lag after Ops {fmtH(rt.avgKamLagHours)}
         </div>
       </Panel>
-      <Panel title="Ops-KAM: pick & close by KAM" subtitle="Raised → picked → closed · per-KAM table below">
+      <Panel icon="shield" tone="amber" title="Ops-KAM: pick & close by KAM" subtitle="Raised → picked → closed · per-KAM table below">
         {ops ? (
           <>
             <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
@@ -61,7 +61,7 @@ export function MetricCards({ data }) {
           <div className="muted small">The Ops-KAM block is shown for the All and KAM segments.</div>
         )}
       </Panel>
-      <Panel title="Avg hub response & completion" subtitle="Submitted → first comment → completed">
+      <Panel icon="hub" tone="violet" title="Avg hub response & completion" subtitle="Submitted → first comment → completed">
         <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
           <div><div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em' }}>{fmtH(resp.avgResponseHours)}</div><div className="small muted">avg response</div></div>
           <div><div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em' }}>{fmtH(comp.avgCompletionHours)}</div><div className="small muted">avg completion</div></div>
@@ -99,10 +99,10 @@ export function HubLeague({ league }) {
   const empty = !league || league.qualified === 0;
   return (
     <div className="grid g2 mt">
-      <Panel title="Top 10 hubs · issues vs response" subtitle={`Fastest median response · ${league?.minVolume ?? 5}+ issues required`} action={null} bodyClassName="an-table-wrap">
+      <Panel icon="resolved" tone="green" title="Top 10 hubs · issues vs response" subtitle={`Fastest median response · ${league?.minVolume ?? 5}+ issues required`} action={null} bodyClassName="an-table-wrap">
         {empty ? <div className="muted">No hub meets the volume floor with a response in this range.</div> : <LeagueTable rows={league.top} />}
       </Panel>
-      <Panel title="Worst 10 hubs · issues vs response" subtitle={`Slowest median response · ${league?.minVolume ?? 5}+ issues required`} action={null} bodyClassName="an-table-wrap">
+      <Panel icon="breach" tone="red" title="Worst 10 hubs · issues vs response" subtitle={`Slowest median response · ${league?.minVolume ?? 5}+ issues required`} action={null} bodyClassName="an-table-wrap">
         {empty ? <div className="muted">No hub meets the volume floor with a response in this range.</div> : <LeagueTable rows={league.bottom} tone="bad" />}
       </Panel>
     </div>
@@ -122,7 +122,7 @@ export function Leaderboard({ data, segment }) {
     ? 'Issues owned by each CM · sorted by volume'
     : 'Each person’s raised issues · sorted by volume';
   return (
-    <Panel className="mt" title={title} subtitle={subtitle} bodyClassName="an-table-wrap">
+    <Panel className="mt" icon="team" tone="slate" title={title} subtitle={subtitle} bodyClassName="an-table-wrap">
       {rows.length === 0 ? <div className="empty">No people in this segment for the range.</div> : (
         <table>
           <thead>

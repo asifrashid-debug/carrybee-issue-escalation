@@ -4,6 +4,7 @@ import CopyButton from './CopyButton';
 import IssueCard from './IssueCard';
 import IssueCardViewToggle, { useIssueCardView } from './IssueCardViewToggle';
 import { fmtN } from './cw/format';
+import { PageTitle } from './cw/Tile';
 import { formatDhaka, hoursSince } from '../lib/time';
 import { VALIDATIONS, CLOSED_STATUSES, PICK_REQUIRED_FEEDBACK_ERROR, applyAction, canManageOpsLifecycle, canProvideOpsFeedback, dueState } from '../lib/opsLifecycle.mjs';
 import ErrorBoundary from './ErrorBoundary';
@@ -702,11 +703,7 @@ export default function KamIssues() {
   return (
     <div id="kam-issues">
       <div className="ph">
-        <div>
-          <div className="kicker">Ops-KAM · Ops Issues · pick within 30 min · close within 24 h</div>
-          <h1>Ops-KAM</h1>
-          <p className="sub">Ops Issues named to you. Pick each one, move it through to closed, validate it, and add your feedback.</p>
-        </div>
+        <PageTitle icon="shield" tone="amber" kicker="Ops-KAM · Ops Issues · pick within 30 min · close within 24 h" title="Ops-KAM" sub="Ops Issues named to you. Pick each one, move it through to closed, validate it, and add your feedback." />
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <label className="search kam-search" style={{ flex: '1 1 340px', maxWidth: 460 }}>
             <span aria-hidden="true">⌕</span>
@@ -723,9 +720,9 @@ export default function KamIssues() {
       {view && (
         <>
           <div className="kpis" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-            <div className="kpi"><div className="lab">Named to you</div><div className="num">{fmtN(counts.named)}</div></div>
-            <div className="kpi"><div className="lab">To pick</div><div className="num">{fmtN(counts.toPick)}</div></div>
-            <div className="kpi" style={{ borderRight: 0 }}><div className="lab">Overdue</div><div className="num">{fmtN(counts.overdue)}</div></div>
+            <div className="kpi"><div className="lab"><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-kam" /></svg>Named to you</div><div className="num">{fmtN(counts.named)}</div></div>
+            <div className="kpi"><div className="lab"><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pick" /></svg>To pick</div><div className="num">{fmtN(counts.toPick)}</div></div>
+            <div className="kpi" style={{ borderRight: 0 }}><div className="lab"><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-breach" /></svg>Overdue</div><div className="num">{fmtN(counts.overdue)}</div></div>
           </div>
 
           <div className="chips" role="tablist" aria-label="Issue sources" style={{ marginTop: 16 }}>

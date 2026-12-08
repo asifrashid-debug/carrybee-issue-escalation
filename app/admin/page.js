@@ -4,6 +4,7 @@ import { fmtN, fmtH, fmtPct } from '../../components/cw/format';
 import { formatDhaka } from '../../lib/time';
 import { REPORT_ZONES, filterHubsByZone, rankHubs } from '../../lib/hubReport.mjs';
 import { rankKams } from '../../lib/opsKamReport.mjs';
+import { PageTitle } from '../../components/cw/Tile';
 
 const TABS = [
   { key: 'hubs', label: 'Hub Master' },
@@ -1114,11 +1115,7 @@ export default function Admin() {
   return (
     <div>
       <div className="ph">
-        <div>
-          <div className="kicker">Admin &amp; masters</div>
-          <h1>Masters and access</h1>
-          <p className="sub">Hubs, categories, users and SLA settings live in the database. Every change is written to the audit log.</p>
-        </div>
+        <PageTitle icon="layers" tone="slate" kicker="Admin & masters" title="Masters and access" sub="Hubs, categories, users and SLA settings live in the database. Every change is written to the audit log." />
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <span className="chip"><span className="live" aria-hidden="true" />Live · database</span>
           <button type="button" className="btn" onClick={load} aria-label="Refresh">Refresh</button>
@@ -1128,10 +1125,10 @@ export default function Admin() {
       {error && <div className="box box-bad" role="alert" style={{ marginBottom: 12 }}><b>Could not load masters.</b> {error}</div>}
 
       <div className="kpis">
-        <div className="kpi"><div className="lab"><svg className="ic" aria-hidden="true"><use href="#i-hub" /></svg>Hubs</div><div className="num">{fmtN(hubs.length)}</div><div className="delta muted">{fmtN(zones.length)} zones</div></div>
-        <div className="kpi"><div className="lab"><svg className="ic" aria-hidden="true"><use href="#i-category" /></svg>Categories</div><div className="num">{fmtN(cats.length)}</div><div className="delta muted">from the category master</div></div>
-        <div className="kpi"><div className="lab"><svg className="ic" aria-hidden="true"><use href="#i-team" /></svg>Active users</div><div className="num">{fmtN(activeUsers)}</div><div className="delta muted">CM · KAM · MX · admin</div></div>
-        <div className="kpi"><div className="lab"><svg className="ic" aria-hidden="true"><use href="#i-zone" /></svg>Zones</div><div className="num">{fmtN(zones.length)}</div><div className="delta muted">{zones.join(' · ') || '—'}</div></div>
+        <div className="kpi"><div className="lab"><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-hub" /></svg>Hubs</div><div className="num">{fmtN(hubs.length)}</div><div className="delta muted">{fmtN(zones.length)} zones</div></div>
+        <div className="kpi"><div className="lab"><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-category" /></svg>Categories</div><div className="num">{fmtN(cats.length)}</div><div className="delta muted">from the category master</div></div>
+        <div className="kpi"><div className="lab"><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-team" /></svg>Active users</div><div className="num">{fmtN(activeUsers)}</div><div className="delta muted">CM · KAM · MX · admin</div></div>
+        <div className="kpi"><div className="lab"><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-zone" /></svg>Zones</div><div className="num">{fmtN(zones.length)}</div><div className="delta muted">{zones.join(' · ') || '—'}</div></div>
       </div>
 
       <div className="card mt">
