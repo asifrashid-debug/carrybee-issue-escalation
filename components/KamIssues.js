@@ -5,6 +5,7 @@ import IssueCard from './IssueCard';
 import IssueCardViewToggle, { useIssueCardView } from './IssueCardViewToggle';
 import { fmtN } from './cw/format';
 import { PageTitle } from './cw/Tile';
+import KamInsights from './KamInsights';
 import { formatDhaka, hoursSince } from '../lib/time';
 import { VALIDATIONS, CLOSED_STATUSES, PICK_REQUIRED_FEEDBACK_ERROR, applyAction, canManageOpsLifecycle, canProvideOpsFeedback, dueState } from '../lib/opsLifecycle.mjs';
 import ErrorBoundary from './ErrorBoundary';
@@ -737,6 +738,8 @@ export default function KamIssues() {
               );
             })}
           </div>
+
+          <KamInsights source={source} />
 
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', margin: '16px 0' }}>
             <div className="chips" role="group" aria-label="KAM views">
