@@ -141,6 +141,35 @@ test('requestHubLookup: no answer to the request times out', async () => {
   assert.equal(TIMEOUT_MESSAGE, 'Lookup timed out. Select the hub manually.');
 });
 
+test('requestHubLookup: mode is only put on the wire for lmh/fmh', async () => {
+  const win = new FakeWindow(ORIGIN);
+  installExtension(win, () => ({ hub: 'X' }));
+  await requestHubLookup('CB-1', { win, origin: ORIGIN });
+  await requestHubLookup('CB-2', { win, origin: ORIGIN, mode: 'lmh' });
+  await requestHubLookup('CB-3', { win, origin: ORIGIN, mode: 'fmh' });
+  await requestHubLookup('CB-4', { win, origin: ORIGIN, mode: 'bogus' });
+  const reqs = win.posted.filter((p) => p.data.type === 'CARRYBEE_HUB_LOOKUP_REQUEST').map((p) => p.data);
+  assert.equal(reqs.length, 4);
+  assert.equal('mode' in reqs[0], false, 'no mode for a plain lookup');
+  assert.equal(reqs[1].mode, 'lmh');
+  assert.equal(reqs[2].mode, 'fmh');
+  assert.equal('mode' in reqs[3], false, 'unknown modes are dropped');
+});
+
+test('requestHubLookup: info-only answer (Last Mile / Pickup hub) resolves as kind info', async () => {
+  const win = new FakeWindow(ORIGIN);
+  installExtension(win, () => ({ info: { last_mile_hub: 'Mirpur', rider: 'Rahim' } }));
+  const r = await requestHubLookup('CB-1', { win, origin: ORIGIN, mode: 'lmh' });
+  assert.deepEqual(r, { kind: 'info', info: { last_mile_hub: 'Mirpur', rider: 'Rahim' } });
+});
+
+test('requestHubLookup: hub and info together keep both', async () => {
+  const win = new FakeWindow(ORIGIN);
+  installExtension(win, () => ({ hub: 'Comilla-Daudkandi', info: 'Last Mile: Comilla-Daudkandi' }));
+  const r = await requestHubLookup('CB-1', { win, origin: ORIGIN, mode: 'fmh' });
+  assert.deepEqual(r, { kind: 'hub', hub: 'Comilla-Daudkandi', info: 'Last Mile: Comilla-Daudkandi' });
+});
+
 test('requestHubLookup: spoofed and stale responses are ignored', async () => {
   const win = new FakeWindow(ORIGIN);
   const attacker = new FakeWindow('https://evil.example');

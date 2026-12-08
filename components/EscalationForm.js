@@ -9,7 +9,7 @@ import {
 } from '../lib/hubLookup.mjs';
 import { priorityForIssueType } from '../lib/priority';
 import { formatDhaka } from '../lib/time';
-import { lockedBox, routesForCategory, zoneSlaDays, NO_ROUTES } from '../lib/categoryRouting.mjs';
+import { lockedBox, lookupModeFor, routesForCategory, zoneSlaDays, NO_ROUTES } from '../lib/categoryRouting.mjs';
 import { consignmentHubError } from '../lib/reescalationIdentity.mjs';
 
 const CM = 'CM';
@@ -50,6 +50,7 @@ export default function EscalationForm({ channel }) {
   // "Find current hub in Hive". state: idle | loading | found | manual | error
   const [hubLookup, setHubLookup] = useState({ state: 'idle', message: '' });
   const [hubAuto, setHubAuto] = useState(null);      // { hub_name } filled from Hive; cleared if the Consignment ID changes
+  const [hubInfo, setHubInfo] = useState(null);       // Hive info from a mode-aware lookup (Last Mile / Pickup hub), plain text only
   const hubReq = useRef(null);                        // the only lookup allowed to update the form
   const lastLookup = useRef('');                      // the Consignment ID most recently sent to Hive (each ID is looked up once)
   const consRef = useRef('');
@@ -92,6 +93,9 @@ export default function EscalationForm({ channel }) {
   const priority = subRow ? priorityForIssueType(subRow.issue_type) : null;
   // HUB, IR, Central Sort or TNL sub category: that box is ticked and locked. Tech, Accounts, KAM: the responder ticks.
   const lock = subRow ? lockedBox(subRow.routing_sheet) : null;
+  // LMH sub category: the extension looks up Last Mile in Hive; FMH: the Pickup hub. Everything
+  // else (including HUB) keeps the plain current-hub lookup.
+  const lookupMode = lookupModeFor(subRow?.routing_sheet);
   const hubOptions = useMemo(() => masters.hubs.map((h) => ({ value: h.hub_name, label: h.hub_name, hint: `${h.zone} · ${h.division || '—'}` })), [masters.hubs]);
   const hub = masters.hubs.find((h) => h.hub_name === form.concern_hub);
   const bizNow = biz && biz.q === merchantQ ? biz : null;
@@ -127,6 +131,11 @@ export default function EscalationForm({ channel }) {
     return 'Hub filled automatically.';
   }
 
+  // Keys from Hive (snake_case or kebab-case) shown as readable labels.
+  function humanKey(k) {
+    return String(k).replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+
   // Looks up the hub for one Consignment ID and preselects it. Nothing is submitted here.
   // 1. The CarryBee Hive helper extension (laptops, no change).
   // 2. The tracker server (/api/hub-lookup): Hive when configured, otherwise the last escalation
@@ -136,22 +145,26 @@ export default function EscalationForm({ channel }) {
     hubReq.current = token;
     lastLookup.current = parcel;
     setHubLookup({ state: 'loading', message: 'Finding hub…' });
+    setHubInfo(null);
     // Mobile browsers cannot use the desktop Chrome extension (including Android Chrome), so skip
     // its ping and go straight to the server-side lookup. Desktop keeps the extension-first flow.
     let r = isMobileAgent(navigator.userAgent, navigator.platform, navigator.maxTouchPoints)
       ? { kind: 'missing' }
-      : await requestHubLookup(parcel, { win: window, origin: window.location.origin });
+      : await requestHubLookup(parcel, { win: window, origin: window.location.origin, mode: lookupMode || undefined });
     if (hubReq.current !== token) return; // a newer lookup replaced this one
     if (consRef.current !== parcel) { setHubLookup({ state: 'idle', message: '' }); return; } // the ID changed while waiting
     if (r.kind !== 'hub') {
-      // Extension is not there (iPhone) or failed: ask the tracker server.
+      // Extension is not there (iPhone) or failed: ask the tracker server. A mode-aware lookup that
+      // returned only info keeps its info even when the server finds the hub as well.
+      const modeInfo = r.kind === 'info' ? r.info : null;
       const s = await serverHubLookupClient(parcel);
       if (hubReq.current !== token) return;
       if (consRef.current !== parcel) { setHubLookup({ state: 'idle', message: '' }); return; }
-      if (s.kind === 'hub') r = s;
+      if (s.kind === 'hub') r = modeInfo ? { ...s, info: modeInfo } : s;
       else if (s.kind === 'error' && (r.kind === 'missing' || r.kind === 'timeout')) r = s;
     }
     if (r.kind === 'hub') {
+      if (r.info) setHubInfo(r.info);
       // The hub text (Hive, history or server) is only compared with the active list. It is never written into the form as-is.
       const m = matchActiveHub(r.hub, masters.hubs);
       if (m.status === 'unique') {
@@ -161,6 +174,10 @@ export default function EscalationForm({ channel }) {
       } else {
         setHubLookup({ state: 'manual', message: NO_UNIQUE_MATCH_MESSAGE });
       }
+    } else if (r.kind === 'info') {
+      // Last Mile / Pickup hub info without a hub name: show the info, the hub stays manual.
+      setHubInfo(r.info);
+      setHubLookup({ state: 'found', message: 'Hive info found. Select the Concern Hub from the list.' });
     } else if (r.kind === 'missing') {
       // No extension answer and the server found no hub for this ID: nothing to suggest yet.
       const mobile = isMobileAgent(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
@@ -184,6 +201,19 @@ export default function EscalationForm({ channel }) {
     return () => clearTimeout(t);
   }, [form.consignment_id, hubLoading, masters.hubs.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // A mode-aware lookup (LMH -> Last Mile, FMH -> Pickup hub) needs the extension's other Hive
+  // search: re-run once when the chosen sub category switches the mode, for an ID already looked up.
+  const prevLookupModeRef = useRef(lookupMode);
+  useEffect(() => {
+    const prev = prevLookupModeRef.current;
+    prevLookupModeRef.current = lookupMode;
+    if (prev === lookupMode) return;
+    const parcel = consRef.current;
+    if (!parcel || !isValidParcelId(parcel) || lastLookup.current !== parcel) return;
+    if (isMobileAgent(navigator.userAgent, navigator.platform, navigator.maxTouchPoints)) return;
+    findHub(parcel);
+  }, [lookupMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Changing the Consignment ID drops a hub that was filled for the previous ID, so it cannot be submitted by mistake.
   function onConsignmentChange(value) {
     set('consignment_id', value);
@@ -192,6 +222,7 @@ export default function EscalationForm({ channel }) {
       setHubAuto(null);
     }
     if (hubLookup.state !== 'loading') setHubLookup({ state: 'idle', message: '' });
+    setHubInfo(null);
   }
 
   const parcelOk = isValidParcelId(form.consignment_id);
@@ -225,7 +256,7 @@ export default function EscalationForm({ channel }) {
     drainSheets(j.data.zone);
     setForm((f) => ({ ...f, consignment_id: '', merchant_name: '', concern_hub: '', issue_category: '', issue_sub_category: '', issue_details: '', kam_name: '' }));
     setBiz(null);
-    setHubAuto(null); setHubLookup({ state: 'idle', message: '' });
+    setHubAuto(null); setHubLookup({ state: 'idle', message: '' }); setHubInfo(null);
     lastLookup.current = '';
     setRoutes(startRoutes(isKam)); setMailSubject('');
   }
@@ -310,7 +341,7 @@ export default function EscalationForm({ channel }) {
                 )}
               </div>
 
-            <SearchSelect label="Concern Hub (225 master hubs, no free text)" value={form.concern_hub} onChange={(v) => { set('concern_hub', v); setHubAuto(null); setHubLookup({ state: 'idle', message: '' }); }} options={hubOptions} placeholder="Type to search hub…" required emptyText="No hub matches. Try another spelling." />
+            <SearchSelect label="Concern Hub (225 master hubs, no free text)" value={form.concern_hub} onChange={(v) => { set('concern_hub', v); setHubAuto(null); setHubLookup({ state: 'idle', message: '' }); setHubInfo(null); }} options={hubOptions} placeholder="Type to search hub…" required emptyText="No hub matches. Try another spelling." />
             <div>
               <label className="flabel">Zone <small>(from the chosen hub)</small></label>
               <div className="fctl lk"><input value={hub?.zone || ''} readOnly aria-readonly="true" placeholder="Select a hub first" /></div>
@@ -319,6 +350,25 @@ export default function EscalationForm({ channel }) {
             <div className="full" aria-live="polite">
               {hubLookup.state === 'loading' && <div className="hint">Finding hub…</div>}
               {hubLookup.state === 'found' && <div className="box box-ok" role="status">{hubLookup.message}</div>}
+              {hubInfo && (
+                <div className="box" role="status" style={{ marginTop: 6 }}>
+                  <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                    {lookupMode === 'fmh' ? 'Pickup hub info (Hive)' : lookupMode === 'lmh' ? 'Last Mile info (Hive)' : 'Hive info'}
+                  </div>
+                  {typeof hubInfo === 'string' ? (
+                    <div style={{ fontSize: 12 }}>{hubInfo}</div>
+                  ) : (
+                    Object.entries(hubInfo)
+                      .filter(([, v]) => v !== null && v !== undefined && v !== '')
+                      .map(([k, v]) => (
+                        <div key={k} style={{ fontSize: 12 }}>
+                          <span style={{ color: 'var(--mut)' }}>{humanKey(k)}: </span>
+                          <b style={{ color: 'var(--ink)' }}>{typeof v === 'object' ? JSON.stringify(v) : String(v)}</b>
+                        </div>
+                      ))
+                  )}
+                </div>
+              )}
               {['manual', 'missing', 'error'].includes(hubLookup.state) && (
                 <div className="box box-warn" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
                   <span>{hubLookup.message}</span>

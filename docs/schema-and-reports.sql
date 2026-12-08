@@ -1486,6 +1486,18 @@ ALTER TABLE public.kam_feedback_justifications
 ALTER TABLE public.kam_feedback_justifications
   ADD CONSTRAINT kam_feedback_justifications_justification_check
   CHECK (char_length(btrim(justification)) > 0);
+
+-- ============================================================
+-- ==== 042_category_routing_lmh_fmh.sql ====
+-- ============================================================
+-- 042: LMH (Last Mile) and FMH (Pickup hub) routing values (Category Master refresh, 5 Dec 2026).
+-- Both still route to the HUB sheet (locked box); the distinct value tells the form which Hive
+-- lookup the CarryBee Hive to Tracker extension runs: LMH -> Last Mile, FMH -> Pickup hub.
+-- Needs approval before it is applied to Supabase (DDL).
+ALTER TABLE public.category_master
+  DROP CONSTRAINT IF EXISTS category_master_routing_sheet_check,
+  ADD CONSTRAINT category_master_routing_sheet_check
+  CHECK (routing_sheet IN ('HUB','LMH','FMH','IR','Central Sort','TNL','Tech','Accounts','KAM'));
 -- ----------------------------------------------------------------------------
 -- PART 2 — REPORTING VIEWS (one view per reporting format)
 -- ----------------------------------------------------------------------------
