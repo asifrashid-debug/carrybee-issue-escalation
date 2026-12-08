@@ -1,0 +1,175 @@
+/* ===== Redesign (Dec 2026): brand logos per theme, theme-matched drawer, notification panel,
+   dropdown fields, sign-in page with the truck banner, and the phone tab bar.
+   Loaded last in app/layout.js so these rules win over the older sheets. ===== */
+
+/* ---- Logos: yellow logo (with tagline) on dark surfaces, dark logo on light surfaces ---- */
+html:not([data-theme=dark]) .logo-on-dark,
+html[data-theme=dark] .logo-on-light{display:none!important}
+.hdr .brand img.logo{height:26px;width:auto}
+html[data-theme=dark] .hdr .brand img.logo{height:32px}
+
+/* ---- Drawer: follows the theme. Light theme = white drawer, dark theme = near-black drawer ---- */
+.side-brand img{height:28px;width:auto;max-width:150px;object-fit:contain}
+html[data-theme=dark] .side-brand img{height:38px}
+.side-mark{display:none}
+.side-mark img{display:block;width:34px;height:34px}
+.side-toggle .ic-phone{display:none}
+.side-head.on,.side-item.on{background:linear-gradient(135deg,#FFE04A 0%,#FFCC00 100%);color:#1A1A1A;box-shadow:0 6px 14px -8px rgba(204,153,0,.7)}
+.side-avatar{background:linear-gradient(135deg,#FFE04A,#FFCC00)}
+
+html:not([data-theme=dark]) .side{background:#FFFFFF;color:#34333A;border-right:1px solid var(--line)}
+html:not([data-theme=dark]) .side-top,
+html:not([data-theme=dark]) .side-foot{border-color:var(--line)}
+html:not([data-theme=dark]) .side-head:hover,
+html:not([data-theme=dark]) .side-item:hover,
+html:not([data-theme=dark]) .side-toggle:hover,
+html:not([data-theme=dark]) .side-logout:hover{background:#F4F3EF}
+html:not([data-theme=dark]) .side-head.on:hover,
+html:not([data-theme=dark]) .side-item.on:hover{background:linear-gradient(135deg,#FFE04A 0%,#FFCC00 100%)}
+html:not([data-theme=dark]) .side-head.grp-on,
+html:not([data-theme=dark]) .side-head.grp-on .ic{color:#8A6400}
+html:not([data-theme=dark]) .side-who small{color:var(--mut)}
+html:not([data-theme=dark]) .side-logout{border-color:var(--line)}
+html:not([data-theme=dark]) .side-head:focus-visible,
+html:not([data-theme=dark]) .side-item:focus-visible,
+html:not([data-theme=dark]) .side-toggle:focus-visible,
+html:not([data-theme=dark]) .side-logout:focus-visible{outline-color:#C99700}
+
+html[data-theme=dark] .side{background:#121317;border-right-color:#24272E}
+html[data-theme=dark] .side-top,
+html[data-theme=dark] .side-foot{border-color:#24272E}
+html[data-theme=dark] .side-head:hover,
+html[data-theme=dark] .side-item:hover,
+html[data-theme=dark] .side-toggle:hover,
+html[data-theme=dark] .side-logout:hover{background:#1F2228}
+html[data-theme=dark] .side-head.on:hover,
+html[data-theme=dark] .side-item.on:hover{background:linear-gradient(135deg,#FFE04A 0%,#FFCC00 100%)}
+html[data-theme=dark] .side-logout{border-color:#2E323A}
+
+@media (min-width:761px){
+  /* Icon rail: bee mark on top, expand button under it */
+  html[data-drawer=closed] .side-top{flex-direction:column;height:auto;padding:12px 0 10px;gap:6px}
+  html[data-drawer=closed] .side-mark{display:grid;place-items:center}
+}
+@media (max-width:760px){
+  /* Phone overlay: the top button is a plain ✕ */
+  .side-toggle .ic-desk{display:none}
+  .side-toggle .ic-phone{display:block}
+}
+
+/* ---- Notification panel ---- */
+.bell-panel.nb{width:min(400px,94vw);padding:0;max-height:min(620px,78vh);display:flex;flex-direction:column;overflow:auto}
+.nb-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px 10px;position:sticky;top:0;background:inherit;z-index:1}
+.nb-head b{font-size:15px;display:inline-flex;align-items:center;gap:8px}
+.nb-count{font-size:11px;font-weight:700;background:#FFF1B8;color:#7A5A00;border-radius:999px;padding:2px 8px}
+.nb-tabs{display:flex;gap:6px;padding:0 16px 10px;overflow-x:auto;border-bottom:1px solid var(--line);flex:0 0 auto}
+.nb-tabs button{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:transparent;color:var(--text);border-radius:999px;padding:5px 11px;font:600 12.5px/1.2 var(--font);cursor:pointer;white-space:nowrap}
+.nb-tabs button span{font-size:11px;color:var(--mut)}
+.nb-tabs button.on{background:#111216;border-color:#111216;color:#fff}
+.nb-tabs button.on span{color:#FFDF20}
+.nb-group{padding:6px 8px 2px}
+.nb-day{margin:6px 8px 4px;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mut)}
+.bell-panel.nb ul{gap:2px}
+.bell-panel.nb li a{display:flex;align-items:flex-start;gap:12px;padding:10px 10px}
+.bell-panel.nb li.new a{background:#FFFBEA}
+.bell-panel.nb li.new a:hover{background:#FFF5D1}
+.bell-panel.nb li.new .bell-title::before{display:none}
+.bell-panel.nb li.new .nb-txt::after{content:"";position:absolute;top:4px;right:0;width:8px;height:8px;border-radius:50%;background:#FFCC00}
+.nb-txt{position:relative;display:grid;gap:3px;min-width:0;flex:1;padding-right:14px}
+.nb-txt .bell-title{font-weight:600;font-size:13.5px;line-height:1.3}
+.nb-txt .bell-body{font-size:12.5px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nb-txt .bell-time{font-size:11.5px;color:var(--mut)}
+.nb-ic{flex:0 0 36px;width:36px;height:36px;border-radius:10px;display:grid;place-items:center}
+.nb-ic svg{width:18px;height:18px}
+.nb-hub{background:#E8F3FF;color:#1167C6}
+.nb-cm{background:#FFE9EC;color:#C42B47}
+.nb-ops{background:#FFF3C2;color:#8A6400}
+.nb-other{background:#EEF0F3;color:#525866}
+.nb-empty{padding:28px 20px;text-align:center;color:var(--mut);font-size:13px}
+.nb-foot{margin-top:auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 16px 12px;border-top:1px solid var(--line);position:sticky;bottom:0;background:inherit}
+.nb-note{flex-basis:100%;margin:0;font-size:11.5px;color:var(--mut);line-height:1.4}
+.nb-switch{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;cursor:pointer;position:relative}
+.nb-switch input{position:absolute;opacity:0;width:1px;height:1px}
+.nb-track{width:34px;height:20px;border-radius:999px;background:#D4D4D8;position:relative;transition:background .15s}
+.nb-track::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .15s}
+.nb-switch input:checked+.nb-track{background:#FFCC00}
+.nb-switch input:checked+.nb-track::after{transform:translateX(14px)}
+.nb-switch input:focus-visible+.nb-track{outline:2px solid #C99700;outline-offset:2px}
+html[data-theme=dark] .nb-count{background:rgba(255,204,0,.16);color:#FFD84D}
+html[data-theme=dark] .nb-tabs{border-color:#2A2E36}
+html[data-theme=dark] .nb-tabs button{border-color:#2A2E36;color:#E4E4E7}
+html[data-theme=dark] .nb-tabs button.on{background:#FFCC00;border-color:#FFCC00;color:#111216}
+html[data-theme=dark] .nb-tabs button.on span{color:#5A4300}
+html[data-theme=dark] .bell-panel.nb li.new a{background:rgba(255,204,0,.07)}
+html[data-theme=dark] .bell-panel.nb li.new a:hover,
+html[data-theme=dark] .bell-panel.nb li a:hover{background:#1F2228}
+html[data-theme=dark] .nb-hub{background:rgba(55,169,255,.16);color:#7CC3FF}
+html[data-theme=dark] .nb-cm{background:rgba(255,84,112,.16);color:#FF8DA0}
+html[data-theme=dark] .nb-ops{background:rgba(255,204,0,.14);color:#FFD84D}
+html[data-theme=dark] .nb-other{background:#22252C;color:#C4C9D2}
+html[data-theme=dark] .nb-foot{border-color:#2A2E36}
+html[data-theme=dark] .nb-track{background:#3A3F49}
+@media (max-width:640px){
+  .bell-panel.nb{padding:0;max-height:calc(100dvh - 90px)}
+  .bell-panel.nb li a{min-height:56px}
+  .nb-tabs button{min-height:36px;padding:6px 13px;font-size:13px}
+}
+
+/* ---- Searchable selects look like dropdowns (chevron, highlighted option) ---- */
+.combo .inp{padding-right:38px;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236B6F78' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:16px}
+.combo .inp:focus{cursor:text}
+.combo .inp:disabled{cursor:not-allowed;opacity:.65}
+html[data-theme=dark] .combo .inp{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23A1A6B0' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 12px center;background-size:16px}
+.combo-list li{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.combo-list li.is-active{background:#FFF3C2}
+.combo-list li.is-selected{font-weight:600}
+.combo-list li.is-selected::after{content:"";flex:0 0 14px;height:14px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23B38600' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5 9-10'/%3E%3C/svg%3E") center/14px no-repeat}
+html[data-theme=dark] .combo-list li.is-active{background:rgba(255,204,0,.14)}
+
+/* ---- Sign-in page: truck banner beside the card (stacked on phones) ---- */
+.shell:has(.lg2){grid-template-columns:minmax(0,1fr)}
+.shell:has(.lg2) .sheet,
+.shell:has(.lg2) .site-foot{grid-column:1 / -1}
+.shell:has(.lg2) .sheet{background:radial-gradient(1200px 500px at 20% 0%,#FFF6D2 0%,transparent 60%),var(--surface)}
+html[data-theme=dark] .shell:has(.lg2) .sheet{background:radial-gradient(1200px 500px at 20% 0%,rgba(255,204,0,.08) 0%,transparent 60%),var(--surface)}
+.login-wrap.lg2{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(340px,420px);gap:clamp(24px,4vw,56px);align-items:center;max-width:1240px;margin:0 auto;min-height:calc(100vh - 140px);padding:24px 0}
+.lg2-hero{margin:0;display:grid;gap:18px;animation:lg-rise .7s cubic-bezier(.2,.8,.2,1) both}
+.lg2-hero img{display:block;width:100%;height:auto;border-radius:22px;box-shadow:0 30px 60px -30px rgba(120,90,0,.45)}
+.lg2-hero figcaption{display:grid;gap:6px;padding:0 4px}
+.lg2-hero figcaption b{font-size:clamp(20px,2vw,26px);letter-spacing:-.01em}
+.lg2-hero figcaption span{color:var(--mut);font-size:14px;line-height:1.5;max-width:56ch}
+.lg2 .lg-card{max-width:none;width:100%}
+.lg2-logo{display:block;height:40px;width:auto;margin:0 auto 14px}
+html[data-theme=dark] .lg2-logo{height:56px}
+@media (max-width:900px){
+  .login-wrap.lg2{grid-template-columns:minmax(0,1fr);max-width:460px;min-height:0;gap:18px;padding:8px 0 16px}
+  .lg2-hero{gap:10px}
+  .lg2-hero img{border-radius:16px}
+  .lg2-hero figcaption{display:none}
+}
+@media (prefers-reduced-motion:reduce){.lg2-hero{animation:none}}
+
+/* ---- Phone tab bar ---- */
+.tabbar{display:none}
+@media (max-width:760px){
+  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:55;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;align-items:end;padding:6px 6px calc(6px + env(safe-area-inset-bottom,0px));background:#FFFFFF;border-top:1px solid var(--line);box-shadow:0 -8px 24px -18px rgba(0,0,0,.25)}
+  .shell:has(.tabbar){padding-bottom:calc(68px + env(safe-area-inset-bottom,0px))}
+  .tabbar-it{display:flex;flex-direction:column;align-items:center;gap:3px;min-height:50px;padding:4px 0;border:0;background:transparent;color:var(--mut);font:600 11px/1.1 var(--font);text-decoration:none;cursor:pointer}
+  .tabbar-ic{position:relative;display:grid;place-items:center;width:44px;height:28px;border-radius:999px}
+  .tabbar-ic .ic{width:22px;height:22px}
+  .tabbar-it.on{color:var(--text)}
+  .tabbar-it.on .tabbar-ic{background:#FFF1B8;color:#1A1A1A}
+  .tabbar-it.raise .tabbar-ic{width:48px;height:48px;margin-top:-18px;border-radius:16px;background:linear-gradient(135deg,#FFE04A,#FFCC00);color:#1A1A1A;box-shadow:0 10px 20px -10px rgba(204,153,0,.9)}
+  .tabbar-it.raise .tabbar-ic .ic{width:24px;height:24px;stroke-width:2.4}
+  .tabbar-dot{position:absolute;top:-4px;right:2px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:#E5484D;color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;box-shadow:0 0 0 2px #fff}
+  .tabbar-it:focus-visible{outline:2px solid #C99700;outline-offset:-2px;border-radius:12px}
+  html[data-theme=dark] .tabbar{background:#121317;border-top-color:#24272E;box-shadow:0 -8px 24px -18px rgba(0,0,0,.8)}
+  /* Bell sheet stops above the tab bar */
+  .bell-panel.nb{max-height:calc(100dvh - 160px - env(safe-area-inset-bottom,0px))}
+  html[data-theme=dark] .tabbar-it{color:#9AA0AA}
+  html[data-theme=dark] .tabbar-it.on{color:#F4F4F5}
+  html[data-theme=dark] .tabbar-it.on .tabbar-ic{background:rgba(255,204,0,.16);color:#FFD84D}
+  html[data-theme=dark] .tabbar-it.raise .tabbar-ic{color:#111216}
+  html[data-theme=dark] .tabbar-dot{box-shadow:0 0 0 2px #121317}
+}
+@media print{.tabbar{display:none!important}}

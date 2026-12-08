@@ -16,7 +16,7 @@ import { SESSION_HEADER, encodeSessionRow } from './lib/sessionHeader.mjs';
 //   /api/zones/feed                zone Apps Script DB -> sheet feed (DIVISION_SYNC_SECRET)
 //   /api/zones/refresh             zone blank-cell refresh planner (DIVISION_SYNC_SECRET)
 // /api/sync/* is deliberately NOT public as a prefix: health, ops-issues and reconcile are called with a session.
-const PUBLIC_PREFIXES = ['/login', '/mobile-qa', '/api/auth/', '/api/version', '/api/webhook/sheet', '/api/webhook/sheet-mirror', '/api/webhook/division-sheet', '/api/webhook/zone-sheet', '/api/zones/feed', '/api/zones/refresh', '/api/mx/', '/api/import/legacy', '/api/web-vitals', '/api/cron/', '/api/sync/divisions', '/api/divisions/feed', '/api/divisions/refresh', '/_next/', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/logo-light-sm.webp', '/logo-dark-sm.webp', '/favicon.ico', '/manifest.webmanifest', '/sw.js', '/icons/'];
+const PUBLIC_PREFIXES = ['/login', '/mobile-qa', '/api/auth/', '/api/version', '/api/webhook/sheet', '/api/webhook/sheet-mirror', '/api/webhook/division-sheet', '/api/webhook/zone-sheet', '/api/zones/feed', '/api/zones/refresh', '/api/mx/', '/api/import/legacy', '/api/web-vitals', '/api/cron/', '/api/sync/divisions', '/api/divisions/feed', '/api/divisions/refresh', '/_next/', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/logo-light-sm.webp', '/logo-dark-sm.webp', '/favicon.ico', '/manifest.webmanifest', '/sw.js', '/icons/', '/brand/'];
 // Signed-in users of any role may call these (the header reads /api/me to build the nav).
 const ANY_ROLE_API = ['/api/me'];
 
@@ -54,7 +54,7 @@ export async function middleware(req) {
   // entirely so a scheduler request can never be redirected or rejected by middleware.
   if (pathname.startsWith('/api/cron/')) return passThrough();
   // Static files need no session check: skip the auth call for them.
-  if (pathname.startsWith('/icons/') || ['/favicon.ico', '/manifest.webmanifest', '/sw.js', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/logo-light-sm.webp', '/logo-dark-sm.webp'].includes(pathname)) return passThrough();
+  if (pathname.startsWith('/icons/') || pathname.startsWith('/brand/') || ['/favicon.ico', '/manifest.webmanifest', '/sw.js', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/logo-light-sm.webp', '/logo-dark-sm.webp'].includes(pathname)) return passThrough();
   // Collects auth cookies refreshed by getUser(); forward() copies them onto the final response.
   const res = NextResponse.next({ request: req });
   // Final pass-through: clean headers plus the verified session (when there is one), so route
