@@ -7,6 +7,7 @@ import { navFor } from '../lib/access';
 import { buildSideNav } from '../lib/navGroups.mjs';
 import SideNav from './SideNav';
 import NotificationBell from './NotificationBell';
+import MobileTabBar from './MobileTabBar';
 import { getMe } from './cw/meClient';
 import { useOpsBadge } from './useOpsBadge';
 import { useTrackerBadge } from './useTrackerBadge';
@@ -110,7 +111,8 @@ export default function AppHeader() {
           </button>
           <div className="brand">
             <Link href="/dashboard" aria-label="CarryBee home">
-              <img className="logo" src={theme === 'dark' ? '/logo-dark-sm.webp' : '/logo-light-sm.webp'} alt="CarryBee" width="204" height="52" fetchPriority="high" />
+              <img className="logo logo-on-dark" src="/brand/logo-on-dark.png" alt="CarryBee" width="688" height="237" />
+              <img className="logo logo-on-light" src="/brand/logo-on-light.png" alt="CarryBee" width="1423" height="369" fetchPriority="high" />
             </Link>
           </div>
           <div className="tools">
@@ -134,6 +136,15 @@ export default function AppHeader() {
           onToggle={toggleMenu}
           onCloseMobile={() => setMobileOpen(false)}
           onSignOut={signOut}
+        />
+      )}
+      {groups.length > 0 && (
+        <MobileTabBar
+          links={links}
+          activeTab={activeTab}
+          counts={{ tracker: trackerCount, kam_issues: activeTab !== 'kam_issues' ? opsCount : 0 }}
+          menuOpen={mobileOpen}
+          onMenu={() => setMobileOpen((v) => !v)}
         />
       )}
     </>
