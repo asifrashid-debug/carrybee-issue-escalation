@@ -4,7 +4,7 @@ import { useVisibleInterval } from './cw/useVisibleInterval';
 import { parseSeenMap, trackerSeenKey, withSeen, layerFingerprint, hasLayerResponse } from '../lib/trackerBadge.mjs';
 
 const EVENT = 'cb-tracker-seen';
-const POLL_MS = 60000;
+const POLL_MS = 120000; // also refreshes at once on markTrackerSeen (EVENT)
 
 function readSeen(viewer) {
   try {
@@ -33,7 +33,7 @@ export function markTrackerSeen(viewerEmail, esc) {
 }
 
 // Header badge for the Tracker tab: unseen MX issues with a layer response that name this viewer.
-// Separate from the Ops-KAM badge. Refreshes every 60 seconds and after markTrackerSeen.
+// Separate from the Ops-KAM badge. Refreshes every 2 minutes and after markTrackerSeen.
 export function useTrackerBadge(enabled, viewerEmail) {
   const [count, setCount] = useState(0);
 

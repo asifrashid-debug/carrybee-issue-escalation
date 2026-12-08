@@ -63,8 +63,8 @@ export default function AppHeader() {
     setTheme(document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
     tick();
   }, []);
-  // The clock only needs updating while the tab is visible.
-  useVisibleInterval(tick, 30000);
+  // The clock only needs updating while the tab is visible. Local only (no request), so it keeps time when idle.
+  useVisibleInterval(tick, 30000, true, { slowWhenIdle: false });
 
   // On phones the button opens or closes the overlay; on desktop it collapses or opens the drawer.
   function toggleMenu() {

@@ -573,7 +573,7 @@ export default function KamIssues() {
 
   // The countdowns refresh every 30 seconds while the tab is visible. The first value is set after mount, so server and browser render the same.
   useEffect(() => { setNow(new Date()); }, []);
-  useVisibleInterval(() => setNow(new Date()), 30000);
+  useVisibleInterval(() => setNow(new Date()), 30000, true, { slowWhenIdle: false }); // local countdowns, no request
 
   // A change of view starts again at the first page.
   const pickSource = (k) => { setSource(k); setPages(1); };

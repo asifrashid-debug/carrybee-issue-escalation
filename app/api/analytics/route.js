@@ -100,6 +100,13 @@ export async function GET(req) {
     const followupsByIssue = await readFollowups(sb, scoped.map((e) => e.issue_id));
     // Ops-KAM per-KAM pick/close averages (metric #2). Ops-KAM work is KAM work,
     // so the block is shown for 'all' and 'kam' segments only.
+    const view = new URL(req.url).searchParams.get('view');
+    // Tracker page (?view=summary): only the KPI tiles, zone/priority bars and the breach trend.
+    // The full payload is ~476 KB; this one is a few KB, and it skips the Ops-KAM read entirely.
+    if (view === 'summary') {
+      const { kpi, zones, priorities, breachTrend } = computeAnalytics({ escalations: scoped, users: users || [], hubs: hubs || [], categories: cats || [], followupsByIssue, now: calcNow, days });
+      return NextResponse.json({ mode: 'live', segment, view: 'summary', kpi, zones, priorities, breachTrend });
+    }
     let kamOps = null;
     if (segment === 'all' || segment === 'kam') {
       try {
@@ -117,7 +124,7 @@ export async function GET(req) {
       }
     }
     // Team Performance (?view=teams): each role sees only its own teams / own figures (lib/teamScope.js)
-    if (new URL(req.url).searchParams.get('view') === 'teams') {
+    if (view === 'teams') {
       return NextResponse.json({ mode: 'live', segment, kamOps, ...teamPerformanceView({ session, users: users || [], escalations: scoped, hubs: hubs || [], categories: cats || [], followupsByIssue, now: calcNow, days }) });
     }
     const result = computeAnalytics({ escalations: scoped, users: users || [], hubs: hubs || [], categories: cats || [], followupsByIssue, now: calcNow, days });

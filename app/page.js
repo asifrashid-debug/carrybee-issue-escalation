@@ -150,7 +150,8 @@ function TrackerSearchInput({ onRaw, onQuery }) {
 }
 
 export default function Tracker() {
-  const analytics = useAnalytics();
+  // Summary view: the tracker only needs KPI tiles, zone/priority bars and the breach trend (not the full dashboard payload).
+  const analytics = useAnalytics('summary');
   const { data: stats } = analytics;
   const [me, setMe] = useState(null);
   const [view, setView] = useState('all');

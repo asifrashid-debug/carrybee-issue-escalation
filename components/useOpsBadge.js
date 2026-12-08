@@ -4,7 +4,7 @@ import { useVisibleInterval } from './cw/useVisibleInterval';
 import { unseenCount, seenStorageKey, parseSeen, nextSeenIds } from '../lib/opsBadge.mjs';
 
 const EVENT = 'cb-ops-seen';
-const POLL_MS = 60000;
+const POLL_MS = 120000; // also refreshes at once on markOpsIssuesSeen (EVENT)
 
 function readSeen(viewer) {
   try {
@@ -33,7 +33,7 @@ export function markOpsIssuesSeen(viewer, allIssues, shownIssues) {
 }
 
 // Header badge: how many Ops Issues are new (Raised and not yet seen) for the signed-in viewer, across all tabs.
-// Only runs when the viewer can open the Ops-KAM tab. Refreshes every 60 seconds and after markOpsIssuesSeen.
+// Only runs when the viewer can open the Ops-KAM tab. Refreshes every 2 minutes and after markOpsIssuesSeen.
 export function useOpsBadge(enabled) {
   const [count, setCount] = useState(0);
 
