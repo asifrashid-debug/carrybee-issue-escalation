@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../../lib/supabase';
 import { requireUser } from '../../../../../lib/session';
+import { isViewOnlyFor, VIEW_ONLY_MESSAGE } from '../../../../../lib/roles';
 import { FEEDBACK_PENDING, windowEndFrom } from '../../../../../lib/feedback';
 import { isoWeek } from '../../../../../lib/time';
 import { pickDeadline, pickJustifyDueFrom } from '../../../../../lib/pickSla';
@@ -47,6 +48,10 @@ export async function POST(req, { params }) {
   }
   if (!parent) {
     return NextResponse.json({ error: 'Parent issue not found.' }, { status: 404 });
+  }
+  // MX members see every issue but may re-escalate only the issues they raised.
+  if (isViewOnlyFor(session, parent)) {
+    return NextResponse.json({ error: VIEW_ONLY_MESSAGE }, { status: 403 });
   }
 
   // Consignment ID and Concern Hub are separate values. Never take the hub

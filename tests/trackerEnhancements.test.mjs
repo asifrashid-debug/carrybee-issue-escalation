@@ -60,7 +60,7 @@ test('opening an issue marks its update glow as seen', () => {
 
 test('KAM/CM segment tabs are role-based with the four agreed subsets', () => {
   const page = read('app/page.js');
-  assert.match(page, /const KAM_ROLES = \['requester', 'team_lead', 'mx'\]/);
+  assert.match(page, /const KAM_ROLES = \['requester', 'team_lead'\]/); // MX sees every issue: both tabs, starts on All Escalations
   assert.match(page, /const CM_ROLES = \['cm_member', 'cm_lead'\]/);
   assert.match(page, /Issues from MX · assigned to KAM/);
   assert.match(page, /My raised issues/);

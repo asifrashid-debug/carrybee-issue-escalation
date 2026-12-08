@@ -5,6 +5,7 @@ import { isHubRole, HUB_BLOCKED_MESSAGE } from '../../../../../lib/hubPolicy';
 import { requireUser } from '../../../../../lib/session';
 import { cmPickBlock } from '../../../../../lib/pickSla';
 import { loadScope, isVisible } from '../../../../../lib/visibility';
+import { isViewOnlyFor, VIEW_ONLY_MESSAGE } from '../../../../../lib/roles';
 export const dynamic = 'force-dynamic';
 
 // "CM picked" on a CM-assigned MX issue. Sets Business Pick timing only.
@@ -18,6 +19,7 @@ export async function POST(req, ctx) {
   const { data: cur } = await sb.from('escalations').select('*').eq('issue_id', params.id).single();
   if (!cur) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!isVisible(await loadScope(sb, session), cur)) return NextResponse.json({ error: 'Not found' }, { status: 404 }); // not visible to this viewer
+  if (isViewOnlyFor(session, cur)) return NextResponse.json({ error: VIEW_ONLY_MESSAGE }, { status: 403 }); // MX: view only on others' issues
   const blocked = cmPickBlock(session, cur);
   if (blocked) return NextResponse.json({ error: blocked.error }, { status: blocked.status });
   const now = new Date().toISOString();

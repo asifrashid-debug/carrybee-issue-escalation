@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../../lib/supabase';
 import { requireUser } from '../../../../../lib/session';
 import { loadScope, isVisible } from '../../../../../lib/visibility';
+import { isViewOnlyFor, VIEW_ONLY_MESSAGE } from '../../../../../lib/roles';
 import { pushIrRow } from '../../../../../lib/irSheet';
 import { canSetIrKamStatus, kamStatusError } from '../../../../../lib/irKamStatus.mjs';
 
@@ -24,6 +25,7 @@ export async function PATCH(req, ctx) {
   const { data: cur, error: e1 } = await sb.from('escalations').select('*').eq('issue_id', id).single();
   if (e1 || !cur) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!isVisible(await loadScope(sb, session), cur)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (isViewOnlyFor(session, cur)) return NextResponse.json({ error: VIEW_ONLY_MESSAGE }, { status: 403 }); // MX: view only on others' issues
   if (!cur.route_ir) return NextResponse.json({ error: 'This issue is not routed to IR.' }, { status: 400 });
 
   const { data: users } = await sb.from('users_roles').select('email, role, teams').eq('is_active', true);
