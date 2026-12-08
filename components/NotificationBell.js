@@ -8,7 +8,7 @@ import { pushSupported, ensurePushSubscription, removePushSubscription } from '.
 
 // Bell in the header: unread notifications for the signed-in user (hub responses, new CM issues, Ops issues raised).
 // Alerts come from Web Push (sent the moment a notification is written, to phone and desktop, app open or closed).
-// The bell also refreshes when a push arrives while the tracker is open, and polls every 30 seconds as a backup.
+// The bell also refreshes when a push arrives while the tracker is open, and polls every 60 seconds as a backup.
 export default function NotificationBell() {
   const [items, setItems] = useState([]);
   const [unread, setUnread] = useState(0);
@@ -63,7 +63,8 @@ export default function NotificationBell() {
   }, [alertFor]);
 
   useEffect(() => { load(); }, [load]);
-  useVisibleInterval(load, 30000);
+  // Backup poll only: Web Push alerts (and the 'cb-push' message below) refresh the bell at once.
+  useVisibleInterval(load, 60000);
 
   // A push arrived while the tracker is open: refresh now (the chime plays from load()).
   useEffect(() => {

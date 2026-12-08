@@ -7,7 +7,8 @@ const root = new URL('../', import.meta.url);
 test('cron routes bypass session middleware before the Supabase auth client is created', () => {
   const src = readFileSync(new URL('middleware.js', root), 'utf8');
   const middleware = src.slice(src.indexOf('export async function middleware'));
-  const cronGuard = middleware.indexOf("if (pathname.startsWith('/api/cron/')) return NextResponse.next();");
+  // passThrough() forwards the request with the client-supplied session header stripped (lib/sessionHeader.mjs).
+  const cronGuard = middleware.indexOf("if (pathname.startsWith('/api/cron/')) return passThrough();");
   const authClient = middleware.indexOf('createServerClient');
   assert.ok(cronGuard >= 0, 'cron paths must return before session handling');
   assert.ok(authClient > cronGuard, 'the Supabase auth client must not be created for cron paths');
