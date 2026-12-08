@@ -2,9 +2,9 @@
 -- Requester side only. Ops rows are not touched.
 -- Adds the new rows and updates existing ones with the same category and sub category.
 -- Requester rows that are not in this list are set inactive (not deleted), so old issues keep their history.
--- Routing values LMH (Last Mile) and FMH (Pickup hub) both route to the HUB sheet; migration 042 must be applied first. Do NOT run until approved.
-begin;
-
+-- Routing values LMH (Last Mile) and FMH (Pickup hub) both route to the HUB sheet; migration 042 must be applied first.
+-- One atomic statement: the insert (upsert) and the deactivate share the same src list, and the
+-- UPDATE re-declares src through the shared WITH (a CTE cannot span two statements).
 with src (category, sub_category, routing_sheet, issue_type, sla_isd, sla_osd, sla_ctg) as (values
   ('Breach of CLOSEBOX', 'Forcefully Checked By Customer', 'IR', 'Critical', 2, 3, 3),
   ('Breach of CLOSEBOX', 'POD Not Followed By Agent', 'LMH', 'Critical', 2, 3, 3),
@@ -178,7 +178,8 @@ with src (category, sub_category, routing_sheet, issue_type, sla_isd, sla_osd, s
   ('Claims & Compensation', 'Compensation Claim Status Inquiry', 'IR', 'Regular', 1, 1, 1),
   ('Claims & Compensation', 'Compensation Delayed', 'IR', 'Urgent', 3, 5, 5),
   ('Claims & Compensation', 'Compensation Amount Dispute', 'IR', 'Urgent', 5, 7, 7)
-)
+),
+ins as (
 insert into public.category_master (category, sub_category, side, is_active, issue_type, routing_sheet, sla_isd, sla_osd, sla_ctg)
 select category, sub_category, 'requester', true, issue_type, routing_sheet, sla_isd, sla_osd, sla_ctg from src
 on conflict (category, sub_category, side) do update set
@@ -187,12 +188,11 @@ on conflict (category, sub_category, side) do update set
   routing_sheet = excluded.routing_sheet,
   sla_isd = excluded.sla_isd,
   sla_osd = excluded.sla_osd,
-  sla_ctg = excluded.sla_ctg;
-
+  sla_ctg = excluded.sla_ctg
+  returning 1
+)
 update public.category_master c
 set is_active = false
 where c.side = 'requester'
   and c.is_active = true
   and not exists (select 1 from src s where s.category = c.category and s.sub_category = c.sub_category);
-
-commit;
