@@ -1,0 +1,38 @@
+{
+  "manifest_version": 3,
+  "name": "CarryBee Hive to Tracker",
+  "version": "1.6.0",
+  "description": "Fills Merchant and Concern Hub from Hive on the tracker intake forms, shows Last Mile / Pickup hub info for LMH and FMH sub categories, and shows the live Hive order status when a tracker card's Status button is pressed.",
+  "host_permissions": [
+    "https://hive.carrybee.com/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://carrybee-escalation-tracker.vercel.app/*",
+        "http://localhost:3000/*",
+        "http://127.0.0.1:3000/*"
+      ],
+      "js": [
+        "tracker-content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://hive.carrybee.com/*"
+      ],
+      "js": [
+        "hive-parse.js",
+        "hive-content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "permissions": [
+    "storage"
+  ]
+}
