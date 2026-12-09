@@ -150,9 +150,8 @@ tr:last-child td{border-bottom:0}
 
 /* Concept D · bento */
 .bento{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
-.tile{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;min-width:0;display:flex;flex-direction:column}
-.tile .lab{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--mut);font-weight:500}
-.tile .big{font:700 40px/1 var(--font);letter-spacing:-.03em;margin-top:14px;font-variant-numeric:tabular-nums}
+/* (The old bento ".tile" card rules were removed: .tile is now the gradient icon tile in redesign-pages.css,
+   and their 18px padding and border pushed the icon off-centre.) */
 .span2{grid-column:span 2}
 .span3{grid-column:span 3}
 .span4{grid-column:span 4}
@@ -162,7 +161,6 @@ tr:last-child td{border-bottom:0}
 .t-ink{background:var(--ink);border-color:var(--ink);color:#fff}
 .t-ink .lab{color:#A3A9B3}
 .t-ink .gv{fill:#fff}
-.tile .foot{margin-top:auto;padding-top:12px}
 
 /* System page */
 .sys-sec{margin-top:28px}
@@ -244,7 +242,6 @@ tr:last-child td{border-bottom:0}
 .mode-phone .phone-only{display:block}
 .mode-phone .desk{display:none}
 .phone{width:390px;max-width:100%;margin:0 auto;padding:14px;border:1px solid var(--line);border-radius:28px;background:var(--paper)}
-.phone .tile{padding:16px}
 .ptwo{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 
 /* ---- Forms ---- */
