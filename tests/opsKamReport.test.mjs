@@ -194,3 +194,21 @@ test('buildOpsKamReport splits by zone with per-zone validation and coverage', (
   assert.equal(report.generatedAt, '2026-12-07T00:00:00.000Z');
   assert.equal(report.kams.length, 2); // Kam One (4) + Kam Two (1)
 });
+
+test('resolved split and on-time shares: picks inside 30 min, closes inside 24 h', () => {
+  const rows = [
+    row({ issue_status: 'Resolved', picked_at: iso(10 * MIN), closed_at: iso(5 * HOUR) }),
+    row({ issue_status: 'Not Resolved', picked_at: iso(45 * MIN), closed_at: iso(30 * HOUR) }),
+    row({ issue_status: 'Resolved', picked_at: iso(30 * MIN), closed_at: iso(24 * HOUR) }),
+    row({ issue_status: 'Raised' }),
+  ];
+  const s = scopeStats(rows);
+  assert.equal(s.resolved, 2);
+  assert.equal(s.notResolved, 1);
+  assert.equal(s.resolved + s.notResolved, s.closed.count);
+  // 10m and 30m are inside the window; 45m is not. The unpicked row has no time and is left out.
+  assert.deepEqual(s.pickOnTime, { count: 2, pct: 66.7 });
+  assert.deepEqual(s.closeOnTime, { count: 2, pct: 66.7 });
+  const empty = scopeStats([]);
+  assert.deepEqual(empty.pickOnTime, { count: 0, pct: null });
+});

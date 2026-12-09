@@ -1,0 +1,279 @@
+'use client';
+// Admin & masters → Hub report (super admin), redesign approved Dec 2026.
+// Data: GET /api/admin/hub-report?from&to (Dhaka days, empty = all time); maths in lib/hubReport.mjs.
+// The zone chips scope the hub lists and tables (the zone cards always show every zone), as before.
+// The CSV holds the same sections as the screen (components/reports/reportCsv.js).
+import { useMemo, useState } from 'react';
+import { fmtN, fmtPct } from '../cw/format';
+import { formatDhaka } from '../../lib/time';
+import { REPORT_ZONES, filterHubsByZone, rankHubs } from '../../lib/hubReport.mjs';
+import { buildHubReportCsv, MEDIAN_DEF } from './reportCsv';
+import {
+  ReportHeader, RangeBar, ChipGroup, Kpi, CardHead, Ring, StackBar, Legend, ScoreTable,
+  ZONE_LOOK, rangeFor, barW, downloadCsv, useReport,
+} from './ReportKit';
+
+const hrs = (v) => (v == null ? '—' : `${v} h`);
+const OPS_PARTS = [
+  { key: 'completed', label: 'Completed', color: '#2FBF71' },
+  { key: 'inProgress', label: 'In progress', color: '#5B8CFF' },
+  { key: 'pending', label: 'Pending', color: '#F5A524' },
+];
+// KAM feedback outcome colours; anything not listed takes the next spare colour.
+const FEEDBACK_COLOR = {
+  Resolved: '#2FBF71',
+  'Auto Resolved (HUB No Response)': '#7FD7A8',
+  'Not Resolved': '#F27C5C',
+  'Improper Remarks': '#F5A524',
+  Pending: '#8E73F2',
+  'No feedback yet': '#C5C9D3',
+};
+const SPARE = ['#1C8AA6', '#E0573A', '#B06D00', '#5A5F6E'];
+const feedbackColor = (label, i) => FEEDBACK_COLOR[label] || SPARE[i % SPARE.length];
+const heat = (pct) => (pct == null ? 'h0' : pct >= 40 ? 'h3' : pct >= 25 ? 'h2' : pct >= 10 ? 'h1' : 'h0');
+
+function ZoneTag({ zone }) {
+  return <span className={`rp-zone ${ZONE_LOOK[zone]?.cls || 'z-all'}`}>{zone || '—'}</span>;
+}
+
+// "OSD is slowest at 3.9 h" and similar lines, from the zone rows.
+function summaryOf(report) {
+  const o = report.overall;
+  const timed = report.zones.filter((z) => z.medianResponseHours != null && z.total > 0);
+  const slowest = timed.length > 1 ? [...timed].sort((a, b) => b.medianResponseHours - a.medianResponseHours)[0] : null;
+  const mostPending = [...report.zones].sort((a, b) => b.pending.count - a.pending.count)[0];
+  return { o, slowest, mostPending };
+}
+
+export default function HubReportPanel() {
+  const [range, setRange] = useState(rangeFor('month'));
+  const [custom, setCustom] = useState({ from: '', to: '' });
+  const [zone, setZone] = useState('All Zones');
+  const [allLayers, setAllLayers] = useState(false);
+
+  // Custom ranges wait until both dates are set.
+  const url = useMemo(() => {
+    if (range.key === 'custom' && (!range.from || !range.to)) return null;
+    const qs = new URLSearchParams();
+    if (range.from && range.to) { qs.set('from', range.from); qs.set('to', range.to); }
+    return `/api/admin/hub-report${qs.toString() ? `?${qs}` : ''}`;
+  }, [range]);
+  const { report, busy, error, reload } = useReport(url);
+
+  const pickRange = (key) => setRange(rangeFor(key, custom));
+  const changeCustom = (c) => { setCustom(c); setRange(rangeFor('custom', c)); };
+
+  const hubsScoped = report ? filterHubsByZone(report.hubs, zone) : [];
+  const layerScoped = report ? filterHubsByZone(report.layerNoResponse || [], zone) : [];
+  const rescScoped = report ? filterHubsByZone(report.reescalated || [], zone) : [];
+  const league = report ? rankHubs(hubsScoped) : null;
+  const zoneCards = report ? [...report.zones, { zone: 'All', ...report.overall }] : [];
+
+  function exportCsv() {
+    if (!report) return;
+    const csv = buildHubReportCsv(report, zone, hubsScoped, league, layerScoped, rescScoped);
+    downloadCsv(`hub-report_${range.from || 'all'}_${range.to || 'all'}_${zone.replace(/\s+/g, '-').toLowerCase()}.csv`, csv);
+  }
+
+  const status = busy ? 'Loading…' : report ? `Updated ${formatDhaka(report.generatedAt)} · archived issues left out` : '';
+
+  return (
+    <div className="rp">
+      <ReportHeader icon="hub" tone="blue" title="Hub report" sub="How fast hubs answer, what they finish, and where answers stop.">
+        <button type="button" className="btn" onClick={reload} disabled={busy || !url}>Refresh</button>
+        <button type="button" className="btn" onClick={exportCsv} disabled={!report}>
+          <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg>
+          Download CSV
+        </button>
+      </ReportHeader>
+
+      <RangeBar range={range} onRange={pickRange} custom={custom} onCustom={changeCustom} status={status}>
+        <ChipGroup
+          label="Zone"
+          value={zone}
+          onChange={setZone}
+          options={[{ value: 'All Zones', label: 'All zones', dot: '#F5B800' }, ...REPORT_ZONES.map((z) => ({ value: z, label: z, dot: ZONE_LOOK[z].color }))]}
+        />
+      </RangeBar>
+
+      {error && <div className="box box-bad" role="alert">{error}</div>}
+      {!report && busy && <div className="card rp-loading" aria-busy="true">Building the report…</div>}
+
+      {report && (() => {
+        const { o, slowest, mostPending } = summaryOf(report);
+        return (
+          <div className={`rp-body${busy ? ' is-busy' : ''}`}>
+            <section className="card rp-summary">
+              <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-trend" /></svg>
+              <p>
+                {report.total === 0 ? 'No issues in this range.' : (
+                  <>
+                    Hubs answered <b>{fmtPct(o.responded.pct)}</b> of {fmtN(report.total)} issues, with a median first reply of <b>{hrs(o.medianResponseHours)}</b>.
+                    {slowest && <> <b className="rp-em">{slowest.zone} is slowest</b> at {hrs(slowest.medianResponseHours)}.</>}
+                    {o.pending.count > 0 && <> <b className="rp-bad">{fmtN(o.pending.count)} issues are still pending</b>{mostPending?.pending.count ? `, ${fmtN(mostPending.pending.count)} of them in ${mostPending.zone}` : ''}.</>}
+                  </>
+                )}
+              </p>
+            </section>
+
+            <div className="rp-kpis">
+              <Kpi icon="escalation" tone="blue" label="Issues in range" value={fmtN(report.total)} pct={100} note={report.zones.map((z) => `${z.zone} ${fmtN(z.total)}`).join(' · ')} />
+              <Kpi icon="resolved" tone="green" label="Answered" value={fmtPct(o.responded.pct)} pct={o.responded.pct} note={`${fmtN(o.responded.count)} issues · median ${hrs(o.medianResponseHours)} · avg ${hrs(o.avgResponseHours)}`} />
+              <Kpi icon="target" tone="green" label="Completed" value={fmtN(o.completed.count)} pct={o.completed.pct} note={`${fmtPct(o.completed.pct)} · Ops status Completed`} />
+              <Kpi icon="sla" tone="violet" label="Open" value={fmtN(o.open.count)} pct={o.open.pct} note={`${fmtPct(o.open.pct)} · not Closed yet`} />
+              <Kpi icon="breach" tone="red" label="Pending" value={fmtN(o.pending.count)} pct={o.pending.pct} note={`${fmtPct(o.pending.pct)} · Pending + Critical`} alert={o.pending.count > 0} />
+            </div>
+
+            <div className="rp-zones">
+              {zoneCards.map((z) => {
+                const timed = report.zones.filter((x) => x.medianResponseHours != null && x.total > 0).sort((a, b) => a.medianResponseHours - b.medianResponseHours);
+                const rank = z.zone === 'All' ? 'All zones' : timed.length > 1 && timed[0].zone === z.zone ? 'Fastest' : timed.length > 1 && timed[timed.length - 1].zone === z.zone ? 'Slowest' : '';
+                return (
+                  <section key={z.zone} className="card rp-zone-card">
+                    <div className="rp-zone-top">
+                      <span><ZoneTag zone={z.zone} /> <small>{fmtN(z.total)} issues</small></span>
+                      {rank && <span className={`rp-rank ${rank === 'Fastest' ? 'good' : rank === 'Slowest' ? 'bad' : 'all'}`}>{rank}</span>}
+                    </div>
+                    <div className="rp-zone-mid">
+                      <Ring pct={z.responded.pct} color={ZONE_LOOK[z.zone]?.color} label={`${z.zone} answered`} />
+                      <dl>
+                        <dt>Answered</dt><dd>{fmtN(z.responded.count)}</dd>
+                        <dt>Median reply</dt><dd>{hrs(z.medianResponseHours)}</dd>
+                        <dt>Average reply</dt><dd>{hrs(z.avgResponseHours)}</dd>
+                        <dt>Open</dt><dd>{fmtN(z.open.count)}</dd>
+                      </dl>
+                    </div>
+                    <StackBar total={z.total} parts={OPS_PARTS.map((p) => ({ label: p.label, count: z[p.key].count, color: p.color }))} />
+                    <small className="rp-ops-line">Completed <b className="c-good">{fmtN(z.completed.count)}</b> · In progress <b className="c-blue">{fmtN(z.inProgress.count)}</b> · Pending <b className="c-warn">{fmtN(z.pending.count)}</b></small>
+                  </section>
+                );
+              })}
+            </div>
+
+            <div className="rp-two">
+              {[
+                { key: 'fast', title: 'Fastest hubs', icon: 'resolved', tone: 'green', list: league.top, bar: 'good' },
+                { key: 'slow', title: 'Slowest hubs', icon: 'sla', tone: 'red', list: league.bottom, bar: 'bad' },
+              ].map((g) => {
+                // One scale for both lists, so a bar means the same hours on either side.
+                const max = Math.max(...league.top.map((h) => h.medianResponseHours || 0), ...league.bottom.map((h) => h.medianResponseHours || 0), 0.1);
+                return (
+                  <section key={g.key} className="card rp-card">
+                    <CardHead icon={g.icon} tone={g.tone} title={g.title} sub={`Median first reply · ${league.minVolume}+ issues${zone === 'All Zones' ? '' : ` · ${zone}`}`} />
+                    {g.list.length === 0 ? <div className="rp-empty">No hub has {league.minVolume}+ issues with an answer here.</div> : (
+                      <ol className="rp-rank-list">
+                        {g.list.map((h, i) => (
+                          <li key={h.hub}>
+                            <span className={`rp-pos ${g.bar}${i < 3 && g.key === 'fast' ? ' gold' : ''}`}>{i + 1}</span>
+                            <span className="rp-who"><b>{h.hub}</b><small>{h.zone || '—'} · {fmtN(h.total)} issues · {fmtPct(h.responded.pct)} answered</small></span>
+                            <span className={`rp-bar ${g.bar}`}><i style={{ width: barW(((h.medianResponseHours || 0) / max) * 100) }} /></span>
+                            <b className={`num ${g.bar === 'bad' ? 'c-bad' : ''}`}>{hrs(h.medianResponseHours)}</b>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+
+            <div className="rp-two">
+              <section className="card rp-card">
+                <CardHead icon="feedback" tone="violet" title="KAM feedback" sub="Share of each zone's issues" />
+                {zoneCards.map((z) => (
+                  <div key={z.zone} className="rp-stack-row">
+                    <b>{z.zone}</b>
+                    <StackBar total={z.total} parts={z.feedback.map((f, i) => ({ label: f.label, count: f.count, color: feedbackColor(f.label, i) }))} />
+                    <span className="num">{fmtN(z.total)}</span>
+                  </div>
+                ))}
+                <Legend items={o.feedback.map((f, i) => ({ label: f.label, color: feedbackColor(f.label, i), text: `${fmtN(f.count)} · ${fmtPct(f.pct)}` }))} />
+              </section>
+              <section className="card rp-card">
+                <CardHead icon="followup" tone="amber" title="Re-escalated most" sub="Issues raised again or linked to an earlier one · count and share of the hub's issues" />
+                {(() => {
+                  const list = rescScoped.filter((h) => h.reescalated.count > 0).slice(0, 7);
+                  const max = Math.max(...list.map((h) => h.reescalated.count), 1);
+                  return list.length === 0 ? <div className="rp-empty">No re-escalated issues in this scope.</div> : (
+                    <ul className="rp-bars">
+                      {list.map((h) => (
+                        <li key={h.hub}>
+                          <span className="rp-who"><b>{h.hub}</b><small>{h.zone || '—'} · {fmtN(h.total)} issues</small></span>
+                          <span className="rp-bar warn"><i style={{ width: barW((h.reescalated.count / max) * 100) }} /></span>
+                          <span className="num"><b>{fmtN(h.reescalated.count)}</b> <small>· {fmtPct(h.reescalated.pct)}</small></span>
+                        </li>
+                      ))}
+                    </ul>
+                  );
+                })()}
+              </section>
+            </div>
+
+            <section className="card rp-card rp-flush">
+              <CardHead icon="layers" tone="red" title="Where answers stop" sub="Issues with no answer at each layer · darker = larger share of the hub's issues">
+                <span className="rp-heat-key" aria-hidden="true">Less<i className="h0" /><i className="h1" /><i className="h2" /><i className="h3" />More</span>
+              </CardHead>
+              <div className="rp-tablewrap">
+                <table className="rp-table">
+                  <thead><tr><th>Hub</th><th>Zone</th><th className="num">Issues</th><th className="c">Layer 1</th><th className="c">Layer 2</th><th className="c">Layer 3</th></tr></thead>
+                  <tbody>
+                    {layerScoped.length === 0 && <tr><td colSpan={6}><div className="rp-empty">No hubs in this zone scope.</div></td></tr>}
+                    {(allLayers ? layerScoped : layerScoped.slice(0, 10)).map((h) => (
+                      <tr key={h.hub}>
+                        <td><b>{h.hub}</b></td>
+                        <td><ZoneTag zone={h.zone} /></td>
+                        <td className="num">{fmtN(h.total)}</td>
+                        {['layer1', 'layer2', 'layer3'].map((k) => (
+                          <td key={k} className="rp-heat-td"><span className={`rp-heat ${heat(h[k].pct)}`}>{fmtN(h[k].count)} · {fmtPct(h[k].pct)}</span></td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {layerScoped.length > 10 && (
+                <div className="rp-pager"><span>{allLayers ? `All ${layerScoped.length} hubs` : `Top 10 of ${layerScoped.length} hubs, most Layer 1 gaps first`}</span><button type="button" className="btn sm" onClick={() => setAllLayers((v) => !v)}>{allLayers ? 'Show top 10' : 'Show all'}</button></div>
+              )}
+            </section>
+
+            <section className="card rp-card rp-flush">
+              <CardHead icon="hub" tone="blue" title="Hub scorecard" sub={`${fmtN(hubsScoped.length)} hubs with issues · most issues first · click a column to sort`} />
+              <ScoreTable
+                rows={hubsScoped}
+                rowKey={(h) => h.hub}
+                searchKey="hub"
+                searchLabel="Search hubs"
+                empty="No hubs in this zone scope."
+                columns={[
+                  { key: 'hub', label: 'Hub', sort: (h) => h.hub, render: (h) => <span className="rp-who"><b>{h.hub}</b><small>{[h.division && `${h.division} division`, h.regionalLead].filter(Boolean).join(' · ') || '—'}</small></span> },
+                  { key: 'zone', label: 'Zone', sort: (h) => h.zone || '', render: (h) => <ZoneTag zone={h.zone} /> },
+                  { key: 'total', label: 'Issues', num: true, sort: (h) => h.total, render: (h) => <b>{fmtN(h.total)}</b> },
+                  { key: 'resp', label: 'Answered', sort: (h) => h.responded.pct, render: (h) => <span className="rp-inline"><span className={`rp-bar mini ${h.responded.pct >= 85 ? 'good' : h.responded.pct >= 70 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.responded.pct) }} /></span>{fmtPct(h.responded.pct)}</span> },
+                  { key: 'med', label: 'Median reply', num: true, sort: (h) => h.medianResponseHours, render: (h) => <b className={h.medianResponseHours == null ? '' : h.medianResponseHours <= 2 ? 'c-good' : h.medianResponseHours >= 5 ? 'c-bad' : ''}>{hrs(h.medianResponseHours)}</b> },
+                  { key: 'avg', label: 'Avg reply', num: true, sort: (h) => h.avgResponseHours, render: (h) => hrs(h.avgResponseHours) },
+                  { key: 'open', label: 'Open', num: true, sort: (h) => h.open.count, render: (h) => fmtN(h.open.count) },
+                  { key: 'ops', label: 'Ops status', render: (h) => <span className="rp-mini-stack"><StackBar total={h.total} parts={OPS_PARTS.map((p) => ({ label: p.label, count: h[p.key].count, color: p.color }))} /></span> },
+                ]}
+              />
+            </section>
+
+            <details className="card rp-method">
+              <summary>How this report is counted</summary>
+              <dl>
+                <dt>First reply</dt><dd>time from raising to the first layer answer</dd>
+                <dt>Median</dt><dd>{MEDIAN_DEF}</dd>
+                <dt>Answered</dt><dd>has a first-layer answer time</dd>
+                <dt>Open</dt><dd>issue status is not Closed (Reopened counts as open)</dd>
+                <dt>Ops status</dt><dd>Completed and In progress from the Ops status; everything else (Pending, Critical, blank) is Pending, so the three always add up to the total</dd>
+                <dt>No answer at a layer</dt><dd>a blank layer answer cell; an issue resolved at Layer 1 counts as no answer for Layers 2 and 3</dd>
+                <dt>Re-escalated</dt><dd>raised again, or linked to an earlier issue (same rule as Analytics)</dd>
+                <dt>Ranking</dt><dd>hubs need {league.minVolume}+ issues with an answer</dd>
+                <dt>Range</dt><dd>Dhaka days on the raised time; archived issues are left out</dd>
+              </dl>
+            </details>
+          </div>
+        );
+      })()}
+    </div>
+  );
+}
