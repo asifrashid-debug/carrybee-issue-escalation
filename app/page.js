@@ -42,6 +42,7 @@ import {
   feedbackTag,
   feedbackFactTone,
 } from '../lib/trackerCard.mjs';
+import { FEEDBACK_OUTCOMES, FEEDBACK_PENDING } from '../lib/feedback';
 
 const PAGE = 20;
 const ZONES = ['ISD', 'OSD', 'CTG'];
@@ -97,6 +98,9 @@ function buildQuery(f, extra = {}) {
     mine: f.mine,
     issue_status: f.istat,
     ops_issue_status: f.ostat,
+    kam_feedback: f.kfb,
+    kam_sla: f.kamSla,
+    concern_hub: f.hub,
     feedback: f.view === 'failures' ? 'failure' : '',
     pick: f.view === 'pick_failures' ? 'failure' : '',
     page: f.page,
@@ -168,6 +172,10 @@ export default function Tracker() {
   const [channel, setChannel] = useState('');
   const [istat, setIstat] = useState('');
   const [ostat, setOstat] = useState('');
+  const [kfb, setKfb] = useState(''); // KAM feedback status
+  const [kamSla, setKamSla] = useState(''); // 'breached' = KAM feedback overdue or given late
+  const [hub, setHub] = useState(''); // concern hub
+  const [hubs, setHubs] = useState([]); // hub master rows ({ hub_name, zone }) for the Hub filter
   const { range, ready } = useDateRange();
   const [page, setPage] = useState(1);
   const [board, setBoard] = useState(null);
@@ -196,7 +204,7 @@ export default function Tracker() {
   const canSeePickFailures = ['cm_lead', 'admin', 'management'].includes(user.role);
   const isLead = ['team_lead', 'cm_lead', 'admin'].includes(user.role); // bulk KAM feedback: team leads, CM leads, admin
   const canBulkResolve = ['team_lead', 'admin'].includes(user.role); // bulk resolve: team leads (and admin) only
-  const filterCount = [prio, channel, istat, ostat].filter(Boolean).length;
+  const filterCount = [prio, channel, istat, ostat, kfb, kamSla, hub].filter(Boolean).length;
   // Segment tabs per role: KAM roles get the KAM tab only, CM roles the CM tab only, everyone else both.
   const segTabs = !me ? [] : KAM_ROLES.includes(me.role) ? ['kam'] : CM_ROLES.includes(me.role) ? ['cm'] : ['kam', 'cm'];
 
@@ -207,7 +215,7 @@ export default function Tracker() {
     listRequestRef.current = controller;
     setLoading(true);
     const sp = segParams(seg, user.email);
-    const f = { zone, view, search, prio, channel: sp.channel || channel, assignee: sp.assignee || '', mine: sp.mine || '', istat, ostat, page, from: range.from, to: range.to };
+    const f = { zone, view, search, prio, channel: sp.channel || channel, assignee: sp.assignee || '', mine: sp.mine || '', istat, ostat, kfb, kamSla, hub, page, from: range.from, to: range.to };
     try {
       if (view === 'board') {
         const res = await Promise.all(COLUMNS.map((c) =>
@@ -236,7 +244,7 @@ export default function Tracker() {
         setLoading(false);
       }
     }
-  }, [zone, view, search, prio, channel, istat, ostat, page, ready, range.from, range.to, seg, me]);
+  }, [zone, view, search, prio, channel, istat, ostat, kfb, kamSla, hub, page, ready, range.from, range.to, seg, me]);
 
   useEffect(() => {
     getMe().then(setMe).catch(() => {});
@@ -288,8 +296,18 @@ export default function Tracker() {
   // One timer for the list (or board) and the chip counts, every 60s while the tab is visible (it was two 30s timers).
   // The tab coming back into view after a long gap still refreshes straight away.
   useVisibleInterval(() => { load(); loadCounts(); }, 60000);
-  useEffect(() => { setPage(1); }, [search, prio, channel, istat, ostat, zone, view, seg]);
-  useEffect(() => { setSelected(new Set()); setReview(null); }, [zone, view, page, search, prio, channel, istat, ostat, seg]);
+  useEffect(() => { setPage(1); }, [search, prio, channel, istat, ostat, kfb, kamSla, hub, zone, view, seg]);
+  useEffect(() => { setSelected(new Set()); setReview(null); }, [zone, view, page, search, prio, channel, istat, ostat, kfb, kamSla, hub, seg]);
+  // Hub list for the Hub filter (hub master, every signed-in role can read it). Loaded once.
+  useEffect(() => {
+    fetch('/api/masters', { cache: 'no-store' }).then((r) => r.json())
+      .then((j) => setHubs((j.hubs || []).map((h) => ({ hub_name: h.hub_name, zone: h.zone })).filter((h) => h.hub_name)))
+      .catch(() => {});
+  }, []);
+  // A hub outside the chosen zone would return nothing: clear it when the zone changes.
+  useEffect(() => {
+    if (hub && zone && hubs.length && !hubs.some((h) => h.hub_name === hub && h.zone === zone)) setHub('');
+  }, [zone, hub, hubs]);
 
   // A view card or the Queue filter sets the view. Zone is its own filter now, so the two combine
   // (for example Overdue in OSD). A zone key still works here for older links.
@@ -331,7 +349,7 @@ export default function Tracker() {
     const sp = segParams(seg, user.email);
     const out = [];
     for (let p = 1; p <= 10; p++) {
-      const j = await fetch(`/api/escalations?${buildQuery({ zone, view, search: searchRef.current, prio, channel: sp.channel || channel, assignee: sp.assignee || '', mine: sp.mine || '', istat, ostat, page: p, from: range.from, to: range.to }, { pageSize: 100 })}`, { cache: 'no-store' }).then((r) => r.json());
+      const j = await fetch(`/api/escalations?${buildQuery({ zone, view, search: searchRef.current, prio, channel: sp.channel || channel, assignee: sp.assignee || '', mine: sp.mine || '', istat, ostat, kfb, kamSla, hub, page: p, from: range.from, to: range.to }, { pageSize: 100 })}`, { cache: 'no-store' }).then((r) => r.json());
       if (j.error) throw new Error(j.error);
       out.push(...(j.data || []));
       if ((j.data || []).length < 100) break;
@@ -460,7 +478,7 @@ export default function Tracker() {
   const queueValue = queueOpts.some((o) => o.value === view) ? view : '';
   const pages = Math.max(1, Math.ceil(list.count / PAGE));
   const newIssueHref = !me ? null : canOpenTab(me.role, 'kam_form') ? '/kam/new' : canOpenTab(me.role, 'mx_form') ? '/mx/new' : null;
-  function clearFilters() { setZone(''); setPrio(''); setChannel(''); setIstat(''); setOstat(''); }
+  function clearFilters() { setZone(''); setPrio(''); setChannel(''); setIstat(''); setOstat(''); setKfb(''); setKamSla(''); setHub(''); }
   const anyFilter = !!(zone || filterCount);
 
   // Row actions for the table: the same controls the cards carry. The KAM feedback menu is the cards'
@@ -542,6 +560,9 @@ export default function Tracker() {
         <FilterChip icon="feedback" label="Channel" value={channel} onChange={setChannel} options={[{ value: 'KAM', label: 'KAM' }, { value: 'MX', label: 'MX' }]} />
         <FilterChip icon="audit" label="Issue status" allLabel="Any" value={istat} onChange={setIstat} options={['Open', 'Reopened', 'Resolved', 'Closed'].map((s) => ({ value: s, label: s }))} />
         <FilterChip icon="layers" label="Ops status" allLabel="Any" value={ostat} onChange={setOstat} options={OPS_STATUSES.map((s) => ({ value: s, label: s }))} />
+        <FilterChip icon="feedback" label="KAM feedback" allLabel="Any" value={kfb} onChange={setKfb} options={[...FEEDBACK_OUTCOMES, FEEDBACK_PENDING].map((s) => ({ value: s, label: s }))} />
+        <FilterChip icon="breach" label="KAM SLA" allLabel="Any" value={kamSla} onChange={setKamSla} options={[{ value: 'breached', label: 'Breached (overdue or late)' }]} />
+        <FilterChip icon="hub" label="Hub" value={hub} onChange={setHub} options={hubs.filter((h) => !zone || h.zone === zone).map((h) => ({ value: h.hub_name, label: h.hub_name }))} />
         {anyFilter && <button type="button" className="fchip-clear" onClick={clearFilters}>Clear filters</button>}
         {view !== 'board' && (
           <div className="trk-count">
