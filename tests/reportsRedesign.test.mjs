@@ -64,3 +64,28 @@ test('bar widths stay inside 0..100 and never NaN', () => {
   assert.equal(barW(140), '100%');
   assert.equal(barW(42.5), '42.5%');
 });
+
+test('both reports offer a one-page PNG download drawn from the report data', () => {
+  const png = read('components/reports/reportPng.js');
+  assert.match(png, /export function hubReportPng\(/);
+  assert.match(png, /export function opsKamReportPng\(/);
+  assert.match(png, /toBlob\(/); // canvas, no screenshot library
+  for (const [file, fn, name] of [
+    ['components/reports/HubReportPanel.js', 'hubReportPng', 'hub-report_'],
+    ['components/reports/OpsKamReportPanel.js', 'opsKamReportPng', 'ops-kam-report_'],
+  ]) {
+    const panel = read(file);
+    assert.match(panel, new RegExp(`import \\{ ${fn}, downloadBlob, rangeText \\} from '\\./reportPng'`));
+    assert.match(panel, /onClick=\{exportPng\} disabled=\{!report \|\| pngBusy\}/);
+    assert.match(panel, /'Download PNG'/);
+    assert.match(panel, new RegExp(`downloadBlob\\(\`${name}.*\\.png\``));
+  }
+});
+
+test('compact tracker card actions wrap on phones so KAM feedback stays inside the card', () => {
+  const css = read('app/issue-cards.css');
+  const phone = css.slice(css.indexOf('@media (max-width:640px)'));
+  assert.match(phone, /\.icard-compact-actions\{flex-wrap:wrap;justify-content:flex-start;gap:6px\}/);
+  assert.match(phone, /\.icard-compact-actions \.kfb\{flex:1 0 auto/);
+  assert.match(phone, /\.icard-compact-actions \.kfb-trigger\{width:100%/);
+});

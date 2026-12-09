@@ -191,6 +191,12 @@ html[data-theme=dark] .icard-view-toggle button.on{box-shadow:0 1px 2px rgba(0,0
   .icard-compact-status{flex-wrap:wrap}
   .icard-compact-actions{justify-content:space-between;padding-top:7px;border-top:1px solid var(--line2)}
   .icard-compact-actions .icard-tools{justify-content:flex-start}
+  /* The tools (Status, Escalate, Need Update) and KAM feedback share one row only while they fit; otherwise
+     the row wraps and KAM feedback takes the full width below, instead of running off the card's edge. */
+  .icard-compact-actions{flex-wrap:wrap;justify-content:flex-start;gap:6px}
+  .icard-compact-actions .btn{white-space:nowrap}
+  .icard-compact-actions .kfb{flex:1 0 auto;justify-content:flex-end}
+  .icard-compact-actions .kfb-trigger{width:100%;justify-content:center}
   .icard-routing{padding:8px 9px}
   .icard-route-person{gap:7px}
   .icard-route-person+.icard-route-person{padding-left:9px}

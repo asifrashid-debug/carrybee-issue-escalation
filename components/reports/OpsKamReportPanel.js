@@ -8,6 +8,7 @@ import { formatDhaka } from '../../lib/time';
 import { REPORT_ZONES, rankKams } from '../../lib/opsKamReport.mjs';
 import { PICK_WINDOW_MIN, RESOLVE_WINDOW_H } from '../../lib/opsLifecycle.mjs';
 import { buildOpsKamReportCsv, MEDIAN_DEF } from './reportCsv';
+import { opsKamReportPng, downloadBlob, rangeText } from './reportPng';
 import {
   ReportHeader, RangeBar, ChipGroup, Kpi, CardHead, StackBar, Legend, ScoreTable,
   ZONE_LOOK, rangeFor, barW, downloadCsv, useReport,
@@ -79,6 +80,27 @@ export default function OpsKamReportPanel() {
     downloadCsv(`ops-kam-report_${range.from || 'all'}_${range.to || 'all'}_${source}.csv`, csv);
   }
 
+  // One-page PNG of the same report and source, for WhatsApp or slides.
+  const [pngBusy, setPngBusy] = useState(false);
+  const [pngError, setPngError] = useState('');
+  async function exportPng() {
+    if (!report || pngBusy) return;
+    setPngBusy(true);
+    setPngError('');
+    try {
+      const blob = await opsKamReportPng({
+        report, league, sourceLabel,
+        rangeText: rangeText(range), generatedAt: formatDhaka(report.generatedAt),
+        stages: STAGES, validationColor: VALIDATION_COLOR,
+      });
+      downloadBlob(`ops-kam-report_${range.from || 'all'}_${range.to || 'all'}_${source}.png`, blob);
+    } catch (e) {
+      setPngError(String(e.message || e));
+    } finally {
+      setPngBusy(false);
+    }
+  }
+
   const status = busy ? 'Loading…' : report ? `Updated ${formatDhaka(report.generatedAt)}` : '';
   const counts = report?.sourceCounts || {};
 
@@ -90,7 +112,12 @@ export default function OpsKamReportPanel() {
           <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg>
           Download CSV
         </button>
+        <button type="button" className="btn" onClick={exportPng} disabled={!report || pngBusy} title="One-page picture of this report">
+          <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" /></svg>
+          {pngBusy ? 'Preparing…' : 'Download PNG'}
+        </button>
       </ReportHeader>
+      {pngError && <div className="box box-bad" role="alert">{pngError}</div>}
 
       <RangeBar range={range} onRange={pickRange} custom={custom} onCustom={changeCustom} status={status}>
         <ChipGroup label="Source" value={source} onChange={setSource} options={SOURCES.map((s) => ({ ...s, n: counts[s.value] }))} />
