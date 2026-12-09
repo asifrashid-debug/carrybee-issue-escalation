@@ -38,7 +38,10 @@ test('Ops-KAM report sends the source filter and keeps ranking and CSV', () => {
 test('ops-kam-report route filters by source tab and returns counts per source', () => {
   const route = read('app/api/admin/ops-kam-report/route.js');
   assert.match(route, /requireRole\(auth\.user, \['admin'\]\)/);
-  assert.match(route, /source_spreadsheet_id/);
+  // ops_issues stores the source sheet as sheet_spreadsheet_id; source_spreadsheet_id only exists
+  // in the OSD project and made the live report fail with "column does not exist".
+  assert.match(route, /COLS = '[^']*\bsheet_spreadsheet_id\b/);
+  assert.doesNotMatch(route, /source_spreadsheet_id'/);
   assert.match(route, /withOpsSource\(/);
   assert.match(route, /inOpsSourceTab\(r, source\)/);
   assert.match(route, /SOURCES\.includes\(searchParams\.get\('source'\)\)/);
