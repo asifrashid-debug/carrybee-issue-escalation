@@ -6,21 +6,27 @@ import { readFileSync } from 'node:fs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 
-test('tracker KPI tiles open their list views', () => {
+test('tracker view cards open their list views', () => {
   const page = read('app/page.js');
-  // Every tile carries a view key and the click handler routes through chooseView + scroll.
-  assert.match(page, /view: 'open'/);
-  assert.match(page, /view: 'unpicked'/);
-  assert.match(page, /view: 'awaiting'/);
-  assert.match(page, /view: 'breaches'/);
-  assert.match(page, /chooseView\(kpi\.view\)/);
-  assert.match(page, /scrollToQueue/);
-  // Icons render as real SVG elements — the chartlib ic() helper returns an HTML string that React escapes.
-  assert.match(page, /<svg className="ic" aria-hidden="true"><use href=\{`#i-\$\{kpi\.icon\}`\} \/><\/svg>/);
+  // The view cards (redesign) carry the list view keys and route through chooseView.
+  assert.match(page, /\{ key: 'breaches', label: 'SLA overdue', n: k\?\.breaches \}/);
+  assert.match(page, /\{ key: 'awaiting', label: 'No first comment', n: k\?\.awaitingResponse \}/);
+  assert.match(page, /\{ key: 'unpicked', label: 'Unpicked', n: k\?\.unpicked \}/);
+  assert.match(page, /<ViewCards items=\{viewCards\} value=\{cardKey\} onChange=\{\(key\) => chooseView\(key\)\}/);
+  // Open escalations and the other views stay reachable from the Queue filter.
+  assert.match(page, /\{ value: 'open', label: 'Open escalations' \}/);
+  assert.match(page, /onChange=\{\(v\) => chooseView\(v \|\| 'all'\)\}/);
+  // Icons render as real SVG elements through the sprite; the chartlib ic() helper returns an HTML string that React escapes.
+  const cards = read('components/cw/ViewCards.js');
+  assert.match(cards, /<Tile icon=\{v\.icon\}/);
+  assert.match(read('components/cw/Tile.js'), /<use href=\{`#i-\$\{icon\}`\} \/>/);
   assert.doesNotMatch(page, /\{ic\(kpi\.icon\)\}/);
-  // Both new views pass through buildQuery and render the list.
+  // Both views pass through buildQuery and render the list.
   assert.match(page, /const LIST_VIEWS = \[[^\]]*'open', 'breaches'/);
   assert.match(page, /'open', 'breaches', ESCALATED_VIEW/);
+  // The table keeps the cards' inline KAM feedback control and the drawer open path.
+  assert.match(page, /<TrackerTable\b[\s\S]*?onOpen=\{openIssue\}/);
+  assert.match(page, /<KamFeedbackAction issueId=\{e\.issue_id\}/);
 });
 
 test('escalations API serves the open and breaches KPI views', () => {

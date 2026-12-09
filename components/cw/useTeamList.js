@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useDateRange } from './useDateRange';
 import { useVisibleInterval } from './useVisibleInterval';
 import { getMe } from './meClient';
-import { buildTeamQuery, TEAM_PAGE, TEAM_ZONES, toCsv, toSpreadsheetML } from '../../lib/teamTracker.mjs';
+import { buildTeamQuery, TEAM_PAGE, TEAM_VIEW_CARDS, TEAM_ZONES, toCsv, toSpreadsheetML } from '../../lib/teamTracker.mjs';
 import { pagesAfterFirst } from '../../lib/pagination.mjs';
 
 // List state for one team tab (IR, Central Sort, TNL). Same filters and views as the main tracker.
@@ -20,6 +20,7 @@ export function useTeamList(route) {
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
   const [me, setMe] = useState(null);
+  const [counts, setCounts] = useState({}); // view card key -> count, for the current filters
 
   useEffect(() => { getMe().then(setMe).catch(() => {}); }, []);
 
@@ -50,6 +51,27 @@ export function useTeamList(route) {
   useEffect(() => { if (ready) load(); }, [ready, load]);
   useVisibleInterval(() => { if (ready) load(); }, 60000);
 
+  // Counts for the view cards: one count-only request per card (pageSize 1), for the same route,
+  // dates, zone, search and filters as the list. They follow filter changes and Refresh, not the
+  // 60-second poll, so an idle tab does not send five extra requests a minute.
+  const countKey = JSON.stringify([route, range.from, range.to, f.zone, f.search, f.prio, f.channel, f.istat, f.ostat]);
+  const loadCounts = useCallback(async () => {
+    const out = {};
+    await Promise.all(TEAM_VIEW_CARDS.map(async (c) => {
+      try {
+        const j = await fetch(`/api/escalations?${buildTeamQuery({ ...f, view: c.key, route, from: range.from, to: range.to, page: 1 }, { pageSize: 1 })}`, { cache: 'no-store' }).then((r) => r.json());
+        if (!j.error) out[c.key] = j.count ?? 0;
+      } catch { /* that card shows a dash */ }
+    }));
+    setCounts(out);
+  }, [countKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!ready) return undefined;
+    const t = setTimeout(loadCounts, 300); // after typing in search settles
+    return () => clearTimeout(t);
+  }, [ready, loadCounts]);
+  const reloadAll = useCallback(() => { load(); loadCounts(); }, [load, loadCounts]);
+
   // Export: every page of the current filters, up to 1,000 rows (same limit as the main tracker).
   async function exportRows(kind) {
     setExporting(true);
@@ -78,7 +100,7 @@ export function useTeamList(route) {
 
   return {
     f, update, setPage, clearSelects, zones: TEAM_ZONES,
-    rows, setRows, count, err, loading, reload: load,
+    rows, setRows, count, counts, err, loading, reload: load, reloadAll,
     pages: Math.max(1, Math.ceil(count / TEAM_PAGE)),
     user: me || { email: '', role: '—' },
     exporting, exportRows,

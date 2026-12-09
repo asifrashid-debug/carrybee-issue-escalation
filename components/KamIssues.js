@@ -4,7 +4,7 @@ import CopyButton from './CopyButton';
 import IssueCard from './IssueCard';
 import IssueCardViewToggle, { useIssueCardView } from './IssueCardViewToggle';
 import { fmtN } from './cw/format';
-import { PageTitle } from './cw/Tile';
+import Tile, { PageTitle } from './cw/Tile';
 import KamInsights from './KamInsights';
 import { formatDhaka, hoursSince } from '../lib/time';
 import { VALIDATIONS, CLOSED_STATUSES, PICK_REQUIRED_FEEDBACK_ERROR, applyAction, canManageOpsLifecycle, canProvideOpsFeedback, dueState } from '../lib/opsLifecycle.mjs';
@@ -701,17 +701,38 @@ export default function KamIssues() {
   function openIssue(i) { setOpenRow(i); setOpenId(i.issue_id); }
   const open = openId ? (view?.issues.find((i) => i.issue_id === openId) || (openRow?.issue_id === openId ? openRow : null)) : null;
 
+  // Source tabs, stage strip and view switch (redesign board). Counts come from the list response.
+  const SOURCE_LOOK = { all: ['layers', 'blue'], hub: ['hub', 'violet'], ir: ['ir', 'amber'], sort: ['layers', 'green'], tnl: ['truck', 'red'] };
+  const pctOf = (n) => (counts.named ? `${((n / counts.named) * 100).toFixed(1)}% of all` : '—');
+  const stages = [
+    { key: 'raised', label: 'Raised', n: counts.toPick, note: 'Waiting for a KAM', tone: 'red', icon: 'escalation', filter: 'pick' },
+    { key: 'picked', label: 'Picked', n: counts.picked, note: 'KAM has it', tone: 'blue', icon: 'pick', filter: 'open' },
+    { key: 'progress', label: 'In progress', n: counts.inProgress, note: 'Work under way', tone: 'violet', icon: 'sla', filter: 'open' },
+    { key: 'resolved', label: 'Resolved', n: counts.resolved, note: pctOf(counts.resolved || 0), tone: 'green', icon: 'resolved', filter: 'closed' },
+    { key: 'not', label: 'Not resolved', n: counts.notResolved, note: pctOf(counts.notResolved || 0), tone: 'slate', icon: 'breach', filter: 'closed' },
+  ];
+  const filterN = {
+    all: counts.named,
+    pick: counts.toPick,
+    open: counts.picked == null ? null : counts.picked + counts.inProgress,
+    closed: counts.resolved == null ? null : counts.resolved + counts.notResolved,
+    overdue: counts.overdue,
+  };
+
   return (
-    <div id="kam-issues">
-      <div className="ph">
+    <div id="kam-issues" className="okam">
+      <div className="ph trk-head">
         <PageTitle icon="shield" tone="amber" kicker="Ops-KAM · Ops Issues · pick within 30 min · close within 24 h" title="Ops-KAM" sub="Ops Issues named to you. Pick each one, move it through to closed, validate it, and add your feedback." />
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <label className="search kam-search" style={{ flex: '1 1 340px', maxWidth: 460 }}>
+        <div className="trk-tools">
+          <label className="search kam-search">
             <span aria-hidden="true">⌕</span>
             <KamSearchInput onQuery={(v) => { setQd(v); setPages(1); }} />
           </label>
           <button type="button" className="btn" onClick={() => load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
-          <button type="button" className="btn" onClick={() => doExportCsv()} disabled={exporting}>{exporting ? 'Preparing…' : 'Download CSV'}</button>
+          <button type="button" className="btn" onClick={() => doExportCsv()} disabled={exporting}>
+            <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg>
+            {exporting ? 'Preparing…' : 'Download CSV'}
+          </button>
         </div>
       </div>
 
@@ -720,110 +741,131 @@ export default function KamIssues() {
 
       {view && (
         <>
-          <div className="kpis" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
-            <div className="kpi"><div className="lab"><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-kam" /></svg>Named to you</div><div className="num">{fmtN(counts.named)}</div></div>
-            <div className="kpi"><div className="lab"><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pick" /></svg>To pick</div><div className="num">{fmtN(counts.toPick)}</div></div>
-            <div className="kpi" style={{ borderRight: 0 }}><div className="lab"><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-breach" /></svg>Overdue</div><div className="num">{fmtN(counts.overdue)}</div></div>
-          </div>
-
-          <div className="chips" role="tablist" aria-label="Issue sources" style={{ marginTop: 16 }}>
+          <div className="ok-src" role="tablist" aria-label="Issue sources">
             {OPS_SOURCE_TABS.map((t) => {
               const n = unseenIn(t.key);
               const on = source === t.key;
+              const [icon, tone] = SOURCE_LOOK[t.key] || ['layers', 'blue'];
               return (
-                <button key={t.key} type="button" role="tab" aria-selected={on} className={`chip${on ? ' on' : ''}`} onClick={() => pickSource(t.key)}>
-                  {t.label}
-                  {n > 0 && <span className="tab-badge" aria-label={`${n} new`}>{n > 99 ? '99+' : n}</span>}
+                <button key={t.key} type="button" role="tab" aria-selected={on} className={`ok-src-b${on ? ' on' : ''}`} onClick={() => pickSource(t.key)}>
+                  <span className={`ok-src-i tone-${tone}`} aria-hidden="true"><svg className="ic" viewBox="0 0 24 24"><use href={`#i-${icon}`} /></svg></span>
+                  {t.key === 'all' ? 'All sources' : t.label.replace(' Issues', '')}
+                  <span className="ok-src-n">{fmtN(view.counts?.[t.key]?.named)}</span>
+                  {n > 0 && <span className="tab-badge" aria-label={`${n} new`}>{n > 99 ? '99+' : n} new</span>}
                 </button>
               );
             })}
           </div>
 
-          <KamInsights source={source} />
-
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', margin: '16px 0' }}>
-            <div className="chips" role="group" aria-label="KAM views">
-              {FILTERS.map((f) => (
-                <button key={f.key} type="button" className={`chip${filter === f.key ? ' on' : ''}`} aria-pressed={filter === f.key} onClick={() => pickFilter(f.key)}>
-                  {f.label}
+          <section className="card ok-stages" aria-label="Where the issues are">
+            {stages.map((g, idx) => (
+              <div className="ok-stage-w" key={g.key}>
+                <button type="button" className={`ok-stage st-${g.tone}${filter === g.filter ? ' on' : ''}`} onClick={() => pickFilter(filter === g.filter ? 'all' : g.filter)} aria-pressed={filter === g.filter}>
+                  <Tile icon={g.icon} tone={g.tone} size="md" />
+                  <span className="ok-stage-t">
+                    <b>{fmtN(g.n)}</b>
+                    <span>{g.label}</span>
+                    <small>{g.note}</small>
+                  </span>
                 </button>
-              ))}
-            </div>
-            <IssueCardViewToggle value={cardView} onChange={setCardView} />
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 'auto', font: '600 12.5px var(--font)', color: 'var(--mut)' }}>
-              Sort
-              <select aria-label="Sort issues" value={sortOrder} onChange={(e) => pickSort(e.target.value)} style={{ height: 34, minWidth: 150, flexShrink: 0, borderRadius: 999, border: '1px solid var(--line)', background: 'var(--card)', color: 'inherit', padding: '0 12px', font: 'inherit' }}>
-                {OPS_SORT_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-              </select>
-            </label>
-          </div>
+                {idx < stages.length - 1 && <svg className="ok-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>}
+              </div>
+            ))}
+          </section>
 
-          {view && view.total === 0 && (
-            <div className="card muted">{allNamed === 0 ? 'No Ops Issues are named to you.' : counts.named === 0 ? 'No issues from this source are named to you.' : 'Nothing matches this view.'}</div>
-          )}
-
-          <div className="icard-list">
-            {(view?.issues || []).map((i) => {
-              const due = now ? dueState(i, now) : { pick: 'n/a', resolve: 'n/a', minutesToPick: null, hoursToResolve: null, overdue: false };
-              const facts = opsCardFacts(i, due);
-              const next = opsCardNext(i, due, facts);
-              const closed = CLOSED_STATUSES.includes(i.issue_status);
-              const urgency = overdueOf(i)
-                ? { label: 'Overdue', tone: 'bad' }
-                : closed
-                  ? { label: 'Closed', tone: 'good' }
-                  : next.tone === 'bad'
-                    ? { label: 'Needs attention', tone: 'bad' }
-                    : next.tone === 'warn'
-                      ? { label: 'Action needed', tone: 'warn' }
-                      : { label: 'On track', tone: 'neutral' };
-              const consignment = consignmentView(i.consignment_id, i.hub_name);
-              return (
-                <IssueCard
-                  key={i.issue_id}
-                  issueId={i.issue_id}
-                  title={<>{i.merchant_name || '—'}{i.merchant_name && <CopyButton text={i.merchant_name} label="Copy merchant name" />}</>}
-                  subtitle={consignment.invalid
-                    ? <span style={{ color: '#b45309', fontWeight: 600 }}>Consignment ID needs correction</span>
-                    : consignment.value
-                      ? <><span className="mono">{consignment.value}</span><CopyButton text={consignment.value} label="Copy consignment ID" /></>
-                      : 'No consignment'}
-                  meta={<>{i.issue_category || 'Category to be uploaded'}{i.issue_sub_category ? ` · ${i.issue_sub_category}` : ''} · {i.hub_name || 'Hub not set'} · {i.zone || '—'}</>}
-                  status={{ label: i.issue_status || 'No status', tone: STATUS_PILL[i.issue_status] || 'p-res' }}
-                  tags={[
-                    { label: i.validation || 'Validation pending', className: `pill ${VALIDATION_PILL[i.validation] || 'p-res'}` },
-                    ...(i.kam_feedback ? [{ label: 'Feedback added', className: 'pill p-ok' }] : i.can_edit ? [{ label: 'Feedback needed', className: 'pill p-urg' }] : []),
-                    ...(i.can_manage && !CLOSED_STATUSES.includes(i.issue_status) ? [{ label: i.issue_status === 'Raised' ? 'Pick available' : 'Lifecycle action available', className: 'pill p-wait' }] : []),
-                  ]}
-                  urgency={urgency}
-                  nextAction={next}
-                  facts={facts}
-                  latestUpdate={i.hub_feedback || null}
-                  routing={i.routing}
-                  owner={i.routing ? undefined : { initials: initials(i.assigned_to || i.kam_name), label: 'Assigned to', name: i.assigned_to || i.kam_name || '—' }}
-                  ageLabel={i.raised_at ? spanText(hoursSince(i.raised_at)) : ''}
-                  compact={cardView === 'compact'}
-                  onOpen={() => openIssue(i)}
-                  cardAction={i.can_manage && i.issue_status === 'Raised' ? (
-                    <button
-                      type="button"
-                      className="btn primary icard-open"
-                      disabled={cardBusy === i.issue_id}
-                      onClick={() => pickFromCard(i)}
-                    >
-                      {cardBusy === i.issue_id ? 'Picking…' : 'Pick issue'}
+          <div className="ok-layout">
+            <section className="ok-main" aria-label="Ops issues">
+              <div className="ok-bar">
+                <div className="chips" role="group" aria-label="KAM views">
+                  {FILTERS.map((f) => (
+                    <button key={f.key} type="button" className={`chip${filter === f.key ? ' on' : ''}${f.key === 'overdue' && filterN.overdue ? ' warn' : ''}`} aria-pressed={filter === f.key} onClick={() => pickFilter(f.key)}>
+                      {f.label}{filterN[f.key] != null && <span className="chip-n">{fmtN(filterN[f.key])}</span>}
                     </button>
-                  ) : null}
-                />
-              );
-            })}
+                  ))}
+                </div>
+                <div className="ok-bar-r">
+                  <IssueCardViewToggle value={cardView} onChange={setCardView} />
+                  <label className="ok-sort">
+                    Sort
+                    <select aria-label="Sort issues" value={sortOrder} onChange={(e) => pickSort(e.target.value)}>
+                      {OPS_SORT_OPTIONS.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              {view && view.total === 0 && (
+                <div className="card muted">{allNamed === 0 ? 'No Ops Issues are named to you.' : counts.named === 0 ? 'No issues from this source are named to you.' : 'Nothing matches this view.'}</div>
+              )}
+
+              <div className="icard-list">
+                {(view?.issues || []).map((i) => {
+                  const due = now ? dueState(i, now) : { pick: 'n/a', resolve: 'n/a', minutesToPick: null, hoursToResolve: null, overdue: false };
+                  const facts = opsCardFacts(i, due);
+                  const next = opsCardNext(i, due, facts);
+                  const closed = CLOSED_STATUSES.includes(i.issue_status);
+                  const urgency = overdueOf(i)
+                    ? { label: 'Overdue', tone: 'bad' }
+                    : closed
+                      ? { label: 'Closed', tone: 'good' }
+                      : next.tone === 'bad'
+                        ? { label: 'Needs attention', tone: 'bad' }
+                        : next.tone === 'warn'
+                          ? { label: 'Action needed', tone: 'warn' }
+                          : { label: 'On track', tone: 'neutral' };
+                  const consignment = consignmentView(i.consignment_id, i.hub_name);
+                  return (
+                    <IssueCard
+                      key={i.issue_id}
+                      issueId={i.issue_id}
+                      title={<>{i.merchant_name || '—'}{i.merchant_name && <CopyButton text={i.merchant_name} label="Copy merchant name" />}</>}
+                      subtitle={consignment.invalid
+                        ? <span style={{ color: '#b45309', fontWeight: 600 }}>Consignment ID needs correction</span>
+                        : consignment.value
+                          ? <><span className="mono">{consignment.value}</span><CopyButton text={consignment.value} label="Copy consignment ID" /></>
+                          : 'No consignment'}
+                      meta={<>{i.issue_category || 'Category to be uploaded'}{i.issue_sub_category ? ` · ${i.issue_sub_category}` : ''} · {i.hub_name || 'Hub not set'} · {i.zone || '—'}</>}
+                      status={{ label: i.issue_status || 'No status', tone: STATUS_PILL[i.issue_status] || 'p-res' }}
+                      tags={[
+                        { label: i.validation || 'Validation pending', className: `pill ${VALIDATION_PILL[i.validation] || 'p-res'}` },
+                        ...(i.kam_feedback ? [{ label: 'Feedback added', className: 'pill p-ok' }] : i.can_edit ? [{ label: 'Feedback needed', className: 'pill p-urg' }] : []),
+                        ...(i.can_manage && !CLOSED_STATUSES.includes(i.issue_status) ? [{ label: i.issue_status === 'Raised' ? 'Pick available' : 'Lifecycle action available', className: 'pill p-wait' }] : []),
+                      ]}
+                      urgency={urgency}
+                      nextAction={next}
+                      facts={facts}
+                      latestUpdate={i.hub_feedback || null}
+                      routing={i.routing}
+                      owner={i.routing ? undefined : { initials: initials(i.assigned_to || i.kam_name), label: 'Assigned to', name: i.assigned_to || i.kam_name || '—' }}
+                      ageLabel={i.raised_at ? spanText(hoursSince(i.raised_at)) : ''}
+                      compact={cardView === 'compact'}
+                      onOpen={() => openIssue(i)}
+                      cardAction={i.can_manage && i.issue_status === 'Raised' ? (
+                        <button
+                          type="button"
+                          className="btn primary icard-open"
+                          disabled={cardBusy === i.issue_id}
+                          onClick={() => pickFromCard(i)}
+                        >
+                          {cardBusy === i.issue_id ? 'Picking…' : 'Pick issue'}
+                        </button>
+                      ) : null}
+                    />
+                  );
+                })}
+              </div>
+              {view && view.total > view.issues.length && (
+                <div className="card muted ok-more">
+                  <span>Showing {view.issues.length.toLocaleString()} of {view.total.toLocaleString()}</span>
+                  <button type="button" className="btn" onClick={() => setPages((p) => p + 1)}>Show {Math.min(OPS_PAGE_SIZE, view.total - view.issues.length).toLocaleString()} more</button>
+                </div>
+              )}
+            </section>
+
+            <aside className="ok-aside" aria-label="Ops-KAM insights">
+              <KamInsights source={source} />
+            </aside>
           </div>
-          {view && view.total > view.issues.length && (
-            <div className="card muted" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <span>Showing {view.issues.length.toLocaleString()} of {view.total.toLocaleString()}</span>
-              <button type="button" className="btn" onClick={() => setPages((p) => p + 1)}>Show {Math.min(OPS_PAGE_SIZE, view.total - view.issues.length).toLocaleString()} more</button>
-            </div>
-          )}
         </>
       )}
 

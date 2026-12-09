@@ -15,14 +15,21 @@ test('IR, Central Sort and TNL render the shared IssueCard through TrackerCard',
   assert.match(routes, /<TrackerCard\b/);
 });
 
-test('IR, Central Sort and TNL expose Cards and Compact views', () => {
+test('IR, Central Sort and TNL expose Table, Cards and Compact views', () => {
   for (const path of ['components/IrIssues.js', 'components/RouteIssues.js']) {
     const src = read(path);
-    assert.match(src, /useIssueCardView\(\)/);
-    assert.match(src, /<IssueCardViewToggle\b/);
+    assert.match(src, /useListLayout\(\)/);
+    assert.match(src, /<IssueCardViewToggle\b[^>]*withTable/);
+    assert.match(src, /<TrackerTable\b/);
     assert.match(src, /className="icard-list"/);
     assert.match(src, /compact=\{cardView === 'compact'\}/);
+    // The table keeps the cards' inline KAM feedback control.
+    assert.match(src, /<KamFeedbackAction issueId=\{r\.issue_id\} onChanged=\{t\.reload\} \/>/);
   }
+  // Phones never get the table: the layout hook falls back to cards below 760px.
+  const toggle = read('components/IssueCardViewToggle.js');
+  assert.match(toggle, /matchMedia\('\(max-width: 760px\)'\)/);
+  assert.match(toggle, /narrow && value === 'table' \? 'cards' : value/);
 });
 
 test('Ops-KAM uses only the shared card styling, not legacy card effects', () => {

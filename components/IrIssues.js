@@ -4,22 +4,40 @@ import { formatDhaka } from '../lib/time';
 import { IR_KAM_STATUSES } from '../lib/irKamStatus.mjs';
 import IrAnalytics from './IrAnalytics';
 import TrackerCard from './TrackerCard';
+import TrackerTable from './TrackerTable';
+import KamFeedbackAction from './KamFeedbackAction';
 import TeamTabs from './TeamTabs';
-import TeamToolbar, { TeamPager } from './TeamToolbar';
+import TeamToolbar, { TeamPager, TeamTools } from './TeamToolbar';
+import { PageTitle } from './cw/Tile';
+import { fmtN } from './cw/format';
 import { useTeamList } from './cw/useTeamList';
-import IssueCardViewToggle, { useIssueCardView } from './IssueCardViewToggle';
+import IssueCardViewToggle, { useListLayout } from './IssueCardViewToggle';
 
 // IR Issues tab: every escalation the KAM ticked for IR (route_ir), with the IR pick and resolve SLA.
-// Each issue uses the shared IssueCard through TrackerCard, matching all other trackers.
-// Click a row to open the drawer. The KAM (raiser), their team lead or an admin sets the KAM Status there.
+// Laid out like the main tracker (redesign): view cards, filter chips, then a table (or the shared
+// IssueCard through TrackerCard in the Cards and Compact layouts, and always on phones).
+// Click a row or card to open the drawer. The KAM (raiser), their team lead or an admin sets the KAM Status there.
 // Data: GET /api/escalations?route=ir. Visibility follows the same scope rules as the tracker.
 const SLA_CLS = { 'Within SLA': 'sla-ok', Breached: 'sla-bad', Pending: 'muted small', 'No SLA set': 'muted small' };
+const SLA_TONE = { 'Within SLA': 'good', Breached: 'bad' };
+const SLA_SHORT = { 'Within SLA': 'on time', Breached: 'late', Pending: 'pending', 'No SLA set': '—' };
+
+// The IR column in the table: IR status, then the pick and resolve SLA in one line.
+function IrCell({ r }) {
+  const worst = r.ir_resolve_sla === 'Breached' || r.ir_pick_sla === 'Breached' ? 'Breached' : r.ir_resolve_sla || r.ir_pick_sla;
+  return (
+    <span className="tt-2">
+      <span>{r.ir_status || 'Open'}{r.ir_kam_status ? ` · ${r.ir_kam_status}` : ''}</span>
+      <small className={SLA_TONE[worst] ? `tt-tone-${SLA_TONE[worst]}` : undefined} title={`IR pick SLA: ${r.ir_pick_sla || '—'} · IR resolve SLA: ${r.ir_resolve_sla || '—'}`}>Pick {SLA_SHORT[r.ir_pick_sla] || '—'} · Resolve {SLA_SHORT[r.ir_resolve_sla] || '—'}</small>
+    </span>
+  );
+}
 
 export default function IrIssues() {
   const t = useTeamList('ir');
   const [sel, setSel] = useState(null); // issue_id of the open drawer
-  const [view, setView] = useState('issues'); // 'issues' (cards) or 'analytics' (charts)
-  const [cardView, setCardView] = useIssueCardView();
+  const [view, setView] = useState('issues'); // 'issues' (list) or 'analytics' (charts)
+  const [cardView, setCardView] = useListLayout(); // 'table' | 'cards' | 'compact'
 
   const current = t.rows.find((r) => r.issue_id === sel) || null;
 
@@ -29,46 +47,61 @@ export default function IrIssues() {
   }
 
   return (
-    <div className="trk-page">
-      <div className="ph">
-        <div>
-          <div className="kicker">IR</div>
-          <h1>IR Issues</h1>
-          <p className="sub">Issues the KAM sent to IR. Click an issue to open it and set the KAM Status. Pick and resolve times come from the IR sheet and the SLA targets.</p>
-        </div>
+    <div className="trk-page trk">
+      <div className="ph trk-head">
+        <PageTitle icon="ir" tone="amber" kicker="IR · Issue resolution" title="IR Issues" sub="Issues the KAM sent to IR. Open one to set the KAM Status. Pick and resolve times come from the IR sheet." />
+        {view === 'issues' && <TeamTools label="IR" t={t} />}
       </div>
-      {t.err && <div className="err on" role="alert" style={{ margin: '12px 24px' }}>{t.err}</div>}
-      <div style={{ padding: '12px 24px 0' }}>
-        <TeamTabs value={view} onChange={setView} label="IR" />
-      </div>
+      <TeamTabs value={view} onChange={setView} label="IR" />
+      {t.err && <div className="err on" role="alert">{t.err}</div>}
       {view === 'analytics' ? (
         <IrAnalytics />
       ) : (
-        <div style={{ padding: '12px 24px', minWidth: 0 }}>
-          <TeamToolbar label="IR" t={t} />
-          <div className="icard-list-toolbar">
-            <span className="muted small">{t.count} IR issue{t.count === 1 ? '' : 's'}</span>
-            <IssueCardViewToggle value={cardView} onChange={setCardView} />
-          </div>
+        <div className="trk-main">
+          <TeamToolbar
+            label="IR"
+            t={t}
+            right={<>
+              <span aria-live="polite">Newest first · <b>{fmtN(t.count)}</b> IR issue{t.count === 1 ? '' : 's'}</span>
+              <IssueCardViewToggle value={cardView} onChange={setCardView} withTable />
+            </>}
+          />
           {!t.loading && t.rows.length === 0 && !t.err && <div className="card muted">No IR issues match these filters.</div>}
-          <div className="icard-list">
-            {t.rows.map((r) => (
-              <TrackerCard
-                key={r.issue_id}
-                e={r}
+          {cardView === 'table' ? (
+            t.rows.length > 0 && (
+              <TrackerTable
+                label="IR issues"
+                rows={t.rows}
                 onOpen={setSel}
-                onKamFeedbackChanged={t.reload}
-                compact={cardView === 'compact'}
-                extraLines={[
-                  { cls: 'muted small', text: `Mail subject: ${r.mail_subject || '—'}` },
-                  { cls: 'muted small', text: `KAM status: ${r.ir_kam_status || '—'} · IR status: ${r.ir_status || 'Open'} · Assigned IR member: ${r.ir_assigned_member || '—'}` },
-                  { cls: SLA_CLS[r.ir_pick_sla] || 'muted small', text: `IR pick SLA: ${r.ir_pick_sla || '—'}` },
-                  { cls: SLA_CLS[r.ir_resolve_sla] || 'muted small', text: `IR resolve SLA: ${r.ir_resolve_sla || '—'}` },
-                ]}
-                footer={r.drive_link ? <a href={r.drive_link} target="_blank" rel="noreferrer">Open zip</a> : null}
+                extra={{ title: 'IR', render: (r) => <IrCell r={r} /> }}
+                actions={(r) => (
+                  <>
+                    {r.drive_link && <a className="btn sm" href={r.drive_link} target="_blank" rel="noreferrer">Zip</a>}
+                    <KamFeedbackAction issueId={r.issue_id} onChanged={t.reload} />
+                  </>
+                )}
               />
-            ))}
-          </div>
+            )
+          ) : (
+            <div className="icard-list">
+              {t.rows.map((r) => (
+                <TrackerCard
+                  key={r.issue_id}
+                  e={r}
+                  onOpen={setSel}
+                  onKamFeedbackChanged={t.reload}
+                  compact={cardView === 'compact'}
+                  extraLines={[
+                    { cls: 'muted small', text: `Mail subject: ${r.mail_subject || '—'}` },
+                    { cls: 'muted small', text: `KAM status: ${r.ir_kam_status || '—'} · IR status: ${r.ir_status || 'Open'} · Assigned IR member: ${r.ir_assigned_member || '—'}` },
+                    { cls: SLA_CLS[r.ir_pick_sla] || 'muted small', text: `IR pick SLA: ${r.ir_pick_sla || '—'}` },
+                    { cls: SLA_CLS[r.ir_resolve_sla] || 'muted small', text: `IR resolve SLA: ${r.ir_resolve_sla || '—'}` },
+                  ]}
+                  footer={r.drive_link ? <a href={r.drive_link} target="_blank" rel="noreferrer">Open zip</a> : null}
+                />
+              ))}
+            </div>
+          )}
           <TeamPager t={t} />
         </div>
       )}

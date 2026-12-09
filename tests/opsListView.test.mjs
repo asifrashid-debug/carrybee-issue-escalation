@@ -35,11 +35,18 @@ test('filters: pick, open, closed, overdue, all', () => {
 
 test('counts per source tab', () => {
   const c = listCounts(ALL, NOW);
-  assert.deepEqual(c.all, { named: 4, toPick: 2, overdue: 2 });
-  assert.deepEqual(c.hub, { named: 2, toPick: 1, overdue: 1 });
-  assert.deepEqual(c.ir, { named: 1, toPick: 1, overdue: 0 });
-  assert.deepEqual(c.tnl, { named: 1, toPick: 0, overdue: 1 });
-  assert.deepEqual(c.sort, { named: 0, toPick: 0, overdue: 0 });
+  assert.deepEqual(c.all, { named: 4, toPick: 2, overdue: 2, picked: 0, inProgress: 1, resolved: 1, notResolved: 0 });
+  assert.deepEqual(c.hub, { named: 2, toPick: 1, overdue: 1, picked: 0, inProgress: 0, resolved: 1, notResolved: 0 });
+  assert.deepEqual(c.ir, { named: 1, toPick: 1, overdue: 0, picked: 0, inProgress: 0, resolved: 0, notResolved: 0 });
+  assert.deepEqual(c.tnl, { named: 1, toPick: 0, overdue: 1, picked: 0, inProgress: 1, resolved: 0, notResolved: 0 });
+  assert.deepEqual(c.sort, { named: 0, toPick: 0, overdue: 0, picked: 0, inProgress: 0, resolved: 0, notResolved: 0 });
+  // With known statuses only, the stage counts add up to the named count.
+  const s = c.all;
+  assert.equal(s.toPick + s.picked + s.inProgress + s.resolved + s.notResolved, s.named);
+  // An issue with no status is named but sits in no stage, and is not counted as To pick.
+  const blank = listCounts([{ issue_id: 'ISS-9', source: 'hub', issue_status: '', raised_at: ago(5), pick_due_at: ago(-25), resolve_due_at: ago(-1435) }], NOW).all;
+  assert.equal(blank.named, 1);
+  assert.equal(blank.toPick, 0);
 });
 
 test('the page slice is correct and total ignores paging', () => {
