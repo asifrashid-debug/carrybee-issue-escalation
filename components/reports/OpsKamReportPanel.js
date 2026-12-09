@@ -143,6 +143,7 @@ export default function OpsKamReportPanel() {
                     {st.raised > 0 && <> <b className="rp-bad">{fmtN(st.raised)} still wait to be picked</b>{slowZone && report.zones.length > 1 ? `; ${slowZone.zone} picks slowest at ${mins(slowZone.medianPickMins)}` : ''}.</>}
                   </>
                 )}
+                {report.noKam > 0 && <> {fmtN(report.noKam)} {report.noKam === 1 ? 'issue' : 'issues'} with no KAM {report.noKam === 1 ? 'is' : 'are'} left out.</>}
               </p>
             </section>
 
@@ -280,7 +281,8 @@ export default function OpsKamReportPanel() {
                 <dt>Median</dt><dd>{MEDIAN_DEF}</dd>
                 <dt>Closed</dt><dd>status Resolved or Not Resolved; everything else is open (a blank status counts as Raised)</dd>
                 <dt>Coverage</dt><dd>among issues with a status past Raised: share with KAM feedback, and with a validation</dd>
-                <dt>Ranking</dt><dd>KAMs need {league.minVolume}+ issues and a pick time; blank KAM names group under “Not set”</dd>
+                <dt>No KAM</dt><dd>issues with no KAM name (the merchant has no KAM in the business master) are left out of every number, because no KAM can see them to pick{report.noKam ? ` — ${report.noKam} in this range` : ''}</dd>
+                <dt>Ranking</dt><dd>KAMs need {league.minVolume}+ issues and a pick time</dd>
                 <dt>Zones</dt><dd>from the hub’s zone in Hub master; {REPORT_ZONES.join(', ')}</dd>
               </dl>
             </details>
