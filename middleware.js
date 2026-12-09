@@ -5,7 +5,7 @@ import { fetchWithTimeout } from './lib/fetchTimeout.mjs';
 import { roleLookupForMiddleware } from './lib/roleLookup.mjs';
 import { SESSION_HEADER, encodeSessionRow } from './lib/sessionHeader.mjs';
 
-// Everything except the sign-in page, auth endpoints, the sheet webhooks (secret-checked), the MX CRM API (API-key checked in the route) and static assets needs a session.
+// Everything except the sign-in page, auth endpoints, the sheet webhooks (secret-checked), the MX CRM API and the CRM read API /api/crm/* (API-key checked in the route) and static assets needs a session.
 // Routes that check their own bearer secret are public, because Vercel cron and the Apps Script triggers send that header, not a session:
 //   /api/cron/*                    the daily report (CRON_SECRET)
 //   /api/sync/divisions            division sheet polling (DIVISION_SYNC_SECRET)
@@ -16,7 +16,7 @@ import { SESSION_HEADER, encodeSessionRow } from './lib/sessionHeader.mjs';
 //   /api/zones/feed                zone Apps Script DB -> sheet feed (DIVISION_SYNC_SECRET)
 //   /api/zones/refresh             zone blank-cell refresh planner (DIVISION_SYNC_SECRET)
 // /api/sync/* is deliberately NOT public as a prefix: health, ops-issues and reconcile are called with a session.
-const PUBLIC_PREFIXES = ['/login', '/mobile-qa', '/api/auth/', '/api/version', '/api/webhook/sheet', '/api/webhook/sheet-mirror', '/api/webhook/division-sheet', '/api/webhook/zone-sheet', '/api/zones/feed', '/api/zones/refresh', '/api/mx/', '/api/import/legacy', '/api/web-vitals', '/api/cron/', '/api/sync/divisions', '/api/divisions/feed', '/api/divisions/refresh', '/_next/', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/logo-light-sm.webp', '/logo-dark-sm.webp', '/favicon.ico', '/manifest.webmanifest', '/sw.js', '/icons/', '/brand/'];
+const PUBLIC_PREFIXES = ['/login', '/mobile-qa', '/api/auth/', '/api/version', '/api/webhook/sheet', '/api/webhook/sheet-mirror', '/api/webhook/division-sheet', '/api/webhook/zone-sheet', '/api/zones/feed', '/api/zones/refresh', '/api/mx/', '/api/crm/','/api/import/legacy', '/api/web-vitals', '/api/cron/', '/api/sync/divisions', '/api/divisions/feed', '/api/divisions/refresh', '/_next/', '/carrybee-logo.png', '/logo-light.png', '/logo-dark.png', '/logo-light-sm.webp', '/logo-dark-sm.webp', '/favicon.ico', '/manifest.webmanifest', '/sw.js', '/icons/', '/brand/'];
 // Signed-in users of any role may call these (the header reads /api/me to build the nav).
 const ANY_ROLE_API = ['/api/me'];
 
