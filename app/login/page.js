@@ -86,6 +86,7 @@ function LoginForm() {
         </figcaption>
       </figure>
       <div className="lg-card" ref={cardRef}>
+        <span className="lg-livery" aria-hidden="true" />
         <div className="lg-hero">
           <img className="lg2-logo logo-on-light" src="/brand/logo-on-light.png" alt="CarryBee" width="1423" height="369" />
           <img className="lg2-logo logo-on-dark" src="/brand/logo-on-dark.png" alt="CarryBee" width="688" height="237" />
@@ -145,7 +146,9 @@ function LoginForm() {
               : isSignup ? 'Create account and sign in' : 'Sign in'}
           </button>
         </form>
-        <InstallApp />
+        <div className="lg-foot">
+          <InstallApp variant="inline" />
+        </div>
       </div>
     </div>
   );
