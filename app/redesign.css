@@ -154,6 +154,35 @@ html[data-theme=dark] .lg2-logo{height:56px}
 }
 @media (prefers-reduced-motion:reduce){.lg2-hero{animation:none}}
 
+/* Sign-in card: the bee livery from the truck in the top-right corner (curved yellow and black bands,
+   brand colours in both themes), a left-aligned header that lines up with the fields, and the
+   install offer as one quiet line at the foot instead of a second button under "Sign in". */
+.lg2 .lg-card{padding:36px 32px 22px;border-color:rgba(232,168,0,.22)}
+.lg2 .lg-card::before{display:none}
+/* 5 bands of 20px (15 yellow, 5 black) on a 100px quarter circle, so the edge ends on a whole black band */
+.lg2 .lg-livery{position:absolute;top:0;right:0;width:100px;height:100px;border-bottom-left-radius:100%;pointer-events:none;
+  background:repeating-radial-gradient(circle at 100% 0,#FFCC00 0 15px,#1A1609 15px 20px)}
+.lg2 .lg-hero{align-items:flex-start;text-align:left;margin-bottom:22px}
+.lg2 .lg2-logo{margin:0 0 26px}
+.lg2 .lg-title{margin:0 0 6px;font-size:30px}
+.lg2 .lg-sub{min-height:0;font-size:14px}
+.lg2 .lg-tabs{margin-bottom:20px}
+.lg-foot{margin-top:22px;padding-top:16px;border-top:1px solid var(--line2)}
+.install-inline{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;font-size:12.5px;line-height:1.4;color:var(--mut)}
+.install-inline svg{width:18px;height:18px;flex:none}
+.install-inline span{flex:1 1 150px;min-width:0}
+.install-link{min-height:32px;border:0;background:none;padding:4px 2px;font:inherit;font-weight:650;color:var(--text);cursor:pointer;
+  text-decoration:underline;text-decoration-color:var(--bee);text-decoration-thickness:2px;text-underline-offset:4px}
+.install-link:hover{text-decoration-color:currentColor}
+.install-link:focus-visible{outline:3px solid rgba(255,204,0,.6);outline-offset:2px;border-radius:6px}
+.install-inline .install-help{flex-basis:100%;margin:2px 0 0 28px}
+.shell:has(.lg2) .site-foot .install-box{display:none}
+@media (max-width:440px){
+  .lg2 .lg-card{padding:28px 22px 18px}
+  .lg2 .lg-livery{width:80px;height:80px}
+  .lg2 .lg-title{font-size:27px}
+}
+
 /* ---- Phone tab bar ---- */
 .tabbar{display:none}
 @media (max-width:760px){
