@@ -15,7 +15,9 @@ export const maxDuration = 60;
 // hub_master and returns the count/percentage report: zone-wise pick/close, closed-vs-open
 // buckets, validation split, feedback/validation coverage and per-KAM rows with the
 // top/bottom 10 by median time-to-pick. Pure maths: lib/opsKamReport.mjs.
-const COLS = 'issue_id,raised_at,picked_at,closed_at,issue_status,validation,kam_feedback,kam_name,hub_name,source_spreadsheet_id';
+// sheet_spreadsheet_id (the source sheet) decides the HUB / IR / Sort / TNL tab. In this database the
+// column is sheet_spreadsheet_id; source_spreadsheet_id exists only in the separate OSD project.
+const COLS = 'issue_id,raised_at,picked_at,closed_at,issue_status,validation,kam_feedback,kam_name,hub_name,sheet_spreadsheet_id';
 const SOURCES = OPS_SOURCE_TABS.map((t) => t.key); // all, hub, ir, sort, tnl
 
 export async function GET(req) {
@@ -48,7 +50,7 @@ export async function GET(req) {
       if (Number.isNaN(t)) return false;
       return (rb.start == null || t >= rb.start) && (rb.end == null || t < rb.end);
     });
-    const withSource = withOpsSource(inRange.map(({ source_spreadsheet_id, ...r }) => ({ ...r, sheet_spreadsheet_id: source_spreadsheet_id })), sourceIds());
+    const withSource = withOpsSource(inRange, sourceIds());
     // Issues per source in the date range, for the source picker.
     const sourceCounts = Object.fromEntries(SOURCES.map((k) => [k, withSource.filter((r) => inOpsSourceTab(r, k)).length]));
     const issues = withSource.filter((r) => inOpsSourceTab(r, source))
