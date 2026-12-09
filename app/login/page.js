@@ -79,7 +79,7 @@ function LoginForm() {
   return (
     <div className="login-wrap lg2">
       <figure className="lg2-hero">
-        <img src="/brand/login-hero.webp" alt="CarryBee delivery truck: Experience the Difference" width="2000" height="878" fetchPriority="high" />
+        <img src="/brand/login-banner.webp" alt="CarryBee truck, rider and merchant app: your business's trusted courier" width="2000" height="878" fetchPriority="high" />
         <figcaption>
           <b>Issue Escalation Tracker</b>
           <span>KAM, Ops and hub teams work every merchant issue on one board, with SLA clocks and hub responses in one place.</span>
