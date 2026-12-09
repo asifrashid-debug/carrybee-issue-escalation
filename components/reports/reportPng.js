@@ -529,6 +529,7 @@ export function opsKamReportPng({ report, league, sourceLabel, rangeText, genera
       { t: '. ' }, { t: fmtPct(o.closed.pct), b: true }, { t: ' are closed.' },
       ...(st.raised > 0 ? [{ t: ' ' }, { t: `${fmtN(st.raised)} still wait to be picked`, b: true, color: C.bad }, { t: `${slowZone && report.zones.length > 1 ? `; ${slowZone.zone} picks slowest at ${mins(slowZone.medianPickMins)}` : ''}.` }] : []),
     ];
+    if (report.noKam > 0) segs.push({ t: ` ${fmtN(report.noKam)} ${report.noKam === 1 ? 'issue' : 'issues'} with no KAM ${report.noKam === 1 ? 'is' : 'are'} left out.` });
     y = summaryCard(ctx, y, segs);
 
     y = kpiRow(ctx, y, [

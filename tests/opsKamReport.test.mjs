@@ -129,6 +129,31 @@ test('kamRows groups by KAM name, blank names become Not set, sorted by volume',
   assert.equal(kams[2].total, 1);
 });
 
+test('buildOpsKamReport leaves issues with no KAM out of every number and counts them', () => {
+  const rows = [
+    row({ zone: 'ISD', issue_status: 'Resolved', picked_at: iso(10 * MIN), validation: 'Valid', kam_feedback: 'ok' }),
+    row({ zone: 'ISD', kam_name: null }), // never visible to a KAM
+    row({ zone: 'OSD', kam_name: '   ' }),
+    row({ zone: 'OSD', kam_name: '' }),
+  ];
+  const report = buildOpsKamReport({ rows, now: new Date('2026-12-07T00:00:00Z') });
+  assert.equal(report.total, 1);
+  assert.equal(report.noKam, 3);
+  assert.equal(report.overall.total, 1);
+  assert.equal(report.overall.picked.pct, 100);
+  assert.equal(report.overall.detail.raised, 0);
+  assert.equal(report.zones[0].total, 1);
+  assert.equal(report.zones[2].total, 0);
+  assert.equal(report.overall.validation.find((v) => v.label === 'Not set').count, 0);
+  assert.deepEqual(report.kams.map((k) => k.kam), ['Kam One']); // no 'Not set' row
+});
+
+test('buildOpsKamReport reports noKam = 0 when every issue has a KAM', () => {
+  const report = buildOpsKamReport({ rows: [row(), row({ kam_name: 'Kam Two' })] });
+  assert.equal(report.noKam, 0);
+  assert.equal(report.total, 2);
+});
+
 test('rankKams: min volume + pick-time qualification, fastest on top, slowest at bottom', () => {
   const mk = (kam, total, medianMins) => ({
     kam, total, medianPickMins: medianMins, picked: { count: total, pct: 100 },

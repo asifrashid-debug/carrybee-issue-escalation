@@ -3,7 +3,7 @@ import { supabaseAdmin } from '../../../../lib/supabase';
 import { requireUser, requireRole } from '../../../../lib/session';
 import { resolveRange, rangeBounds } from '../../../../lib/dateRange';
 import { readAllPages } from '../../../../lib/pagination.mjs';
-import { buildOpsKamReport } from '../../../../lib/opsKamReport.mjs';
+import { buildOpsKamReport, hasKam } from '../../../../lib/opsKamReport.mjs';
 import { withOpsSource, inOpsSourceTab, OPS_SOURCE_TABS } from '../../../../lib/opsIssues.mjs';
 import { sourceIds } from '../../../../lib/opsIssueSync';
 
@@ -51,8 +51,9 @@ export async function GET(req) {
       return (rb.start == null || t >= rb.start) && (rb.end == null || t < rb.end);
     });
     const withSource = withOpsSource(inRange, sourceIds());
-    // Issues per source in the date range, for the source picker.
-    const sourceCounts = Object.fromEntries(SOURCES.map((k) => [k, withSource.filter((r) => inOpsSourceTab(r, k)).length]));
+    // Issues per source in the date range, for the source picker. Issues with no KAM are left out,
+    // as they are in the report itself.
+    const sourceCounts = Object.fromEntries(SOURCES.map((k) => [k, withSource.filter((r) => hasKam(r) && inOpsSourceTab(r, k)).length]));
     const issues = withSource.filter((r) => inOpsSourceTab(r, source))
       .map((r) => ({ ...r, zone: zoneByHub.get(r.hub_name) || null }));
     const report = buildOpsKamReport({

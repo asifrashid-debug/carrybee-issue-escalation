@@ -118,6 +118,7 @@ export function buildOpsKamReportCsv(report, kams, league, sourceLabel = 'HUB ·
   push('Generated (UTC)', report.generatedAt);
   push('Range', report.range ? `${report.range.from} to ${report.range.to} (Dhaka days)` : 'All time');
   push('Sources', sourceLabel);
+  push('Left out', `${report.noKam || 0} issues with no KAM (no KAM can see them to pick)`);
   push('');
   push('Zone-wise summary');
   push('Zone', 'Issues', 'Picked', 'Avg pick (min)', 'Median pick (min)', 'Closed', 'Open',
