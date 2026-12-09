@@ -16,13 +16,16 @@ import RetrySheetButton from '../components/RetrySheetButton';
 import { isViewOnlyFor } from '../lib/roles';
 import HiveStatus from '../components/HiveStatus';
 import IssueCard from '../components/IssueCard';
-import IssueCardViewToggle, { useIssueCardView } from '../components/IssueCardViewToggle';
+import IssueCardViewToggle, { useListLayout } from '../components/IssueCardViewToggle';
+import TrackerTable from '../components/TrackerTable';
+import KamFeedbackAction from '../components/KamFeedbackAction';
+import ViewCards, { FilterChip } from '../components/cw/ViewCards';
+import { PageTitle } from '../components/cw/Tile';
+import Link from 'next/link';
+import { canOpenTab } from '../lib/access';
 import { useAnalytics } from '../components/useAnalytics';
 import { fmtN } from '../components/cw/format';
-import { pie, stackbar } from '../components/cw/chartlib';
 const BRAND = { bee: '#FFCC00', mint: '#00E5A0', flare: '#FF5470', azure: '#37A9FF', violet: '#A78BFA' };
-const ZONE_COLOR = { ISD: BRAND.bee, OSD: BRAND.azure, CTG: BRAND.violet };
-const PRI_COLOR = { P1: BRAND.flare, P2: BRAND.bee, P3: BRAND.mint, P4: '#A3A1A8' };
 import { formatDhaka, hoursSince } from '../lib/time';
 import {
   PRI_PILL,
@@ -166,7 +169,6 @@ export default function Tracker() {
   const [istat, setIstat] = useState('');
   const [ostat, setOstat] = useState('');
   const { range, ready } = useDateRange();
-  const [panel, setPanel] = useState(null); // null | 'filters'
   const [page, setPage] = useState(1);
   const [board, setBoard] = useState(null);
   const [list, setList] = useState({ rows: [], count: 0 });
@@ -185,7 +187,7 @@ export default function Tracker() {
   const [escNotice, setEscNotice] = useState(null); // result of an Escalate to action on a card
   const [reescalateIssue, setReescalateIssue] = useState(null);
   const [review, setReview] = useState(null); // { outcome, will, skipped } from the review step
-  const [cardView, setCardView] = useIssueCardView();
+  const [layout, setLayout] = useListLayout(); // 'table' | 'cards' | 'compact' (phones: never table)
   const [seg, setSeg] = useState(null); // { section: 'kam'|'cm', sub } — KAM/CM segment tabs
   const [seenUpdates, setSeenUpdates] = useState({}); // issueId → tracker_update.at already seen in the drawer
 
@@ -289,23 +291,12 @@ export default function Tracker() {
   useEffect(() => { setPage(1); }, [search, prio, channel, istat, ostat, zone, view, seg]);
   useEffect(() => { setSelected(new Set()); setReview(null); }, [zone, view, page, search, prio, channel, istat, ostat, seg]);
 
-  // Views bar: zone chips set the zone; the other views set the view. Zone and view stay in step.
-  const views = [
-    { key: 'all', label: 'All Escalations' },
-    { key: 'mine', label: 'My Escalations' },
-    { key: 'unpicked', label: 'Unpicked Queue' },
-    { key: 'awaiting', label: 'Awaiting 1st Response' },
-    { key: 'resolved_week', label: 'Resolved This Week' },
-    ...ZONES.map((z) => ({ key: z, label: `${z} Zone` })),
-    { key: 'board', label: 'Board' },
-    ...(canSeePickFailures ? [{ key: 'pick_failures', label: 'Pick Failures' }] : []),
-    ...(canSeeFailures ? [{ key: 'failures', label: 'Feedback Failures' }] : []),
-  ];
-  const activeKey = ZONES.includes(zone) ? zone : view;
+  // A view card or the Queue filter sets the view. Zone is its own filter now, so the two combine
+  // (for example Overdue in OSD). A zone key still works here for older links.
   function chooseView(key) {
-    setSeg(null); // a standard view chip/KPI replaces the KAM/CM segment
-    if (ZONES.includes(key)) { setZone(key); setView('all'); return; }
-    setZone(''); setView(key);
+    setSeg(null); // a standard view replaces the KAM/CM segment
+    if (ZONES.includes(key)) { setZone(key); return; }
+    setView(key);
   }
   // KAM/CM segment tabs. Clicking the active section again clears it (back to the standard views).
   function pickSection(section) {
@@ -333,10 +324,6 @@ export default function Tracker() {
   function openIssue(id) {
     markSeen(id);
     setOpenId(id);
-  }
-  function scrollToQueue() {
-    const el = document.getElementById('queue');
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
 
   // Export the same rows the list shows (all pages, capped at 1,000).
@@ -440,74 +427,74 @@ export default function Tracker() {
   }
 
   const k = stats?.kpi;
-  const zoneOpen = stats ? stats.zones.map((z) => `${z.zone}: ${fmtN(z.open)}`).join(' · ') : '';
   const lastSynced = updated ? formatDhaka(updated.toISOString()) : '—';
   const showList = ['all', 'mine', 'unpicked', 'awaiting', 'resolved_week', 'resolved', 'open', 'breaches', ESCALATED_VIEW, 'failures', 'pick_failures'].includes(view);
-  const total = k?.total || 0;
-  const stages = k ? [
-    { label: 'Picked', value: k.picked },
-    { label: '1st comment', value: k.responded },
-    { label: 'Resolved', value: k.resolved },
-  ] : [];
-  const zoneTotal = (z) => stats?.zones?.find((r) => r.zone === z)?.total;
-  const zoneBars = (stats?.zones || []).map((z) => ({ label: z.zone, value: z.open, color: ZONE_COLOR[z.zone] }));
-  const zoneBarTotal = zoneBars.reduce((a, b) => a + b.value, 0) || 1;
-  const priRows = (stats?.priorities || []).map((p) => ({ label: p.label, open: p.open, color: PRI_COLOR[p.label] }));
-  const chipDefs = [
+  // View cards (redesign board): each opens its list view through chooseView. Counts come from the
+  // summary analytics, the same numbers the old KPI tiles and chips showed.
+  const VIEW_CARD_LOOK = {
+    all: { icon: 'escalation', tone: 'blue' },
+    breaches: { icon: 'sla', tone: 'red', alert: true },
+    awaiting: { icon: 'feedback', tone: 'violet' },
+    unpicked: { icon: 'pick', tone: 'amber' },
+    resolved: { icon: 'resolved', tone: 'green' },
+  };
+  const viewCards = [
     { key: 'all', label: 'Active issues', n: k?.open },
-    { key: 'mine', label: 'My escalations', n: viewCounts.mine },
-    { key: 'unpicked', label: 'Unpicked queue', n: k?.unpicked },
-    { key: 'awaiting', label: 'Awaiting 1st response', n: k?.awaitingResponse },
+    { key: 'breaches', label: 'SLA overdue', n: k?.breaches },
+    { key: 'awaiting', label: 'No first comment', n: k?.awaitingResponse },
+    { key: 'unpicked', label: 'Unpicked', n: k?.unpicked },
     { key: 'resolved', label: 'Resolved', n: k?.resolved },
-    { key: 'resolved_week', label: 'Resolved this week', n: resolvedWeek },
-    { key: ESCALATED_VIEW, label: 'Escalated', n: viewCounts[ESCALATED_VIEW] },
-    { key: 'ISD', label: 'ISD zone', n: zoneTotal('ISD') },
-    { key: 'OSD', label: 'OSD zone', n: zoneTotal('OSD') },
-    ...(canSeeFailures ? [{ key: 'failures', label: 'Feedback failures', n: viewCounts.failures }] : []),
-  ]; // every chip renders from the first paint (fmtN shows '—' until its count arrives)
-  const moreOpts = [
-    { key: 'open', label: 'Open escalations' },
-    { key: 'breaches', label: 'Current SLA overdue' },
-    { key: 'CTG', label: 'CTG zone' },
-    ...(canSeePickFailures ? [{ key: 'pick_failures', label: 'Pick failures' }] : []),
-    { key: 'board', label: 'Board view' },
+  ].map((c) => ({ ...c, ...VIEW_CARD_LOOK[c.key] }));
+  const cardKey = seg ? '' : view;
+  // The other views live in the Queue filter, with their counts where the page has them.
+  const withN = (label, n) => (n == null ? label : `${label} · ${fmtN(n)}`);
+  const queueOpts = [
+    { value: 'mine', label: withN('My escalations', viewCounts.mine) },
+    { value: 'resolved_week', label: withN('Resolved this week', resolvedWeek) },
+    { value: ESCALATED_VIEW, label: withN('Escalated', viewCounts[ESCALATED_VIEW]) },
+    { value: 'open', label: 'Open escalations' },
+    ...(canSeeFailures ? [{ value: 'failures', label: withN('Feedback failures', viewCounts.failures) }] : []),
+    ...(canSeePickFailures ? [{ value: 'pick_failures', label: 'Pick failures' }] : []),
+    { value: 'board', label: 'Board view' },
   ];
-  const moreOn = moreOpts.some((o) => o.key === activeKey) ? activeKey : '';
+  const queueValue = queueOpts.some((o) => o.value === view) ? view : '';
   const pages = Math.max(1, Math.ceil(list.count / PAGE));
+  const newIssueHref = !me ? null : canOpenTab(me.role, 'kam_form') ? '/kam/new' : canOpenTab(me.role, 'mx_form') ? '/mx/new' : null;
+  function clearFilters() { setZone(''); setPrio(''); setChannel(''); setIstat(''); setOstat(''); }
+  const anyFilter = !!(zone || filterCount);
 
-  // Past SLA: change vs a week ago and a 14-day spark, from live data (same rules as the breach count).
-  const bt = stats?.breachTrend;
-  const btDelta = bt ? (bt.delta > 0 ? `+${fmtN(bt.delta)} vs last week` : bt.delta < 0 ? `−${fmtN(-bt.delta)} vs last week` : 'No change vs last week') : null;
-  // Each KPI tile opens the matching list view (click or Enter/Space).
-  const kpiItems = [
-    { label: 'Open escalations', value: fmtN(k?.open), sub: stats ? zoneOpen : '…', icon: 'escalation', view: 'open' },
-    { label: 'Awaiting business pick', value: fmtN(k?.unpicked), sub: 'CM-assigned issues waiting for Pick', icon: 'pick', view: 'unpicked' },
-    { label: 'Awaiting first response', value: fmtN(k?.awaitingResponse), sub: 'open, no first comment yet', icon: 'sla', view: 'awaiting' },
-    { label: 'Current SLA overdue', value: fmtN(k?.breaches), sub: 'comment, pick, resolution, feedback or follow-up', icon: 'breach', good: false, view: 'breaches' },
-  ];
-  const pieHtml = pie({ segments: priRows.map((p) => ({ value: p.open, color: p.color })), size: 120 });
-  const stackHtml = stackbar(zoneBars.map((z) => ({ label: z.label, value: z.value, color: z.color })));
+  // Row actions for the table: the same controls the cards carry. The KAM feedback menu is the cards'
+  // own control (the row opens the drawer), so the outcomes and justification step stay identical.
+  function rowActions(e) {
+    const viewOnly = isViewOnlyFor(user, e);
+    return (
+      <>
+        {!viewOnly && !e.escalated_to && <EscalateButton issueId={e.issue_id} onDone={(r) => { setEscNotice({ text: `${r.issueId} escalated to ${r.team}.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
+        {!viewOnly && sla(e).state === 'br' && (
+          <button type="button" className="btn sm tt-need" onClick={() => setReescalateIssue(e)}>Need Update</button>
+        )}
+        {!viewOnly && e.escalated_to && !isOnTeamSheet(e) && <RetrySheetButton issueId={e.issue_id} team={escalatedLabel(e.escalated_to)} onDone={(r) => { setEscNotice({ text: `${r.issueId} written to the ${r.team} sheet.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
+        <KamFeedbackAction issueId={e.issue_id} onChanged={() => { load(); analytics.reload(); }} />
+      </>
+    );
+  }
 
   return (
-    <div id="tracker">
-      <div className="ph">
-        <div>
-          <div className="kicker">Tracker · live feed · synced {lastSynced}</div>
-          <h1>Needs attention</h1>
-          <p className="sub">Triage first. The queue is the main column and charts give context beside it.</p>
-        </div>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-          <DateRangeFilter />
+    <div id="tracker" className="trk">
+      <div className="ph trk-head">
+        <PageTitle icon="target" tone="blue" kicker={`Tracker · live · synced ${lastSynced}`} title="Tracker" sub="KAM-OPS escalations. Overdue and unanswered issues first." />
+        <div className="trk-tools">
           <TrackerSearchInput
             onRaw={(v) => { searchRef.current = v; listRequestRef.current?.abort(); }}
             onQuery={setSearch}
           />
-          <button type="button" className="btn" aria-expanded={panel === 'filters'} onClick={() => setPanel(panel === 'filters' ? null : 'filters')}>
-            Filters{filterCount ? ` (${filterCount})` : ''}
-          </button>
+          <DateRangeFilter />
           <button type="button" className="btn" onClick={load} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
           <div style={{ position: 'relative' }}>
-            <button type="button" className="btn primary" aria-haspopup="menu" aria-expanded={exportOpen} disabled={exporting} onClick={() => setExportOpen((o) => !o)}>{exporting ? 'Exporting…' : 'Export'}</button>
+            <button type="button" className="btn" aria-haspopup="menu" aria-expanded={exportOpen} disabled={exporting} onClick={() => setExportOpen((o) => !o)}>
+              <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg>
+              {exporting ? 'Exporting…' : 'Export'}
+            </button>
             {exportOpen && (
               <div role="menu" className="card" style={{ position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 20, minWidth: 170, padding: 6 }}>
                 <button type="button" role="menuitem" className="btn" style={{ width: '100%', justifyContent: 'flex-start', border: 0 }} onClick={() => { setExportOpen(false); doExport('csv'); }}>CSV</button>
@@ -515,42 +502,28 @@ export default function Tracker() {
               </div>
             )}
           </div>
+          {newIssueHref && (
+            <Link href={newIssueHref} className="btn bee trk-new">
+              <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+              New issue
+            </Link>
+          )}
         </div>
       </div>
 
-      <div className="kpis" role="group" aria-label="Tracker KPIs">
-        {kpiItems.map((kpi) => (
-          <div
-            key={kpi.label}
-            className="kpi kpi-click"
-            role="button"
-            tabIndex={0}
-            aria-label={`Show issues: ${kpi.label}`}
-            onClick={() => { chooseView(kpi.view); scrollToQueue(); }}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chooseView(kpi.view); scrollToQueue(); } }}
-          >
-            <div className="lab">
-              <svg className="ic" aria-hidden="true"><use href={`#i-${kpi.icon}`} /></svg>
-              {kpi.label}
-            </div>
-            <div className="num">{kpi.value}</div>
-            <div className="delta muted">{kpi.sub}</div>
-          </div>
-        ))}
-      </div>
+      <ViewCards items={viewCards} value={cardKey} onChange={(key) => chooseView(key)} label="Tracker views" />
 
       {me && segTabs.length > 0 && (
-        <div style={{ margin: '16px 0 0' }}>
+        <div className="trk-seg">
           <div className="chips" role="tablist" aria-label="Tracker sections">
             {segTabs.map((sec) => (
               <button key={sec} type="button" role="tab" aria-selected={seg?.section === sec} className={`chip${seg?.section === sec ? ' on' : ''}`} onClick={() => pickSection(sec)}>
                 {sec === 'kam' ? 'KAM' : 'CM'}
               </button>
             ))}
-            {seg && <span className="muted small" style={{ alignSelf: 'center' }}>Segmented view · click the active tab to clear</span>}
           </div>
           {seg && (
-            <div className="chips" role="tablist" aria-label="Section views" style={{ marginTop: 8 }}>
+            <div className="chips" role="tablist" aria-label="Section views">
               {SEG_SUBS[seg.section].map((sub) => (
                 <button key={sub.key} type="button" role="tab" aria-selected={seg.sub === sub.key} className={`chip${seg.sub === sub.key ? ' on' : ''}`} onClick={() => pickSeg(seg.section, sub.key)}>
                   {sub.label}
@@ -558,47 +531,27 @@ export default function Tracker() {
               ))}
             </div>
           )}
+          {seg && <span className="muted small">Segmented view · click the active tab to clear</span>}
         </div>
       )}
 
-      {!seg && (
-        <div style={{ margin: '16px 0' }}>
-          <div className="chips" role="group" aria-label="Tracker views">
-            {chipDefs.map((c) => (
-              <button key={c.key} type="button" className={`chip ${activeKey === c.key ? 'on' : ''}`} aria-pressed={activeKey === c.key} onClick={() => chooseView(c.key)}>
-                {c.label} <b>{fmtN(c.n)}</b>
-              </button>
-            ))}
-            <select className="chip" aria-label="More views" value={moreOn} onChange={(e) => { if (e.target.value) chooseView(e.target.value); }} style={{ paddingRight: 12 }}>
-              <option value="">More views</option>
-              {moreOpts.map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
-            </select>
+      <div className="trk-filters" role="group" aria-label="Filters">
+        <FilterChip icon="team" label="Queue" allLabel="From the cards" value={queueValue} onChange={(v) => chooseView(v || 'all')} options={queueOpts} />
+        <FilterChip icon="zone" label="Zone" value={zone} onChange={setZone} options={ZONES.map((z) => ({ value: z, label: z }))} />
+        <FilterChip icon="breach" label="Priority" value={prio} onChange={setPrio} options={[{ value: 'P1', label: 'P1 · Critical' }, { value: 'P2', label: 'P2 · Urgent' }, { value: 'P3', label: 'P3 · Regular' }]} />
+        <FilterChip icon="feedback" label="Channel" value={channel} onChange={setChannel} options={[{ value: 'KAM', label: 'KAM' }, { value: 'MX', label: 'MX' }]} />
+        <FilterChip icon="audit" label="Issue status" allLabel="Any" value={istat} onChange={setIstat} options={['Open', 'Reopened', 'Resolved', 'Closed'].map((s) => ({ value: s, label: s }))} />
+        <FilterChip icon="layers" label="Ops status" allLabel="Any" value={ostat} onChange={setOstat} options={OPS_STATUSES.map((s) => ({ value: s, label: s }))} />
+        {anyFilter && <button type="button" className="fchip-clear" onClick={clearFilters}>Clear filters</button>}
+        {view !== 'board' && (
+          <div className="trk-count">
+            <span aria-live="polite">Newest first · <b>{fmtN(list.count)}</b> issue{list.count === 1 ? '' : 's'}</span>
+            <IssueCardViewToggle value={layout} onChange={setLayout} withTable />
           </div>
-        </div>
-      )}
-
-      {view !== 'board' && (
-        <div className="icard-list-toolbar">
-          <span className="muted small">{fmtN(list.count)} issue{list.count === 1 ? '' : 's'} in this view</span>
-          <IssueCardViewToggle value={cardView} onChange={setCardView} />
-        </div>
-      )}
+        )}
+      </div>
 
       {error && <div className="box box-bad" role="alert" style={{ marginBottom: 16 }}>Could not load issues: {error}</div>}
-
-      {panel && (
-        <div className="card" style={{ marginBottom: 16 }}>
-          {panel === 'filters' && (
-            <div className="grid g4" role="group" aria-label="Filters">
-              <div><label className="flabel">Priority</label><div className="fctl"><select value={prio} onChange={(e) => setPrio(e.target.value)}><option value="">All priorities</option><option value="P1">P1 · Critical</option><option value="P2">P2 · Urgent</option><option value="P3">P3 · Regular</option></select></div></div>
-              <div><label className="flabel">Channel</label><div className="fctl"><select value={channel} onChange={(e) => setChannel(e.target.value)}><option value="">All channels</option><option value="KAM">KAM</option><option value="MX">MX</option></select></div></div>
-              <div><label className="flabel">Issue status</label><div className="fctl"><select value={istat} onChange={(e) => setIstat(e.target.value)}><option value="">Any</option><option>Open</option><option>Reopened</option><option>Resolved</option><option>Closed</option></select></div></div>
-              <div><label className="flabel">Ops status</label><div className="fctl"><select value={ostat} onChange={(e) => setOstat(e.target.value)}><option value="">Any</option>{OPS_STATUSES.map((s) => <option key={s}>{s}</option>)}</select></div></div>
-              <div style={{ gridColumn: '1 / -1' }}><button type="button" className="btn" onClick={() => { setPrio(''); setChannel(''); setIstat(''); setOstat(''); }}>Clear filters</button></div>
-            </div>
-          )}
-        </div>
-      )}
 
       {view === 'board' ? (
         <div className="grid g4 trk-page">
@@ -631,20 +584,10 @@ export default function Tracker() {
           })}
         </div>
       ) : (
-        <div className="grid split">
+        <div className="trk-main">
           <div>
             {view === 'pick_failures' && <div className="box box-bad" style={{ marginBottom: 12 }}>Pick failures: a CM member missed the pick SLA and did not justify it within 24h, twice. Raised to the CM Lead.</div>}
             {view === 'failures' && <div className="box box-bad" style={{ marginBottom: 12 }}>Feedback failures: the KAM or CM owner missed the 24h window after 2 justifications. Raised to the Team Lead to record feedback.</div>}
-            {isLead && selected.size > 0 && (
-              <div className="bulk-bar" role="region" aria-label="Bulk actions">
-                <b>{selected.size} selected</b>
-                {canBulkResolve && <button type="button" className="btn bee sm" disabled={bulkBusy} onClick={bulkResolve}>{bulkBusy ? 'Working…' : `Mark resolved (${selected.size})`}</button>}
-                <button type="button" className="btn sm" disabled={bulkBusy} onClick={() => reviewBulk('Resolved')}>{bulkBusy ? 'Checking…' : 'Review: mark Resolved'}</button>
-                <button type="button" className="btn sm" disabled={bulkBusy} onClick={() => reviewBulk('Not Resolved')}>Review: mark Not Resolved</button>
-                <button type="button" className="btn sm" disabled={bulkBusy} onClick={() => { setSelected(new Set()); setReview(null); }}>Clear</button>
-                <span className="muted small">Resolve: team leads, admin · Feedback: team leads, CM leads, admin · up to 50 at a time</span>
-              </div>
-            )}
             {isLead && review && (
               <div className="box" role="region" aria-label="Review bulk KAM feedback" style={{ marginBottom: 12 }}>
                 <b>Review: set {review.will.length} to {review.outcome}</b>
@@ -684,11 +627,23 @@ export default function Tracker() {
                   </div>
                 ))}
               </div>
+            ) : list.rows.length === 0 && !loading ? (
+              <div className="card muted" id="queue">{view === ESCALATED_VIEW ? 'No escalated issues. Issues escalated to IR, Central Sort or TNL appear here.' : view === 'resolved' ? 'No resolved issues in this view.' : view === 'failures' ? 'No feedback failures. Every owner is within the window or has given feedback.' : view === 'pick_failures' ? 'No pick failures. Every missed pick is justified or within its window.' : view === 'mine' ? 'No escalations are assigned to you.' : 'No issues match these filters.'}</div>
+            ) : layout === 'table' ? (
+              <TrackerTable
+                id="queue"
+                rows={list.rows}
+                onOpen={openIssue}
+                selectable={isLead}
+                selected={selected}
+                onToggle={toggleSel}
+                onTogglePage={togglePage}
+                allSelected={pageAllSelected}
+                seenUpdates={seenUpdates}
+                actions={rowActions}
+              />
             ) : (
             <div className="q icard-list" id="queue" aria-label="Escalation queue">
-              {list.rows.length === 0 && !loading && (
-                <div className="card muted">{view === ESCALATED_VIEW ? 'No escalated issues. Issues escalated to IR, Central Sort or TNL appear here.' : view === 'resolved' ? 'No resolved issues in this view.' : view === 'failures' ? 'No feedback failures. Every owner is within the window or has given feedback.' : view === 'pick_failures' ? 'No pick failures. Every missed pick is justified or within its window.' : view === 'mine' ? 'No escalations are assigned to you.' : 'No issues match these filters.'}</div>
-              )}
               {list.rows.map((e) => {
                 const s = sla(e);
                 const age = hoursSince(e.submitted_at);
@@ -750,7 +705,7 @@ export default function Tracker() {
                     owner={{ initials: who, label: 'Raised by', name: e.email || '—' }}
                     ageLabel={spanText(age)}
                     progress={{ pct, color: col }}
-                    compact={cardView === 'compact'}
+                    compact={layout === 'compact'}
                     onOpen={open}
                     kamFeedbackAction
                     onKamFeedbackChanged={() => { load(); analytics.reload(); }}
@@ -776,71 +731,30 @@ export default function Tracker() {
             </div>
             )}
             {showList && loaded && (
-              <div className="pagebar" style={{ padding: '12px 4px', display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <div className="pagebar trk-pager">
                 <span aria-live="polite" className="muted small">{list.count ? `Showing ${(page - 1) * PAGE + 1}–${Math.min(list.count, page * PAGE)} of ${fmtN(list.count)} issues` : '0 issues'}</span>
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <button type="button" className="btn sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>Previous</button>
+                  <button type="button" className="btn sm" disabled={page <= 1} onClick={() => setPage((p) => Math.max(1, p - 1))}>← Previous</button>
                   <span className="small">Page {page} of {pages}</span>
-                  <button type="button" className="btn sm" disabled={page >= pages} onClick={() => setPage((p) => Math.min(pages, p + 1))}>Next</button>
+                  <button type="button" className="btn sm" disabled={page >= pages} onClick={() => setPage((p) => Math.min(pages, p + 1))}>Next →</button>
                 </div>
               </div>
             )}
-          </div>
-
-          <aside className="stack" aria-label="Queue context">
-            <div className="card">
-              <div className="card-h"><div><h2>At a glance</h2><small>live · this scope</small></div></div>
-              <div className="grid g2" style={{ gap: 12 }}>
-                <div><div className="muted small">Open</div><div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em' }}>{fmtN(k?.open)}</div></div>
-                <div><div className="muted small">Current SLA overdue</div><div style={{ font: '700 30px var(--font)', letterSpacing: '-.02em', color: 'var(--bad)' }}>{fmtN(k?.breaches)}</div></div>
-              </div>
-            </div>
-            {stats && (
-              <div className="card">
-                <div className="card-h"><h2>Open by zone</h2><small>{fmtN(k?.open)}</small></div>
-                <div dangerouslySetInnerHTML={{ __html: stackHtml }} />
+            {isLead && selected.size > 0 && (
+              <div className="bulk-bar trk-bulk" role="region" aria-label="Bulk actions">
+                <span className="trk-bulk-n">{selected.size}</span><b>selected</b>
+                <span className="trk-bulk-sep" aria-hidden="true" />
+                {canBulkResolve && <button type="button" className="btn bee sm" disabled={bulkBusy} onClick={bulkResolve}>{bulkBusy ? 'Working…' : `Mark resolved (${selected.size})`}</button>}
+                <button type="button" className="btn sm" disabled={bulkBusy} onClick={() => reviewBulk('Resolved')}>{bulkBusy ? 'Checking…' : 'Review: mark Resolved'}</button>
+                <button type="button" className="btn sm" disabled={bulkBusy} onClick={() => reviewBulk('Not Resolved')}>Review: mark Not Resolved</button>
+                <button type="button" className="trk-bulk-x" aria-label="Clear selection" title="Resolve: team leads, admin · Feedback: team leads, CM leads, admin · up to 50 at a time" disabled={bulkBusy} onClick={() => { setSelected(new Set()); setReview(null); }}>✕</button>
               </div>
             )}
-            {stats && (
-              <div className="card">
-                <div className="card-h"><h2>Priority</h2><small>open</small></div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                  <div aria-hidden="true" dangerouslySetInnerHTML={{ __html: pieHtml }} />
-                  <div className="stack" style={{ gap: 8, flex: 1 }}>
-                    {priRows.map((p) => (
-                      <div key={p.label} style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <i style={{ width: 9, height: 9, borderRadius: '50%', background: p.color, display: 'inline-block' }} />
-                        {p.label}<b style={{ marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>{fmtN(p.open)}</b>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-            )}
-          </aside>
-        </div>
-      )}
-
-      {k && (
-        <div className="card mt" style={{ padding: 0, overflow: 'hidden' }}>
-          <div className="card-h" style={{ padding: '16px 20px 0' }}><div><h2>Pipeline · cases in scope</h2><small>where cases stall</small></div></div>
-          <div className="pipe" style={{ gridTemplateColumns: `repeat(${stages.length}, 1fr)` }}>
-            {stages.map((st) => {
-              const pct = total ? Math.round((st.value / total) * 100) : 0;
-              return (
-                <div className="stage" key={st.label}>
-                  <div className="muted small">{st.label}</div>
-                  <div className="n">{fmtN(st.value)}</div>
-                  <div className="muted small">{pct}% of {fmtN(total)}</div>
-                  <div className="bar"><i style={{ width: `${pct}%` }} /></div>
-                </div>
-              );
-            })}
           </div>
         </div>
       )}
 
-      <p className="note">Paged on the server, 20 per page, newest first. Click a card for the issue detail. Times are Asia/Dhaka. Exports include every row in the current view.</p>
+      <p className="note">Paged on the server, 20 per page, newest first. Click a row or card for the issue detail. Times are Asia/Dhaka. Exports include every row in the current view.</p>
 
       {openId && <ErrorBoundary><IssueDrawer issueId={openId} user={user} onClose={() => setOpenId(null)} onChanged={() => { load(); analytics.reload(); }} onOpen={openIssue} /></ErrorBoundary>}
       {reescalateIssue && (
