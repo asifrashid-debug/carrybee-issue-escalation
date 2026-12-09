@@ -13,7 +13,7 @@ import { sendAll, mailerConfigured } from '../../../../lib/mailer';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-const HUB_COLS = 'issue_id,submitted_at,zone,concern_hub,division,regional_lead,issue_status,ops_status,kam_feedback_status,issue_response_datetime,layer1_response,layer2_response,layer3_response,times_issue_escalated,reference_issue_id';
+const HUB_COLS = 'issue_id,submitted_at,zone,concern_hub,division,regional_lead,issue_status,ops_status,kam_feedback_status,issue_response_datetime,layer1_response,layer1_response_time,layer2_response,layer3_response,times_issue_escalated,reference_issue_id';
 const OPS_COLS = 'issue_id,raised_at,picked_at,closed_at,issue_status,validation,kam_feedback,kam_name,hub_name';
 
 // Dhaka is UTC+6 with no DST: today's Dhaka calendar date, clamped to "now" on the far end.

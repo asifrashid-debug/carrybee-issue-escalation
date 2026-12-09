@@ -91,7 +91,9 @@ test('email shows the key numbers, top lists and the admin link', () => {
   assert.match(email.html, /https:\/\/tracker\.example\.com\/admin/);
   assert.match(email.html, /Median = middle value/);
   // text fallback has the numbers too
-  assert.match(email.text, /Responded 5 \(100%\)/);
+  assert.match(email.text, /Answered \(any layer\) 5 \(100%\)/);
+  assert.match(email.text, /Layer 1 5 \(100%\)/);
+  assert.match(email.html, /Hub in-charge \(Layer 1\)/);
   assert.match(email.text, /median pick 20m/);
   assert.match(email.text, /Full reports: https:\/\/tracker\.example\.com\/admin/);
 });
