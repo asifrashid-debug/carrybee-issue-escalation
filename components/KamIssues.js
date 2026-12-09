@@ -16,22 +16,20 @@ import { useVisibleInterval } from './cw/useVisibleInterval';
 import { unseenCount } from '../lib/opsBadge.mjs';
 import { consignmentView } from '../lib/reescalationIdentity.mjs';
 import {
-  ActivityItem,
-  Avatar,
-  DetailRows,
-  DrawerContent,
-  DrawerFooter,
-  DrawerFrame,
-  DrawerHero,
-  DrawerStepper,
-  DrawerTabs,
-  DrawerTopBar,
-  InfoCard,
-  NextAction,
-  SectionTitle,
-  SlaStrip,
-  StatusPill,
-} from './IssueDrawerUI';
+  Act,
+  Clock,
+  CloseButton,
+  CopyId,
+  NextBanner,
+  Panel,
+  Person,
+  Progress,
+  PropRows,
+  TrackerDrawerFrame,
+  dur,
+  shortDhaka,
+  windowClock,
+} from './TrackerDrawerUI';
 
 // KAM Feedback tab. Lists only the Ops Issues named to the signed-in KAM (see lib/opsIssues.mjs).
 // Uses the tracker's classes (ph, kpis, chips, qi cards, drawer), so it looks like the rest of the app.
@@ -47,6 +45,7 @@ const NEXT_ACTIONS = {
   'In Progress': [{ action: 'resolve', label: 'Mark Resolved' }, { action: 'not_resolved', label: 'Mark Not Resolved' }],
 };
 const STEPS = ['Raised', 'Picked', 'In Progress', 'Closed'];
+const HOUR = 3600000;
 const OPS_PAGE_SIZE = 100;
 const FILTERS = [
   { key: 'all', label: 'All' },
@@ -294,14 +293,29 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
         ? { value: 'Needed', tone: 'warn' }
         : { value: 'Pending', tone: '' };
 
-  const steps = STEPS.map((label, index) => ({
-    label: index === 3 && closed ? issue.issue_status : label,
-    state: index < current ? 'done' : index === current ? 'current' : 'upcoming',
-  }));
+  const nowMs = now ? now.getTime() : Date.now();
+  const raisedMs = issue.raised_at ? new Date(issue.raised_at).getTime() : NaN;
+  const pickLate = due.pick === 'pick_overdue';
+  const closeLate = due.resolve === 'resolve_overdue';
+
+  // Progress: Raised → Picked → In Progress → Resolved / Not Resolved
+  const stepMeta = [
+    shortDhaka(issue.raised_at),
+    issue.picked_at ? shortDhaka(issue.picked_at) : pickLate ? `Late by ${dur(nowMs - new Date(issue.pick_due_at).getTime())}` : issue.pick_due_at ? `Due ${shortDhaka(issue.pick_due_at)}` : '—',
+    issue.in_progress_at ? shortDhaka(issue.in_progress_at) : '—',
+    issue.closed_at ? shortDhaka(issue.closed_at) : issue.resolve_due_at ? `By ${shortDhaka(issue.resolve_due_at)}` : '—',
+  ];
+  // A step is done once the status has reached it; the step after it is the one being worked on.
+  const steps = STEPS.map((label, index) => {
+    let state = index <= current ? 'done' : index === current + 1 ? 'current' : 'upcoming';
+    if (state === 'current' && ((index === 1 && pickLate) || (index > 1 && closeLate))) state = 'late';
+    if (index === 3 && closed && issue.issue_status !== 'Resolved') state = 'late';
+    return { label: index === 3 && closed ? issue.issue_status : label, meta: stepMeta[index], state, icon: ['escalation', 'pick', 'sla', 'resolved'][index] };
+  });
 
   let nextCopy = { tone: 'calm', title: 'No action needed from you yet', detail: 'Waiting for the next lifecycle update.' };
   if (closed) {
-    nextCopy = { tone: 'calm', title: 'This issue is closed', detail: `Closed ${issue.closed_at ? formatDhaka(issue.closed_at) : ''}`.trim() };
+    nextCopy = { tone: issue.issue_status === 'Resolved' ? 'good' : 'bad', title: `This issue is closed as ${issue.issue_status}`, detail: `Closed ${issue.closed_at ? shortDhaka(issue.closed_at) : ''}${issue.closed_by ? ` by ${issue.closed_by}` : ''}`.trim() };
   } else if (issue.can_manage && next.length) {
     nextCopy = {
       tone: due.overdue ? 'bad' : 'warn',
@@ -316,210 +330,197 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
     nextCopy = { tone: 'warn', title: 'Add KAM feedback', detail: 'Feedback helps close the loop on this issue.' };
   }
 
-  // The footer keeps the lifecycle action. Validation and KAM feedback have
+  // The banner keeps the lifecycle action. Validation and KAM feedback have
   // their own single combined save button beside the fields.
   const primary = issue.can_manage && next.length
     ? { label: next[0].label, action: next[0].action, disabled: busy }
     : null;
 
-  const activity = [
-    { title: 'Issue raised', meta: raisedBy?.name || 'Ops sheet', time: issue.raised_at ? formatDhaka(issue.raised_at) : '', tone: 'done' },
-    ...(issue.picked_at ? [{ title: 'Picked by Ops', meta: issue.picked_by || 'Ops queue', time: formatDhaka(issue.picked_at), tone: due.pick === 'picked_late' ? 'bad' : 'good' }] : []),
-    ...(issue.in_progress_at ? [{ title: 'Moved to In Progress', meta: 'Lifecycle updated', time: formatDhaka(issue.in_progress_at), tone: 'done' }] : []),
-    ...(issue.validated_at ? [{ title: `Validation: ${issue.validation || 'Updated'}`, meta: issue.validated_by || 'KAM', time: formatDhaka(issue.validated_at), tone: 'good' }] : []),
-    ...(issue.closed_at ? [{ title: `Closed as ${issue.issue_status}`, meta: issue.closed_by || 'Ops queue', time: formatDhaka(issue.closed_at), tone: due.resolve === 'closed_late' ? 'bad' : 'good' }] : []),
+  function jumpToFeedback() {
+    setTab('overview');
+    window.setTimeout(() => {
+      const el = document.getElementById('sec-ops-feedback');
+      const box = el?.closest('.td-scroll');
+      if (!el || !box) return;
+      box.scrollTo({ top: el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 72, behavior: 'smooth' });
+      el.classList.add('flash');
+      window.setTimeout(() => el.classList.remove('flash'), 1400);
+    }, 0);
+  }
+
+  const clocks = [
+    windowClock('Pick SLA', { start: issue.raised_at, due: issue.pick_due_at, doneAt: issue.picked_at, met: 'Picked on time', late: 'Picked late', now: nowMs, warnWithin: 10 * 60000 }),
+    windowClock('Close SLA', { start: issue.raised_at, due: issue.resolve_due_at, doneAt: issue.closed_at, met: 'Closed on time', late: 'Closed late', now: nowMs, warnWithin: 4 * HOUR }),
+    issue.kam_feedback
+      ? { label: 'KAM feedback', value: 'Saved', meta: issue.validation ? `Validation: ${issue.validation}` : 'Feedback recorded', frac: 1, tone: 'good' }
+      : !canProvideOpsFeedback(issue)
+        ? { label: 'KAM feedback', value: 'Pick first', meta: 'Opens after the pick', frac: 0, tone: 'idle' }
+        : { label: 'KAM feedback', value: issue.can_edit ? 'Needed' : 'Pending', meta: issue.can_edit ? 'Add it below' : 'Waiting for the KAM', frac: 0.5, tone: issue.can_edit ? 'warn' : 'info' },
   ];
 
-  const tabs = [
-    { key: 'overview', label: 'Overview' },
-    { key: 'activity', label: 'Activity', count: activity.length },
+  const activity = [
+    { title: 'Issue raised', meta: `${shortDhaka(issue.raised_at)} · ${raisedBy?.name || 'Ops sheet'}`, state: 'done', icon: 'escalation' },
+    issue.picked_at
+      ? { title: 'Picked by Ops', meta: `${shortDhaka(issue.picked_at)} · ${issue.picked_by || 'Ops queue'}`, state: 'done', icon: 'pick', tag: due.pick === 'picked_late' ? 'Late' : 'On time' }
+      : { title: 'Pick', meta: issue.pick_due_at ? `Target 30 min · due ${shortDhaka(issue.pick_due_at)}` : 'Waiting for the Ops pick', state: pickLate ? 'late' : 'due', icon: 'pick' },
+    issue.in_progress_at
+      ? { title: 'Moved to In Progress', meta: shortDhaka(issue.in_progress_at), state: 'done', icon: 'sla' }
+      : { title: 'In Progress', meta: closed ? 'Skipped' : 'After the pick', state: closed ? 'hidden' : 'wait', icon: 'sla' },
+    ...(issue.validated_at ? [{ title: `Validation: ${issue.validation || 'Updated'}`, meta: `${shortDhaka(issue.validated_at)} · ${issue.validated_by || 'KAM'}`, state: 'done', icon: 'audit' }] : []),
+    issue.closed_at
+      ? { title: `Closed as ${issue.issue_status}`, meta: `${shortDhaka(issue.closed_at)} · ${issue.closed_by || 'Ops queue'}`, state: issue.issue_status === 'Resolved' ? 'done' : 'late', icon: 'resolved', tag: due.resolve === 'closed_late' ? 'Late' : issue.issue_status }
+      : { title: 'Close', meta: issue.resolve_due_at ? `Target 24 h · due ${shortDhaka(issue.resolve_due_at)}` : 'Resolved or Not Resolved', state: closeLate ? 'late' : 'wait', icon: 'resolved' },
   ];
+
+  const statusTone = closed ? (issue.issue_status === 'Resolved' ? 'good' : 'bad') : issue.issue_status === 'Raised' ? 'info' : 'warn';
+  const sourceLabel = OPS_SOURCE_TABS.find((t) => t.key === issue.source)?.label;
+  const consignment = consignmentView(issue.consignment_id, issue.hub_name);
 
   return (
-    <DrawerFrame open onClose={onClose} labelledBy="drawer-title">
-      <div className="id-drawer-head">
-        <DrawerTopBar issueId={issue.issue_id} onClose={onClose}>
-          <StatusPill tone="neutral">{issue.zone} · {issue.hub_name || '—'}</StatusPill>
-          <StatusPill tone={closed ? 'good' : issue.issue_status === 'Raised' ? 'bad' : 'warn'}>{issue.issue_status || 'No status'}</StatusPill>
-          <StatusPill tone={issue.validation === 'Valid' ? 'good' : issue.validation ? 'bad' : 'neutral'}>{issue.validation || 'Validation pending'}</StatusPill>
-        </DrawerTopBar>
-        <DrawerHero
-          title={issue.merchant_name || 'Merchant to be confirmed'}
-          subtitle={[issue.issue_category, issue.issue_sub_category].filter(Boolean).join(' · ') || 'Category to be uploaded'}
-          meta={[
-            issue.consignment_id || 'No consignment',
-            issue.hub_name || 'No hub',
-            raisedBy ? `Raised by ${raisedBy.name}${raisedBy.role === 'MX' ? ' (MX)' : ''}` : null,
-          ].filter(Boolean).join(' · ')}
-        >
-          <DrawerStepper steps={steps} />
-          <SlaStrip items={[
-            { label: 'Pick SLA', ...pickSla },
-            { label: 'Close SLA', ...closeSla },
-            { label: 'KAM feedback', ...feedbackSla },
-          ]} />
-          <NextAction {...nextCopy} helperLabel={primary ? undefined : 'Live status'} />
-        </DrawerHero>
-        <DrawerTabs tabs={tabs} active={tab} onChange={setTab} aside="Live data" />
+    <TrackerDrawerFrame open onClose={onClose} labelledBy="drawer-title">
+      <header className="td-head">
+        <div className="td-top">
+          <CopyId id={issue.issue_id} />
+          <span className={`td-status ${statusTone}`}><i aria-hidden="true" />{issue.issue_status || 'No status'}</span>
+          <span className={`td-status ${issue.validation === 'Valid' ? 'good' : issue.validation ? 'bad' : 'idle'}`}><i aria-hidden="true" />{issue.validation || 'Validation pending'}</span>
+          {(isMx || sourceLabel) && <span className={`td-chan ${isMx ? 'mx' : 'kam'}`}>{isMx ? 'MX' : sourceLabel}</span>}
+          <div className="td-top-end"><CloseButton onClose={onClose} /></div>
+        </div>
+
+        <div className="td-hero">
+          <span className="td-hero-tile"><Tile icon="shield" tone={closed ? (issue.issue_status === 'Resolved' ? 'green' : 'red') : due.overdue ? 'red' : 'violet'} size="lg" /></span>
+          <div className="td-hero-copy">
+            <h2>{issue.merchant_name || 'Merchant to be confirmed'}</h2>
+            <p>{[[issue.issue_category, issue.issue_sub_category].filter(Boolean).join(' · ') || 'Category to be uploaded', [issue.hub_name, issue.zone].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</p>
+            <p className="td-hero-meta">{[
+              consignment.invalid ? 'Consignment ID needs correction' : consignment.value || 'No consignment',
+              raisedBy ? `Raised by ${raisedBy.name}${raisedBy.role === 'MX' ? ' (MX)' : ''}` : null,
+            ].filter(Boolean).join(' · ')}</p>
+          </div>
+          {issue.raised_at && <span className="td-raised">Raised {shortDhaka(issue.raised_at)}<b>{dur(nowMs - raisedMs)} ago</b></span>}
+        </div>
+
+        {primary ? (
+          <NextBanner {...nextCopy} actionLabel={busy ? 'Saving…' : primary.label} disabled={primary.disabled} onClick={() => runAction(primary.action)} />
+        ) : (
+          <NextBanner {...nextCopy} actionLabel={issue.can_edit && !issue.kam_feedback && canProvideOpsFeedback(issue) ? 'Add feedback' : undefined} onClick={jumpToFeedback} />
+        )}
+        <Progress steps={steps} />
+      </header>
+
+      <div className="td-clocks" style={{ '--n': clocks.length }}>
+        {clocks.map((c) => <Clock key={c.label} {...c} />)}
       </div>
 
-      <DrawerContent tabKey={tab}>
+      <div className="td-tabs" role="tablist" aria-label="Issue sections">
+        <button type="button" role="tab" aria-selected={tab === 'overview'} className={tab === 'overview' ? 'on' : ''} onClick={() => setTab('overview')}>Details</button>
+        <button type="button" role="tab" aria-selected={tab === 'activity'} className={tab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')}>Activity <span>{activity.length}</span></button>
+      </div>
+
+      <div className="td-body" role="tabpanel">
         {msg && <div className={`box box-${msg.tone}`} role="status">{msg.text}</div>}
 
         {tab === 'overview' && (
-          <div className="id-layout">
-            <div className="id-main-col">
-              <section className="id-section">
-                <SectionTitle>Issue summary</SectionTitle>
-                <div className="id-section-body">
-                  <strong>{issue.issue_category || 'Category to be uploaded'}</strong>
-                  {issue.issue_sub_category ? ` · ${issue.issue_sub_category}` : ''}
-                  {'\n'}Consignment {issue.consignment_id || '—'} · {issue.hub_name || 'Hub not set'}
+          <div className="td-grid">
+            <div className="td-col-main">
+              <section className="td-panel td-report">
+                <span className="td-report-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 17h3l2-4V7H5v6h3zM14 17h3l2-4V7h-6v6h3z" /></svg></span>
+                <div>
+                  <h3 className="td-panel-h">HUB feedback · {issue.hub_name || 'HUB'}</h3>
+                  <p>{issue.hub_feedback || 'Awaiting HUB feedback.'}</p>
                 </div>
               </section>
 
-              <section className="id-section">
-                <SectionTitle>HUB feedback</SectionTitle>
-                <div className="id-quote">
-                  <div className="id-quote-head"><strong>{issue.hub_name || 'HUB'}</strong><time>{issue.raised_at ? formatDhaka(issue.raised_at) : ''}</time></div>
-                  {issue.hub_feedback || 'Awaiting HUB feedback.'}
-                </div>
-              </section>
-
-              <section className="id-section">
-                <SectionTitle>Validation</SectionTitle>
+              <Panel title="Validation & KAM feedback" id="sec-ops-feedback" className="td-ops-form">
                 {issue.can_edit && !canProvideOpsFeedback(issue) && (
-                  <div className="id-inline-note"><b>Pick the issue first.</b> Validation can be submitted after the issue is picked.</div>
+                  <div className="td-note"><b>Pick the issue first.</b> Validation, feedback and quick responses are available after the issue is picked.</div>
                 )}
                 {issue.can_edit ? (
-                  <div className="id-form-card">
-                    <div className="id-field">
-                      <label htmlFor="kam-validation">Validation outcome</label>
-                      <select id="kam-validation" className="inp" value={validation} onChange={(e) => setValidation(e.target.value)} disabled={busy || !canProvideOpsFeedback(issue)}>
-                        <option value="">Not validated</option>
-                        {VALIDATIONS.map((v) => <option key={v} value={v}>{v}</option>)}
-                      </select>
+                  <div className="td-form">
+                    <label htmlFor="kam-validation">Validation outcome</label>
+                    <select id="kam-validation" className="inp" value={validation} onChange={(e) => setValidation(e.target.value)} disabled={busy || !canProvideOpsFeedback(issue)}>
+                      <option value="">Not validated</option>
+                      {VALIDATIONS.map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                    <label htmlFor="kam-feedback-quick-reply">Quick response</label>
+                    <select
+                      id="kam-feedback-quick-reply"
+                      className="inp"
+                      value={quickReply}
+                      onChange={(e) => chooseQuickReply(e.target.value)}
+                      disabled={busy || !canProvideOpsFeedback(issue)}
+                    >
+                      <option value="">Choose a quick response or write your own</option>
+                      {KAM_FEEDBACK_QUICK_REPLIES.map((reply) => <option key={reply} value={reply}>{reply}</option>)}
+                    </select>
+                    <label htmlFor="kam-feedback">Feedback</label>
+                    <textarea
+                      id="kam-feedback"
+                      className="inp"
+                      rows={5}
+                      maxLength={KAM_FEEDBACK_MAX}
+                      value={text}
+                      onChange={(e) => { setText(e.target.value); setQuickReply(''); }}
+                      disabled={busy || !canProvideOpsFeedback(issue)}
+                      placeholder="Choose a quick response above, or add the outcome, customer update, or next step…"
+                    />
+                    <div className="td-form-do">
+                      <button type="button" className="td-dark-btn sm" onClick={saveDetails} disabled={busy || !canProvideOpsFeedback(issue) || !detailsDirty || !validationReady}>{busy ? 'Saving…' : 'Save validation & feedback'}</button>
                     </div>
                   </div>
                 ) : (
-                  <div className="id-section-body">{issue.validation || '—'}</div>
+                  <dl className="td-readonly">
+                    <div><dt>Validation</dt><dd>{issue.validation || '—'}</dd></div>
+                    <div><dt>KAM feedback</dt><dd>{issue.kam_feedback || '—'}</dd></div>
+                  </dl>
                 )}
-              </section>
-
-              <section className="id-section">
-                <SectionTitle>KAM feedback</SectionTitle>
-                {issue.can_edit && !canProvideOpsFeedback(issue) && (
-                  <div className="id-inline-note"><b>Pick the issue first.</b> Feedback and quick responses are available after the issue is picked.</div>
-                )}
-                {issue.can_edit ? (
-                  <div className="id-form-card">
-                    <div className="id-field">
-                      <label htmlFor="kam-feedback-quick-reply">Quick response</label>
-                      <select
-                        id="kam-feedback-quick-reply"
-                        className="inp"
-                        value={quickReply}
-                        onChange={(e) => chooseQuickReply(e.target.value)}
-                        disabled={busy || !canProvideOpsFeedback(issue)}
-                      >
-                        <option value="">Choose a quick response or write your own</option>
-                        {KAM_FEEDBACK_QUICK_REPLIES.map((reply) => <option key={reply} value={reply}>{reply}</option>)}
-                      </select>
-                    </div>
-                    <div className="id-field">
-                      <label htmlFor="kam-feedback">Feedback</label>
-                      <textarea
-                        id="kam-feedback"
-                        className="inp"
-                        rows={5}
-                        maxLength={KAM_FEEDBACK_MAX}
-                        value={text}
-                        onChange={(e) => { setText(e.target.value); setQuickReply(''); }}
-                        disabled={busy || !canProvideOpsFeedback(issue)}
-                        placeholder="Choose a quick response above, or add the outcome, customer update, or next step…"
-                      />
-                    </div>
-                    <div className="id-form-actions">
-                      <button type="button" className="id-btn id-btn-bee" onClick={saveDetails} disabled={busy || !canProvideOpsFeedback(issue) || !detailsDirty || !validationReady}>{busy ? 'Saving…' : 'Save validation & feedback'}</button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="id-section-body">{issue.kam_feedback || '—'}</div>
-                )}
-              </section>
+              </Panel>
 
               {issue.can_manage && next.length > 1 && (
-                <section className="id-section">
-                  <SectionTitle>Other actions</SectionTitle>
-                  <div className="id-form-actions" style={{ justifyContent: 'flex-start', flexWrap: 'wrap' }}>
+                <Panel title="Other actions">
+                  <div className="td-actions">
                     {next.slice(1).map((action) => (
-                      <button key={action.action} type="button" className="id-btn" disabled={busy} onClick={() => runAction(action.action)}>
+                      <button key={action.action} type="button" className="td-soft-btn" disabled={busy} onClick={() => runAction(action.action)}>
                         {busy ? 'Saving…' : action.label}
                       </button>
                     ))}
                   </div>
-                </section>
+                </Panel>
               )}
             </div>
 
-            <aside className="id-side-col">
-              <InfoCard title="Case details">
-                <DetailRows rows={[
-                  { label: 'Consignment', value: issue.consignment_id },
-                  { label: 'Hub', value: issue.hub_name },
-                  { label: 'Zone', value: issue.zone },
-                  { label: 'Raised', value: issue.raised_at ? formatDhaka(issue.raised_at) : null },
-                  { label: 'Picked', value: issue.picked_at ? formatDhaka(issue.picked_at) : null },
-                  { label: 'Closed', value: issue.closed_at ? formatDhaka(issue.closed_at) : null },
+            <div className="td-col-side">
+              <Panel title="Parcel">
+                <PropRows rows={[
+                  { label: 'Consignment', value: consignment.invalid ? 'Consignment ID needs correction' : consignment.value, icon: 'parcel', mono: !consignment.invalid },
+                  { label: 'Merchant', value: issue.merchant_name, icon: 'merchant' },
+                  { label: 'Hub', value: issue.hub_name, icon: 'hub' },
+                  { label: 'Zone', value: issue.zone, icon: 'zone' },
+                  { label: 'Picked', value: issue.picked_at ? shortDhaka(issue.picked_at) : null, icon: 'pick' },
+                  { label: 'Closed', value: issue.closed_at ? shortDhaka(issue.closed_at) : null, icon: 'resolved' },
                 ]} />
-              </InfoCard>
-
-              <InfoCard title="SLA health">
-                <DetailRows rows={[
-                  { label: 'Pick', value: pickSla.value, tone: pickSla.tone },
-                  { label: 'Close', value: closeSla.value, tone: closeSla.tone },
-                  { label: 'Feedback', value: feedbackSla.value, tone: feedbackSla.tone },
-                ]} />
-              </InfoCard>
-
-              <InfoCard title="People">
-                <div className="id-people">
-                  {raisedBy && <div className="id-person"><Avatar name={raisedBy.name} /><span><strong title={raisedBy.email || undefined}>{raisedBy.name}</strong><small>Raised by{raisedBy.label ? ` · ${raisedBy.label}` : ''}</small></span></div>}
-                  {assignedTo && <div className="id-person"><Avatar name={assignedTo.name} tone="neutral" /><span><strong title={assignedTo.email || undefined}>{assignedTo.name}</strong><small>Assigned to{assignedTo.label ? ` · ${assignedTo.label}` : ''}</small></span></div>}
-                  {issue.picked_by && <div className="id-person"><Avatar name={issue.picked_by} tone="neutral" /><span><strong>{issue.picked_by}</strong><small>Picked by</small></span></div>}
+              </Panel>
+              <Panel title="People">
+                <div className="td-people">
+                  {raisedBy && <Person name={raisedBy.name} title={raisedBy.email} tone="violet" role={<>Raised by{raisedBy.label ? ` · ${raisedBy.label}` : ''}</>} />}
+                  {assignedTo && <Person name={assignedTo.name} title={assignedTo.email} tone="blue" role={<>Assigned to{assignedTo.label ? ` · ${assignedTo.label}` : ''}</>} />}
+                  {issue.picked_by && <Person name={issue.picked_by} tone="slate" role="Picked by" />}
                 </div>
-                {issue.routing && <div className="people-note">Raised by is the MX reporter. Assigned to is the KAM or CM owner responsible for the next action.</div>}
-              </InfoCard>
-            </aside>
+                {issue.routing && <p className="td-muted">Raised by is the MX reporter. Assigned to is the KAM or CM owner responsible for the next action.</p>}
+              </Panel>
+            </div>
           </div>
         )}
 
         {tab === 'activity' && (
-          <div>
-            <SectionTitle>Lifecycle activity</SectionTitle>
-            <ul className="id-activity-list">
-              {activity.map((item, index) => <ActivityItem key={`${item.title}-${index}`} {...item} />)}
-            </ul>
-          </div>
+          <Panel title="Lifecycle activity">
+            <ol className="td-acts">
+              {activity.map((item, index) => <Act key={`${item.title}-${index}`} {...item} />)}
+            </ol>
+          </Panel>
         )}
-      </DrawerContent>
-
-      <DrawerFooter note={<><span>All changes are recorded in the audit log.</span><span>Last synced just now</span></>}>
-        <button type="button" className="id-btn" onClick={() => setTab('activity')}>View activity</button>
-        {primary ? (
-          <button
-            type="button"
-            className="id-btn id-btn-primary"
-            disabled={primary.disabled}
-            onClick={() => runAction(primary.action)}
-          >
-            {busy ? 'Saving…' : primary.label}
-          </button>
-        ) : (
-          <button type="button" className="id-btn id-btn-primary" onClick={onClose} disabled={busy}>{busy ? 'Saving…' : 'Close'}</button>
-        )}
-      </DrawerFooter>
-    </DrawerFrame>
+      </div>
+    </TrackerDrawerFrame>
   );
 }
 

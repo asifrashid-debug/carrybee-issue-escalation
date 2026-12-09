@@ -20,6 +20,8 @@ import {
   PropRows,
   SpriteIcon,
   TrackerDrawerFrame,
+  dur,
+  shortDhaka,
 } from './TrackerDrawerUI';
 
 const LAYERS = [
@@ -45,34 +47,11 @@ const FU_STATE = { done: 'done', due: 'due', overdue: 'late', waiting: 'wait', l
 const PRIORITY = { P1: ['P1 · Critical', 'red'], P2: ['P2 · Urgent', 'amber'], P3: ['P3 · Regular', 'blue'], P4: ['P4 · Low', 'slate'] };
 const JSON_H = { 'Content-Type': 'application/json' };
 const HOUR = 3600000;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 function kamStatus(kam) {
   if (kam.done) return 'done';
   if (!kam.available) return 'hidden';
   return kam.dueAt && new Date(kam.dueAt) < new Date() ? 'overdue' : 'due';
-}
-
-// "08 Dec, 7:56 PM" in Dhaka time (UTC+6, no DST).
-function shortDhaka(iso) {
-  if (!iso) return '';
-  const d = new Date(new Date(iso).getTime() + 6 * HOUR);
-  if (Number.isNaN(d.getTime())) return '';
-  let h = d.getUTCHours();
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  h = h % 12 || 12;
-  return `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]}, ${h}:${String(d.getUTCMinutes()).padStart(2, '0')} ${ampm}`;
-}
-
-// "1 d 16 h", "16 h 39 m", "5 h", "12 m"
-function dur(ms) {
-  const m = Math.max(0, Math.round(Math.abs(ms) / 60000));
-  const d = Math.floor(m / 1440);
-  const h = Math.floor((m % 1440) / 60);
-  const mm = m % 60;
-  if (d) return h ? `${d} d ${h} h` : `${d} d`;
-  if (h) return mm ? `${h} h ${mm} m` : `${h} h`;
-  return `${mm} m`;
 }
 
 const time = (iso) => (iso ? new Date(iso).getTime() : NaN);
@@ -286,7 +265,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
               <span className="td-raised">Raised {shortDhaka(e.submitted_at)}<b>{dur(now - submittedAt)} ago</b></span>
             </div>
 
-            <NextBanner {...next} actionLabel={primary?.label} onAction={primary?.onClick} disabled={!!busy} />
+            <NextBanner {...next} actionLabel={primary?.label} onClick={primary?.onClick} disabled={!!busy} />
             <Progress steps={steps} />
           </>
         )}

@@ -169,6 +169,20 @@
 .td-form-do{display:flex;justify-content:flex-end}
 .td-muted{margin:8px 0 0;font-size:12.5px;color:var(--mut)}
 
+/* Ops-KAM drawer extras */
+.td-hero-copy p.td-hero-meta{font-size:12.5px;color:var(--mut)}
+.td-ops-form .td-form{margin-top:12px;background:transparent;border:0;padding:0}
+.td-ops-form .td-note{margin-top:12px}
+.td-panel.flash{box-shadow:0 0 0 3px color-mix(in srgb,#F5B800 45%,transparent),0 14px 30px -22px rgba(16,24,40,.35);transition:box-shadow .3s}
+.td-readonly{margin:10px 0 0;display:flex;flex-direction:column;gap:10px}
+.td-readonly dt{font-size:12px;font-weight:600;color:var(--mut)}
+.td-readonly dd{margin:2px 0 0;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.td-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.td-soft-btn{display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 14px;border:1px solid #D7DAE2;border-radius:10px;background:linear-gradient(180deg,#fff,#F1F2F6);font:600 13px var(--font);color:#16161D;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.06)}
+.td-soft-btn:hover{background:#fff}
+.td-soft-btn:disabled{opacity:.45;cursor:not-allowed}
+html[data-theme=dark] .td-soft-btn{border-color:#363B45;background:linear-gradient(180deg,#2A2E36,#1E2128);color:#F4F4F5}
+
 /* Side: parcel properties and people */
 .td-props{margin:8px 0 0;display:flex;flex-direction:column}
 .td-props>div{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--row-line);font-size:13px;min-width:0}
@@ -241,7 +255,10 @@ html[data-theme=dark] .td-form .inp{background:#0E0F12;border-color:#2A2E36;colo
 /* ---- Phones: full-screen view ---- */
 @media (max-width:640px){
   .td-scrim{display:none!important}
-  .td-drawer{left:0;width:100%;box-shadow:none}
+  /* lvh last: on Chrome Android (webapk/scroll) dvh can stay at the toolbar-shown size after the
+     toolbar hides, ending the drawer ~85px early. lvh always fills the visible area; older
+     browsers stop at dvh. */
+  .td-drawer{left:0;bottom:auto;width:100%;height:100vh;height:100dvh;height:100lvh;box-shadow:none}
   .td-hide{display:none}
   .td-scroll{padding-top:env(safe-area-inset-top);scrollbar-gutter:auto}
   .td-head{padding:12px 14px 16px;gap:14px}

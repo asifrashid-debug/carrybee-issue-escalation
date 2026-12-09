@@ -1,11 +1,50 @@
 'use client';
 
-// Building blocks for the Tracker issue drawer (redesign, Dec 2026). Styles: app/tracker-drawer.css.
-// The Ops-KAM drawer keeps its own components in IssueDrawerUI.js.
+// Building blocks for the issue drawers (redesign, Dec 2026): the Tracker drawer (IssueDrawer.js)
+// and the Ops-KAM drawer (KamIssues.js). Styles: app/tracker-drawer.css.
 import { useEffect, useRef, useState } from 'react';
 
 const RING_R = 21;
 const RING_C = 2 * Math.PI * RING_R;
+const HOUR = 3600000;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+// "08 Dec, 7:56 PM" in Dhaka time (UTC+6, no DST).
+export function shortDhaka(iso) {
+  if (!iso) return '';
+  const d = new Date(new Date(iso).getTime() + 6 * HOUR);
+  if (Number.isNaN(d.getTime())) return '';
+  let h = d.getUTCHours();
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12 || 12;
+  return `${String(d.getUTCDate()).padStart(2, '0')} ${MONTHS[d.getUTCMonth()]}, ${h}:${String(d.getUTCMinutes()).padStart(2, '0')} ${ampm}`;
+}
+
+// "1 d 16 h", "16 h 39 m", "5 h", "12 m"
+export function dur(ms) {
+  const m = Math.max(0, Math.round(Math.abs(ms) / 60000));
+  const d = Math.floor(m / 1440);
+  const h = Math.floor((m % 1440) / 60);
+  const mm = m % 60;
+  if (d) return h ? `${d} d ${h} h` : `${d} d`;
+  if (h) return mm ? `${h} h ${mm} m` : `${h} h`;
+  return `${mm} m`;
+}
+
+// Props for a Clock over the window start → due. When doneAt is set the window is finished:
+// it shows `met` or `late` depending on whether doneAt was after due.
+export function windowClock(label, { start, due, doneAt, met = 'Met', late = 'Late', now, warnWithin }) {
+  const s = start ? new Date(start).getTime() : NaN;
+  const d = due ? new Date(due).getTime() : NaN;
+  if (doneAt) {
+    const wasLate = Number.isFinite(d) && new Date(doneAt).getTime() > d;
+    return { label, value: wasLate ? late : met, meta: shortDhaka(doneAt), frac: 1, tone: wasLate ? 'bad' : 'good' };
+  }
+  if (!Number.isFinite(d)) return { label, value: '—', meta: 'No target set', frac: 0, tone: 'idle' };
+  if (now > d) return { label, value: `${dur(now - d)} late`, meta: `Was due ${shortDhaka(due)}`, frac: 1, tone: 'bad' };
+  const frac = Number.isFinite(s) && d > s ? (now - s) / (d - s) : 0;
+  return { label, value: `${dur(d - now)} left`, meta: `Due ${shortDhaka(due)}`, frac, tone: warnWithin && d - now < warnWithin ? 'warn' : 'info' };
+}
 
 export function SpriteIcon({ name, className = 'ic' }) {
   return <svg className={className} viewBox="0 0 24 24" aria-hidden="true"><use href={`#i-${name}`} /></svg>;
@@ -82,7 +121,7 @@ export function CloseButton({ onClose }) {
 }
 
 // tone: bad | warn | calm | good
-export function NextBanner({ tone, title, detail, actionLabel, onAction, disabled }) {
+export function NextBanner({ tone, title, detail, actionLabel, onClick, disabled }) {
   return (
     <div className={`td-next ${tone}`}>
       <svg className="td-next-mark" viewBox="0 0 46 48" aria-hidden="true">
@@ -98,7 +137,7 @@ export function NextBanner({ tone, title, detail, actionLabel, onAction, disable
         {detail && <span>{detail}</span>}
       </div>
       {actionLabel && (
-        <button type="button" className="td-dark-btn" onClick={onAction} disabled={disabled}>
+        <button type="button" className="td-dark-btn" onClick={onClick} disabled={disabled}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z" /></svg>
           {actionLabel}
         </button>
@@ -192,7 +231,7 @@ export function PropRows({ rows }) {
   );
 }
 
-export function Person({ name, role, tone = 'blue' }) {
+export function Person({ name, role, tone = 'blue', title }) {
   const initials = String(name || '?')
     .split(/[\s@._-]+/)
     .filter(Boolean)
@@ -202,7 +241,7 @@ export function Person({ name, role, tone = 'blue' }) {
   return (
     <div className="td-person">
       <span className={`td-av ${tone}`} aria-hidden="true">{initials}</span>
-      <div><b>{name || '—'}</b><span>{role}</span></div>
+      <div><b title={title || undefined}>{name || '—'}</b><span>{role}</span></div>
     </div>
   );
 }

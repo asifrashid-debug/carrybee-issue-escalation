@@ -177,7 +177,7 @@ test('mobile drawer fills the visible viewport even when Chrome dvh is stale', (
   // Chrome Android can leave dvh at the browser-toolbar-shown size after the
   // toolbar hides (webapk/scroll), so the drawer ended ~85px early: the sticky
   // action bar floated over the feedback form and the list showed below it.
-  const css = read('app/issue-drawer.css');
+  const css = read('app/tracker-drawer.css');
   assert.match(css, /height:100vh;height:100dvh;height:100lvh/);
   // The side menu overlay must not reserve the hidden toolbar either.
   const mobile = read('app/mobile.css');
