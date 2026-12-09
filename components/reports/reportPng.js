@@ -374,7 +374,7 @@ export function hubReportPng({ report, zone, league, layerScoped = [], rescScope
     let y = pageHeader(ctx, 28, { icon: 'hub', tone: 'blue', title: 'Hub report', rangeText, scopeText: scope, generatedAt });
 
     const segs = report.total === 0 ? [{ t: 'No issues in this range.' }] : [
-      { t: 'Hubs answered ' }, { t: fmtPct(o.responded.pct), b: true }, { t: ` of ${fmtN(report.total)} issues, with a median first reply of ` }, { t: hrs(o.medianResponseHours), b: true }, { t: '.' },
+      { t: 'Hubs answered ' }, { t: fmtPct(o.responded.pct), b: true }, { t: ` of ${fmtN(report.total)} issues at some layer, with a median first reply of ` }, { t: hrs(o.medianResponseHours), b: true }, { t: '. Hub in-charges answered ' }, { t: fmtPct(o.layer1.pct), b: true }, { t: ' at Layer 1.' },
       ...(slowest ? [{ t: ' ' }, { t: `${slowest.zone} is slowest`, b: true, color: C.warn }, { t: ` at ${hrs(slowest.medianResponseHours)}.` }] : []),
       ...(o.pending.count > 0 ? [{ t: ' ' }, { t: `${fmtN(o.pending.count)} issues are still pending`, b: true, color: C.bad }, { t: `${mostPending?.pending.count ? `, ${fmtN(mostPending.pending.count)} of them in ${mostPending.zone}` : ''}.` }] : []),
     ];
@@ -382,9 +382,10 @@ export function hubReportPng({ report, zone, league, layerScoped = [], rescScope
 
     y = kpiRow(ctx, y, [
       { icon: 'escalation', tone: 'blue', label: 'Issues in range', value: fmtN(report.total), pct: 100, note: report.zones.map((z) => `${z.zone} ${fmtN(z.total)}`).join(' · ') },
-      { icon: 'resolved', tone: 'green', label: 'Answered', value: fmtPct(o.responded.pct), pct: o.responded.pct, note: `${fmtN(o.responded.count)} · median ${hrs(o.medianResponseHours)}` },
+      { icon: 'resolved', tone: 'green', label: 'Answered', value: fmtPct(o.responded.pct), pct: o.responded.pct, note: `any layer · median ${hrs(o.medianResponseHours)}` },
+      { icon: 'hub', tone: 'blue', label: 'Layer 1', value: fmtPct(o.layer1.pct), pct: o.layer1.pct, note: `in-charge · median ${hrs(o.medianLayer1Hours)}` },
       { icon: 'target', tone: 'green', label: 'Completed', value: fmtN(o.completed.count), pct: o.completed.pct, note: `${fmtPct(o.completed.pct)} · Ops Completed` },
-      { icon: 'sla', tone: 'violet', label: 'Open', value: fmtN(o.open.count), pct: o.open.pct, note: `${fmtPct(o.open.pct)} · not Closed yet` },
+      { icon: 'sla', tone: 'violet', label: 'Open', value: fmtN(o.open.count), pct: o.open.pct, note: `${fmtPct(o.open.pct)} · not Closed` },
       { icon: 'breach', tone: 'red', label: 'Pending', value: fmtN(o.pending.count), pct: o.pending.pct, note: `${fmtPct(o.pending.pct)} · Pending + Critical`, alert: o.pending.count > 0 },
     ]);
 
@@ -403,14 +404,15 @@ export function hubReportPng({ report, zone, league, layerScoped = [], rescScope
           const rw = ctx.measureText(rank).width + 16;
           pill(ctx, rank, x + w - 16 - rw, y + 17, { size: 11, bg: rank === 'Fastest' ? '#E3F6EC' : '#FDE6E1', color: rank === 'Fastest' ? C.good : C.bad });
         }
-        txt(ctx, 'Answered', x + 16, y + 66, { size: 12, weight: 650, color: C.mut });
+        txt(ctx, 'Answered (any layer)', x + 16, y + 66, { size: 12, weight: 650, color: C.mut, max: w - 32 - 70 });
         txt(ctx, fmtPct(z.responded.pct), x + w - 16, y + 70, { size: 24, weight: 800, align: 'right' });
         bar(ctx, x + 16, y + 80, w - 32, 7, z.responded.pct, ZONE_LOOK[z.zone]?.color || TONE.slate);
-        const cols = [['Median', hrs(z.medianResponseHours)], ['Average', hrs(z.avgResponseHours)], ['Open', fmtN(z.open.count)]];
+        const cols = [['Median', hrs(z.medianResponseHours)], ['Average', hrs(z.avgResponseHours)], ['Layer 1', fmtPct(z.layer1.pct)], ['Open', fmtN(z.open.count)]];
+        const cw = (w - 32) / cols.length;
         cols.forEach(([label, value], j) => {
-          const cx = x + 16 + j * ((w - 32) / 3);
-          txt(ctx, label, cx, y + 116, { size: 11.5, color: C.mut });
-          txt(ctx, value, cx, y + 136, { size: 15, weight: 750 });
+          const cx = x + 16 + j * cw;
+          txt(ctx, label, cx, y + 116, { size: 11, color: C.mut, max: cw - 4 });
+          txt(ctx, value, cx, y + 136, { size: 14, weight: 750, max: cw - 4 });
         });
         stack(ctx, x + 16, y + 154, w - 32, 9, opsParts.map((p) => ({ count: z[p.key].count, color: p.color })), z.total);
         rich(ctx, [
@@ -434,7 +436,7 @@ export function hubReportPng({ report, zone, league, layerScoped = [], rescScope
         if (!list.length) { emptyNote(ctx, `No hub has ${league.minVolume}+ issues with an answer here.`, x, yy, w); return; }
         rankRows(ctx, list.map((h, i) => ({
           name: h.hub,
-          sub: `${h.zone || '—'} · ${fmtN(h.total)} issues · ${fmtPct(h.responded.pct)} answered`,
+          sub: `${h.zone || '—'} · ${fmtN(h.total)} · ${fmtPct(h.responded.pct)} answered · L1 ${fmtPct(h.layer1.pct)}`,
           value: hrs(h.medianResponseHours),
           valueColor: good ? C.ink : C.bad,
           pct: ((h.medianResponseHours || 0) / max) * 100,

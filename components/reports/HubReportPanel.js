@@ -135,7 +135,7 @@ export default function HubReportPanel() {
               <p>
                 {report.total === 0 ? 'No issues in this range.' : (
                   <>
-                    Hubs answered <b>{fmtPct(o.responded.pct)}</b> of {fmtN(report.total)} issues, with a median first reply of <b>{hrs(o.medianResponseHours)}</b>.
+                    Hubs answered <b>{fmtPct(o.responded.pct)}</b> of {fmtN(report.total)} issues at some layer, with a median first reply of <b>{hrs(o.medianResponseHours)}</b>. Hub in-charges answered <b>{fmtPct(o.layer1.pct)}</b> at Layer 1.
                     {slowest && <> <b className="rp-em">{slowest.zone} is slowest</b> at {hrs(slowest.medianResponseHours)}.</>}
                     {o.pending.count > 0 && <> <b className="rp-bad">{fmtN(o.pending.count)} issues are still pending</b>{mostPending?.pending.count ? `, ${fmtN(mostPending.pending.count)} of them in ${mostPending.zone}` : ''}.</>}
                   </>
@@ -143,9 +143,10 @@ export default function HubReportPanel() {
               </p>
             </section>
 
-            <div className="rp-kpis">
+            <div className="rp-kpis six">
               <Kpi icon="escalation" tone="blue" label="Issues in range" value={fmtN(report.total)} pct={100} note={report.zones.map((z) => `${z.zone} ${fmtN(z.total)}`).join(' · ')} />
-              <Kpi icon="resolved" tone="green" label="Answered" value={fmtPct(o.responded.pct)} pct={o.responded.pct} note={`${fmtN(o.responded.count)} issues · median ${hrs(o.medianResponseHours)} · avg ${hrs(o.avgResponseHours)}`} />
+              <Kpi icon="resolved" tone="green" label="Answered (any layer)" value={fmtPct(o.responded.pct)} pct={o.responded.pct} note={`${fmtN(o.responded.count)} issues · median ${hrs(o.medianResponseHours)} · avg ${hrs(o.avgResponseHours)}`} />
+              <Kpi icon="hub" tone="blue" label="Hub in-charge (Layer 1)" value={fmtPct(o.layer1.pct)} pct={o.layer1.pct} note={`${fmtN(o.layer1.count)} issues · median ${hrs(o.medianLayer1Hours)} · avg ${hrs(o.avgLayer1Hours)}`} />
               <Kpi icon="target" tone="green" label="Completed" value={fmtN(o.completed.count)} pct={o.completed.pct} note={`${fmtPct(o.completed.pct)} · Ops status Completed`} />
               <Kpi icon="sla" tone="violet" label="Open" value={fmtN(o.open.count)} pct={o.open.pct} note={`${fmtPct(o.open.pct)} · not Closed yet`} />
               <Kpi icon="breach" tone="red" label="Pending" value={fmtN(o.pending.count)} pct={o.pending.pct} note={`${fmtPct(o.pending.pct)} · Pending + Critical`} alert={o.pending.count > 0} />
@@ -164,9 +165,11 @@ export default function HubReportPanel() {
                     <div className="rp-zone-mid">
                       <Ring pct={z.responded.pct} color={ZONE_LOOK[z.zone]?.color} label={`${z.zone} answered`} />
                       <dl>
-                        <dt>Answered</dt><dd>{fmtN(z.responded.count)}</dd>
+                        <dt>Answered (any layer)</dt><dd>{fmtN(z.responded.count)}</dd>
                         <dt>Median reply</dt><dd>{hrs(z.medianResponseHours)}</dd>
                         <dt>Average reply</dt><dd>{hrs(z.avgResponseHours)}</dd>
+                        <dt>Layer 1 answered</dt><dd>{fmtN(z.layer1.count)} · {fmtPct(z.layer1.pct)}</dd>
+                        <dt>Layer 1 median</dt><dd>{hrs(z.medianLayer1Hours)}</dd>
                         <dt>Open</dt><dd>{fmtN(z.open.count)}</dd>
                       </dl>
                     </div>
@@ -192,7 +195,7 @@ export default function HubReportPanel() {
                         {g.list.map((h, i) => (
                           <li key={h.hub}>
                             <span className={`rp-pos ${g.bar}${i < 3 && g.key === 'fast' ? ' gold' : ''}`}>{i + 1}</span>
-                            <span className="rp-who"><b>{h.hub}</b><small>{h.zone || '—'} · {fmtN(h.total)} issues · {fmtPct(h.responded.pct)} answered</small></span>
+                            <span className="rp-who"><b>{h.hub}</b><small>{h.zone || '—'} · {fmtN(h.total)} issues · {fmtPct(h.responded.pct)} answered · Layer 1 {fmtPct(h.layer1.pct)}</small></span>
                             <span className={`rp-bar ${g.bar}`}><i style={{ width: barW(((h.medianResponseHours || 0) / max) * 100) }} /></span>
                             <b className={`num ${g.bar === 'bad' ? 'c-bad' : ''}`}>{hrs(h.medianResponseHours)}</b>
                           </li>
@@ -275,7 +278,8 @@ export default function HubReportPanel() {
                   { key: 'hub', label: 'Hub', sort: (h) => h.hub, render: (h) => <span className="rp-who"><b>{h.hub}</b><small>{[h.division && `${h.division} division`, h.regionalLead].filter(Boolean).join(' · ') || '—'}</small></span> },
                   { key: 'zone', label: 'Zone', sort: (h) => h.zone || '', render: (h) => <ZoneTag zone={h.zone} /> },
                   { key: 'total', label: 'Issues', num: true, sort: (h) => h.total, render: (h) => <b>{fmtN(h.total)}</b> },
-                  { key: 'resp', label: 'Answered', sort: (h) => h.responded.pct, render: (h) => <span className="rp-inline"><span className={`rp-bar mini ${h.responded.pct >= 85 ? 'good' : h.responded.pct >= 70 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.responded.pct) }} /></span>{fmtPct(h.responded.pct)}</span> },
+                  { key: 'resp', label: 'Answered (any layer)', sort: (h) => h.responded.pct, render: (h) => <span className="rp-inline"><span className={`rp-bar mini ${h.responded.pct >= 85 ? 'good' : h.responded.pct >= 70 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.responded.pct) }} /></span>{fmtPct(h.responded.pct)}</span> },
+                  { key: 'l1', label: 'Layer 1', sort: (h) => h.layer1.pct, render: (h) => <span className="rp-inline" title={`Hub in-charge median reply ${hrs(h.medianLayer1Hours)}`}><span className={`rp-bar mini ${h.layer1.pct >= 85 ? 'good' : h.layer1.pct >= 70 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.layer1.pct) }} /></span>{fmtPct(h.layer1.pct)}</span> },
                   { key: 'med', label: 'Median reply', num: true, sort: (h) => h.medianResponseHours, render: (h) => <b className={h.medianResponseHours == null ? '' : h.medianResponseHours <= 2 ? 'c-good' : h.medianResponseHours >= 5 ? 'c-bad' : ''}>{hrs(h.medianResponseHours)}</b> },
                   { key: 'avg', label: 'Avg reply', num: true, sort: (h) => h.avgResponseHours, render: (h) => hrs(h.avgResponseHours) },
                   { key: 'open', label: 'Open', num: true, sort: (h) => h.open.count, render: (h) => fmtN(h.open.count) },
@@ -287,9 +291,10 @@ export default function HubReportPanel() {
             <details className="card rp-method">
               <summary>How this report is counted</summary>
               <dl>
-                <dt>First reply</dt><dd>time from raising to the first layer answer</dd>
+                <dt>First reply</dt><dd>time from raising to the first answer at any layer (hub in-charge, cluster lead or regional lead)</dd>
                 <dt>Median</dt><dd>{MEDIAN_DEF}</dd>
-                <dt>Answered</dt><dd>has a first-layer answer time</dd>
+                <dt>Answered (any layer)</dt><dd>has a first-reply time and a saved answer in Layer 1, 2 or 3; a reply typed and then deleted does not count</dd>
+                <dt>Layer 1</dt><dd>the hub in-charge answered: the Layer 1 cell holds text. Layer 1 reply time runs from raising to the first Layer 1 answer</dd>
                 <dt>Open</dt><dd>issue status is not Closed (Reopened counts as open)</dd>
                 <dt>Ops status</dt><dd>Completed and In progress from the Ops status; everything else (Pending, Critical, blank) is Pending, so the three always add up to the total</dd>
                 <dt>No answer at a layer</dt><dd>a blank layer answer cell; an issue resolved at Layer 1 counts as no answer for Layers 2 and 3</dd>

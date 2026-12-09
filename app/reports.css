@@ -54,6 +54,7 @@
 
 /* ---- KPI tiles ---- */
 .rp-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.rp-kpis.six{grid-template-columns:repeat(3,minmax(0,1fr))}
 .rp-kpi{display:flex;flex-direction:column;gap:10px;padding:14px 16px}
 .rp-kpi.alert{box-shadow:inset 3px 0 0 #D63F1F,var(--card-shadow)}
 .rp-kpi-top{display:flex;align-items:center;gap:12px;min-width:0}
@@ -201,6 +202,8 @@
   .rp-body{gap:12px}
   .rp-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .rp-kpis>.rp-kpi:first-child{grid-column:1/-1}
+  .rp-kpis.six{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rp-kpis.six>.rp-kpi:first-child{grid-column:auto}
   .rp-kpi{padding:12px}
   .rp-kpi-top b{font-size:20px}
   .rp-kpi-top .tile{display:none}

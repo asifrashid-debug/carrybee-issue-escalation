@@ -59,11 +59,11 @@ test('issue_status gives the open/closed indicators: Reopened counts as open', (
 
 test('response metrics: responded count/pct, avg and median hours', () => {
   const rows = [
-    row({ issue_response_datetime: at(2) }), // 2h
-    row({ issue_response_datetime: at(4) }), // 4h
-    row({ issue_response_datetime: at(6) }), // 6h
+    row({ issue_response_datetime: at(2), layer1_response: 'on it' }), // 2h
+    row({ issue_response_datetime: at(4), layer2_response: 'cluster lead' }), // 4h
+    row({ issue_response_datetime: at(6), layer3_response: 'regional lead' }), // 6h
     row(), // never responded
-    row({ issue_response_datetime: 'not-a-date' }), // ignored
+    row({ issue_response_datetime: 'not-a-date', layer1_response: 'x' }), // ignored
   ];
   const s = scopeStats(rows);
   assert.equal(s.total, 5);
@@ -73,6 +73,45 @@ test('response metrics: responded count/pct, avg and median hours', () => {
   assert.equal(s.medianResponseHours, 4);
 });
 
+test('a reply typed and then deleted does not count as answered', () => {
+  const rows = [
+    // stamp kept from a deleted reply, every layer blank now
+    row({ issue_response_datetime: at(1), layer1_response: '', layer2_response: '   ', layer3_response: null }),
+    row({ issue_response_datetime: at(3), layer2_response: 'cluster lead' }),
+  ];
+  const s = scopeStats(rows);
+  assert.equal(s.responded.count, 1);
+  assert.equal(s.responded.pct, 50);
+  assert.equal(s.medianResponseHours, 3); // the deleted reply's 1h is not timed
+});
+
+test('layer 1 metrics: hub in-charge answers and their reply time', () => {
+  const rows = [
+    row({ issue_response_datetime: at(1), layer1_response: 'hub', layer1_response_time: at(1) }),
+    row({ issue_response_datetime: at(2), layer1_response: 'hub', layer1_response_time: at(5) }), // L2 first, L1 later
+    row({ issue_response_datetime: at(2), layer2_response: 'cluster lead only' }), // answered, not at layer 1
+    row({ layer1_response: 'legacy text', layer1_response_time: null }), // counted, not timed
+    row(),
+  ];
+  const s = scopeStats(rows);
+  assert.equal(s.layer1.count, 3);
+  assert.equal(s.layer1.pct, 60);
+  assert.equal(s.medianLayer1Hours, 3);
+  assert.equal(s.avgLayer1Hours, 3);
+  assert.equal(s.responded.count, 3); // the legacy row has no response stamp
+});
+
+test('layer 1 count matches the blank-cell table: answered at layer 1 + layer 1 gaps = issues', () => {
+  const rows = [
+    row({ concern_hub: 'Hub A', layer1_response: 'hub', layer1_response_time: at(1) }),
+    row({ concern_hub: 'Hub A', layer2_response: 'cluster lead', issue_response_datetime: at(2) }),
+    row({ concern_hub: 'Hub A' }),
+  ];
+  const [hub] = hubRows(rows);
+  const [gaps] = layerNoResponseRows(rows);
+  assert.equal(hub.layer1.count + gaps.layer1.count, hub.total);
+});
+
 test('an empty scope returns zeros and nulls, never NaN', () => {
   const s = scopeStats([]);
   assert.equal(s.total, 0);
@@ -80,12 +119,15 @@ test('an empty scope returns zeros and nulls, never NaN', () => {
   assert.equal(s.responded.pct, null);
   assert.equal(s.avgResponseHours, null);
   assert.equal(s.medianResponseHours, null);
+  assert.equal(s.layer1.count, 0);
+  assert.equal(s.layer1.pct, null);
+  assert.equal(s.medianLayer1Hours, null);
   assert.equal(s.completed.pct, null);
 });
 
 test('buildHubReport splits by zone and the All row equals the totals', () => {
   const rows = [
-    row({ zone: 'ISD', issue_response_datetime: at(2) }),
+    row({ zone: 'ISD', issue_response_datetime: at(2), layer1_response: 'ok' }),
     row({ zone: 'ISD', ops_status: 'Completed' }),
     row({ zone: 'CTG', ops_status: 'In progress' }),
     row({ zone: 'OSD', ops_status: 'Pending' }),
