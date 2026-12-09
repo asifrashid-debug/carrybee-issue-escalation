@@ -127,7 +127,7 @@ html[data-theme=dark] .now-go{background:linear-gradient(180deg,#FFE04A,#FFCC00)
 .seg span{border-radius:9px;padding:7px 12px;cursor:pointer}
 .seg span:hover{color:var(--text)}
 .seg .on{background:var(--seg-on);color:var(--text);box-shadow:0 1px 2px rgba(16,24,40,.12)}
-html[data-theme=dark] .seg .on{color:#FFFFFF}
+html[data-theme=dark] .seg .on{background:var(--seg-on);border-color:transparent;color:#FFFFFF}
 .seg span:focus-visible{outline:2px solid #C99700;outline-offset:1px}
 
 /* ---- Admin: section tabs as a segmented bar ---- */

@@ -1,6 +1,6 @@
 import './cw.css';
 import './cw-live.css';
-import './hr.css';
+import './reports.css';
 import './issue-drawer.css';
 import './issue-cards.css';
 import './mobile.css';
