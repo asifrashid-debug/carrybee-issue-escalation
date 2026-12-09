@@ -7,23 +7,22 @@ import { FEEDBACK_OUTCOMES, isResolvedFeedback } from '../lib/feedback';
 import { consignmentView } from '../lib/reescalationIdentity.mjs';
 import { getMe } from './cw/meClient';
 import { markTrackerSeen } from './useTrackerBadge';
+import Tile from './cw/Tile';
 import {
-  ActivityItem,
-  Avatar,
-  DetailRows,
-  DrawerContent,
-  DrawerFooter,
-  DrawerFrame,
-  DrawerHero,
-  DrawerStepper,
-  DrawerTabs,
-  DrawerTopBar,
-  InfoCard,
-  NextAction,
-  SectionTitle,
-  SlaStrip,
-  StatusPill,
-} from './IssueDrawerUI';
+  Act,
+  Clock,
+  CloseButton,
+  CopyId,
+  NextBanner,
+  Panel,
+  Person,
+  Progress,
+  PropRows,
+  SpriteIcon,
+  TrackerDrawerFrame,
+  dur,
+  shortDhaka,
+} from './TrackerDrawerUI';
 
 const LAYERS = [
   { key: 'layer1_response', label: 'Layer 1 · HUB Incharge', short: 'Layer 1', hours: 2 },
@@ -45,8 +44,9 @@ const FIELD_LABEL = {
 };
 const FU_LABEL = { done: 'Done', due: 'Due now', overdue: 'Overdue', waiting: 'Waiting', locked: 'Locked', hidden: 'Hidden' };
 const FU_STATE = { done: 'done', due: 'due', overdue: 'late', waiting: 'wait', locked: 'locked', hidden: 'hidden' };
-const STATE_LABEL = { done: 'Done', due: 'Due now', late: 'Late', wait: 'Waiting', locked: 'Locked', hidden: 'Not needed' };
+const PRIORITY = { P1: ['P1 · Critical', 'red'], P2: ['P2 · Urgent', 'amber'], P3: ['P3 · Regular', 'blue'], P4: ['P4 · Low', 'slate'] };
 const JSON_H = { 'Content-Type': 'application/json' };
+const HOUR = 3600000;
 
 function kamStatus(kam) {
   if (kam.done) return 'done';
@@ -54,21 +54,20 @@ function kamStatus(kam) {
   return kam.dueAt && new Date(kam.dueAt) < new Date() ? 'overdue' : 'due';
 }
 
-function TL({ id, state, title, meta, action, children }) {
+const time = (iso) => (iso ? new Date(iso).getTime() : NaN);
+
+function Justifications({ list }) {
+  if (!list?.length) return null;
   return (
-    <li id={id} className={`tl ${state}`}>
-      <span className="tl-dot" aria-hidden="true" />
-      <div className="tl-main">
-        <div className="tl-top"><b>{title}</b><span className="tl-state">{STATE_LABEL[state] || ''}</span></div>
-        {meta && <div className="tl-meta">{meta}</div>}
-        {children}
-        {action && <div className="tl-act">{action}</div>}
-      </div>
-    </li>
+    <ul className="td-justs">
+      {list.map((j) => (
+        <li key={j.round}><b>Justification {j.round}</b> · {j.justification} <span>· {j.submitted_by} · {formatDhaka(j.submitted_at)}</span></li>
+      ))}
+    </ul>
   );
 }
 
-// Issue drawer. Every write still goes through the existing API, which enforces
+// Issue drawer for the Tracker. Every write still goes through the existing API, which enforces
 // roles, set-once rules and audit logging; this file only changes presentation.
 export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen }) {
   const [d, setD] = useState(null);
@@ -77,7 +76,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
   const [msg, setMsg] = useState(null);
   const [drafts, setDrafts] = useState({});
   const [busy, setBusy] = useState(null);
-  const [tab, setTab] = useState('overview');
+  const [tab, setTab] = useState('details');
   const open = !!issueId;
   const hubReadOnly = user?.role === 'hub_ops';
   const isCmFunctionViewer = ['cm_member', 'cm_lead', 'admin'].includes(user?.role);
@@ -102,25 +101,23 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
   }, [issueId]);
 
   useEffect(() => {
-    setD(null); setPlan(null); setMsg(null); setErr(null); setDrafts({}); setTab('overview');
+    setD(null); setPlan(null); setMsg(null); setErr(null); setDrafts({}); setTab('details');
     load();
   }, [issueId, load]);
 
+  // The whole drawer panel scrolls (.td-scroll), so jumps scroll that box.
   function jump(id) {
     const el = document.getElementById(id);
-    const content = el?.closest('.id-content');
-    if (!el || !content) return;
-    // Normally the content pane scrolls. Phone and zoomed/short-viewport layouts
-    // make the drawer itself the scroll container, so jump there instead.
-    const contentScrolls = ['auto', 'scroll'].includes(getComputedStyle(content).overflowY);
-    const box = contentScrolls ? content : el.closest('.id-drawer');
-    if (!box) return;
-    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 18;
+    const box = el?.closest('.td-scroll');
+    if (!el || !box) return;
+    const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 72;
     box.scrollTo({ top, behavior: 'smooth' });
+    el.classList.add('flash');
+    window.setTimeout(() => el.classList.remove('flash'), 1400);
   }
 
   function revealSection(id) {
-    setTab('overview');
+    setTab('details');
     window.setTimeout(() => jump(id), 0);
   }
 
@@ -151,343 +148,319 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
   const fb = d?.feedback;
   const pk = d?.pick;
   const audit = d?.audit || [];
+  const now = Date.now();
   const age = e ? hoursSince(e.submitted_at) : 0;
+  const submittedAt = time(e?.submitted_at);
   const layer1Filled = !!(e?.layer1_response || '').trim();
   const closed = !!e && ['Resolved', 'Closed'].includes(e.issue_status);
   const consignment = consignmentView(e?.consignment_id, e?.concern_hub);
   const feedbackDone = !!fb?.status && fb.status !== 'Pending';
+  const [priorityLabel, priorityTone] = PRIORITY[e?.priority_scale] || [e?.priority_scale || 'No priority', 'slate'];
 
   const layerRows = LAYERS.map((layer, index) => {
     const filled = !!(e?.[layer.key] || '').trim();
     const aboveFilled = LAYERS.slice(0, index).every((item) => !(e?.[item.key] || '').trim());
     const late = !filled && aboveFilled && age > layer.hours;
-    return { ...layer, filled, late, state: filled ? 'done' : late ? 'late' : 'wait' };
+    // An earlier layer answered (or the issue is closed): this layer is never reached.
+    const skipped = !filled && (!aboveFilled || closed);
+    return { ...layer, filled, late: late && !skipped, skipped, state: filled ? 'done' : skipped ? 'hidden' : late ? 'late' : 'wait' };
   });
+
+  const aboveAnswered = (key) => layerRows.slice(0, LAYERS.findIndex((l) => l.key === key)).some((l) => l.filled);
 
   const kamFollowupAvailable = !!(plan?.kam?.available && !plan.kam.done);
   const cmFollowupIndex = plan?.cm?.findIndex((item) => item.unlocked && !item.done) ?? -1;
   const followupLevel = kamFollowupAvailable ? 0 : cmFollowupIndex >= 0 ? cmFollowupIndex + 1 : null;
 
+  // What the viewer should do next. One-click actions run from the banner; actions that need input
+  // (a reason, an outcome) jump to their form in the Activity list.
   let next = { tone: 'calm', title: 'No action needed from you yet', detail: 'Waiting on the hub response sheet.' };
-  let primaryAction = null;
-
+  let primary = null;
   if (e && pk?.phase === 'justification_due' && pk.can_justify && !hubReadOnly) {
-    next = { tone: 'warn', title: 'Select a pick justification reason', detail: `Justification ${pk.justifications_used + 1} of ${pk.justification_limit} is due within 24h.` };
-    primaryAction = { label: 'Add justification', jumpTarget: 'sec-pick', disabled: !!busy };
+    next = { tone: 'bad', title: `CM pick was ${pk.picked_at ? 'late' : 'missed'}. Add a justification (${pk.justifications_used + 1} of ${pk.justification_limit})`, detail: pk.justify_due_at ? `Due by ${shortDhaka(pk.justify_due_at)}` : 'Due within 24 h' };
+    primary = { label: 'Add justification', onClick: () => revealSection('sec-pick') };
   } else if (e && e.cm_assigned && !e.business_pick_time && !hubReadOnly && canPick(user, e)) {
-    next = { tone: 'warn', title: 'CM picked is required', detail: 'This issue is assigned to CM. The pick is recorded once.' };
-    primaryAction = { label: 'CM picked', jumpTarget: 'sec-pick', onClick: pick, disabled: !!busy };
+    next = { tone: 'warn', title: 'CM pick is required', detail: pk?.deadline_at ? `${e.priority_scale || ''} pick due by ${shortDhaka(pk.deadline_at)}. The pick is recorded once.`.trim() : 'This issue is assigned to CM. The pick is recorded once.' };
+    primary = { label: busy === 'pick' ? 'Saving…' : 'CM picked', onClick: pick };
   } else if (e && fb?.phase === 'justification_due' && fb.can_justify && !hubReadOnly) {
-    next = { tone: 'warn', title: 'Add a feedback justification', detail: `Justification ${fb.justifications_used + 1} of ${fb.justification_limit} reopens the 24h feedback window.` };
-    primaryAction = { label: 'Add justification', jumpTarget: 'sec-feedback', disabled: !!busy };
+    next = { tone: 'bad', title: `KAM feedback is overdue. Add a justification (${fb.justifications_used + 1} of ${fb.justification_limit})`, detail: 'A justification reopens the 24 h feedback window.' };
+    primary = { label: 'Add justification', onClick: () => revealSection('sec-feedback') };
   } else if (e && fb?.can_respond && fb.phase === 'pending' && !hubReadOnly) {
-    next = { tone: 'warn', title: 'Submit KAM feedback', detail: fb.due_at ? `Feedback is due ${formatDhaka(fb.due_at)}.` : 'Choose an outcome to complete feedback.' };
-    primaryAction = { label: 'Save feedback', jumpTarget: 'sec-feedback', onClick: saveFeedback, disabled: !!busy || !drafts.fb };
+    next = { tone: 'warn', title: 'Give KAM feedback', detail: fb.due_at ? `Due by ${shortDhaka(fb.due_at)}. Choose an outcome to complete it.` : 'Choose an outcome to complete feedback.' };
+    primary = { label: 'Give feedback', onClick: () => revealSection('sec-feedback') };
   } else if (e && !layer1Filled && age > 2) {
-    next = { tone: 'bad', title: 'Hub Layer 1 is overdue', detail: 'Waiting on the hub response sheet.' };
+    next = { tone: 'bad', title: 'The hub has not answered yet', detail: `Layer 1 was due ${shortDhaka(new Date(submittedAt + 2 * HOUR).toISOString())}. It moves up to the cluster and regional leads.` };
   } else if (e && followupLevel != null && !hubReadOnly) {
     next = { tone: 'warn', title: 'Record the next follow-up', detail: 'A follow-up is available for this issue.' };
-    primaryAction = { label: 'Record follow-up', jumpTarget: 'sec-followups', onClick: () => followup(followupLevel), disabled: !!busy };
+    primary = { label: busy?.startsWith('fu-') ? 'Recording…' : 'Record follow-up', onClick: () => followup(followupLevel) };
   } else if (e && closed) {
-    next = { tone: 'calm', title: 'This issue is closed', detail: 'No further action is required.' };
+    next = { tone: 'good', title: `This issue is ${e.issue_status.toLowerCase()}`, detail: 'No further action is needed.' };
   }
 
+  // Progress: Raised → Hub response → KAM feedback → Resolved
+  const hubDue = submittedAt + 2 * HOUR;
+  const hubState = layer1Filled ? 'done' : now > hubDue ? 'late' : 'current';
+  const fbDue = time(fb?.due_at);
+  const fbLate = !feedbackDone && fb && (fb.phase === 'justification_due' || fb.phase === 'escalated');
   const steps = [
-    { label: 'Raised', state: 'done' },
-    { label: 'Hub L1', state: layer1Filled ? 'done' : 'current' },
-    { label: 'KAM feedback', state: feedbackDone ? 'done' : layer1Filled ? 'current' : 'upcoming' },
-    { label: 'Closed', state: closed ? 'done' : 'upcoming' },
+    { label: 'Raised', meta: shortDhaka(e?.submitted_at), state: 'done', icon: 'escalation' },
+    { label: 'Hub response', meta: layer1Filled ? 'Responded' : hubState === 'late' ? `Late by ${dur(now - hubDue)}` : `Due ${shortDhaka(new Date(hubDue || now).toISOString())}`, state: hubState, icon: 'hub' },
+    {
+      label: 'KAM feedback',
+      meta: feedbackDone ? fb.status : fbLate ? (fb.phase_label || 'Overdue') : Number.isFinite(fbDue) ? `Due ${shortDhaka(fb.due_at)}` : 'After the hub response',
+      state: feedbackDone || (closed && !fb) ? 'done' : fbLate ? 'late' : layer1Filled ? 'current' : 'upcoming',
+      icon: 'feedback',
+    },
+    { label: 'Resolved', meta: closed ? e.issue_status : e?.resolution_due_at ? `By ${shortDhaka(e.resolution_due_at)}` : '—', state: closed ? 'done' : e?.resolution_breach ? 'late' : 'upcoming', icon: 'resolved' },
   ];
 
-  const slaItems = [
-    { label: 'Hub Layer 1', value: layer1Filled ? 'Responded' : age > 2 ? 'Overdue' : 'Waiting', tone: layer1Filled ? 'good' : age > 2 ? 'bad' : '' },
-    { label: 'KAM feedback', value: fb?.status || 'Pending', tone: feedbackDone ? 'good' : fb?.can_respond ? 'warn' : '' },
-    { label: 'Resolution', value: e?.resolution_due_at ? formatDhaka(e.resolution_due_at) : '—', tone: e?.resolution_breach ? 'bad' : '' },
-  ];
+  // SLA clocks
+  const clocks = [];
+  if (e) {
+    clocks.push(layer1Filled
+      ? { label: 'Hub response', value: 'Responded', meta: 'Layer 1 answered', frac: 1, tone: 'good' }
+      : now > hubDue
+        ? { label: 'Hub response', value: `${dur(now - hubDue)} late`, meta: 'Target 2 h · no answer', frac: 1, tone: 'bad' }
+        : { label: 'Hub response', value: `${dur(hubDue - now)} left`, meta: 'Target 2 h', frac: (now - submittedAt) / (2 * HOUR), tone: 'warn' });
+    if (fb) {
+      if (feedbackDone) clocks.push({ label: 'KAM feedback', value: fb.status, meta: fb.given_at ? `Given ${shortDhaka(fb.given_at)}` : 'Recorded', frac: 1, tone: isResolvedFeedback(fb.status) ? 'good' : 'warn' });
+      else if (!Number.isFinite(fbDue)) clocks.push({ label: 'KAM feedback', value: 'Not started', meta: 'Starts after the hub response', frac: 0, tone: 'idle' });
+      else if (now > fbDue) clocks.push({ label: 'KAM feedback', value: `${dur(now - fbDue)} late`, meta: fb.phase_label || `Was due ${shortDhaka(fb.due_at)}`, frac: 1, tone: 'bad' });
+      else clocks.push({ label: 'KAM feedback', value: `${dur(fbDue - now)} left`, meta: `Due ${shortDhaka(fb.due_at)}`, frac: 1 - (fbDue - now) / (24 * HOUR), tone: fbDue - now < 6 * HOUR ? 'warn' : 'info' });
+    }
+    const resDue = time(e.resolution_due_at);
+    if (closed) clocks.push({ label: 'Resolution', value: e.issue_status, meta: 'No further action', frac: 1, tone: 'good' });
+    else if (!Number.isFinite(resDue)) clocks.push({ label: 'Resolution', value: '—', meta: 'No target set', frac: 0, tone: 'idle' });
+    else if (now > resDue || e.resolution_breach) clocks.push({ label: 'Resolution', value: now > resDue ? `${dur(now - resDue)} late` : 'Breached', meta: `Was due ${shortDhaka(e.resolution_due_at)}`, frac: 1, tone: 'bad' });
+    else clocks.push({ label: 'Resolution', value: `${dur(resDue - now)} left`, meta: `Due ${shortDhaka(e.resolution_due_at)}`, frac: (now - submittedAt) / (resDue - submittedAt), tone: 'info' });
+  }
 
-  const timelineItems = [
-    { title: 'Escalation created', meta: `${e?.channel || '—'} · ${e?.kam_name || e?.email || '—'}`, time: e ? formatDhaka(e.submitted_at) : '', tone: 'done' },
-    ...(e?.business_pick_time ? [{ title: 'Business pick recorded', meta: e.cm_assigned ? 'CM picked' : 'Picked at raise', time: formatDhaka(e.business_pick_time), tone: 'good' }] : []),
-    ...layerRows.map((layer) => ({
-      title: layer.label,
-      meta: layer.filled ? String(e[layer.key]) : layer.late ? `Overdue · past ${layer.hours}h` : 'Awaiting hub response sheet',
-      time: '',
-      tone: layer.state,
-    })),
-    ...(e?.final_response ? [{ title: 'Final response recorded', meta: e.final_response, time: '', tone: 'done' }] : []),
-    ...(fb ? [{ title: 'KAM feedback', meta: `${fb.status || 'Pending'}${fb.phase_label ? ` · ${fb.phase_label}` : ''}`, time: fb.due_at ? `Due ${formatDhaka(fb.due_at)}` : '', tone: feedbackDone ? 'good' : fb.can_respond ? 'warn' : 'neutral' }] : []),
-  ];
-
-  const tabs = [
-    { key: 'overview', label: 'Overview' },
-    { key: 'timeline', label: 'Timeline' },
-    { key: 'audit', label: 'Audit', count: audit.length + 1 },
-  ];
+  const statusTone = closed ? 'good' : e?.issue_status === 'Open' ? 'info' : e?.issue_status ? 'warn' : 'idle';
+  const people = e ? [
+    { name: e.kam_name || e.email || 'KAM', role: e.channel === 'MX' ? 'KAM' : 'Raised by', tone: 'violet' },
+    ...(e.channel === 'MX' && e.email ? [{ name: e.email, role: 'Raised by (MX form)', tone: 'slate' }] : []),
+    ...(e.cm_assigned ? [{ name: e.cm_owner_name || e.cm_owner_email || 'CM queue', role: 'CM owner', tone: 'blue' }] : []),
+  ] : [];
+  const frFilled = !!(e?.final_response || '').trim();
 
   return (
-    <DrawerFrame open={open} onClose={onClose} labelledBy="drawer-title">
-      <div className="id-drawer-head">
-        <DrawerTopBar issueId={issueId} onClose={onClose}>
-          {e && <StatusPill tone="neutral">{e.zone} · {e.concern_hub || '—'}</StatusPill>}
-          {e && <StatusPill tone="warn">{e.priority_scale || '—'}</StatusPill>}
-          {e && <StatusPill tone={closed ? 'good' : e.issue_status === 'Open' ? 'info' : 'neutral'}>{e.issue_status || 'No status'}</StatusPill>}
-        </DrawerTopBar>
+    <TrackerDrawerFrame open={open} onClose={onClose} labelledBy="drawer-title">
+      <header className="td-head">
+        <div className="td-top">
+          <CopyId id={issueId} />
+          {e && <span className={`td-prio ${priorityTone}`}>{priorityLabel}</span>}
+          {e && <span className={`td-status ${statusTone}`}><i aria-hidden="true" />{e.issue_status || 'No status'}</span>}
+          {e?.channel && <span className={`td-chan ${e.channel === 'MX' ? 'mx' : 'kam'}`}>{e.channel}</span>}
+          <div className="td-top-end"><CloseButton onClose={onClose} /></div>
+        </div>
+
         {e && (
-          <DrawerHero
-            title={e.merchant_name || e.issue_category || 'Issue'}
-            subtitle={[e.issue_category, e.issue_sub_category].filter(Boolean).join(' · ')}
-            meta={`${consignment.invalid ? 'Consignment ID needs correction' : consignment.value || 'No consignment'} · ${e.concern_hub || 'No hub'} · Raised by ${e.kam_name || e.email || '—'}`}
-          >
-            <DrawerStepper steps={steps} />
-            <SlaStrip items={slaItems} />
-            <NextAction
-              {...next}
-              actionLabel={primaryAction ? 'View details' : undefined}
-              onAction={primaryAction?.jumpTarget ? () => revealSection(primaryAction.jumpTarget) : undefined}
-              helperLabel={primaryAction ? undefined : 'Live status'}
-            />
-          </DrawerHero>
+          <>
+            <div className="td-hero">
+              <span className="td-hero-tile"><Tile icon="category" tone={priorityTone} size="lg" /></span>
+              <div className="td-hero-copy">
+                <h2>{e.merchant_name || e.issue_category || 'Issue'}</h2>
+                <p>{[e.issue_category, e.issue_sub_category, [e.concern_hub, e.zone].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</p>
+              </div>
+              <span className="td-raised">Raised {shortDhaka(e.submitted_at)}<b>{dur(now - submittedAt)} ago</b></span>
+            </div>
+
+            <NextBanner {...next} actionLabel={primary?.label} onClick={primary?.onClick} disabled={!!busy} />
+            <Progress steps={steps} />
+          </>
         )}
-        <DrawerTabs tabs={tabs} active={tab} onChange={setTab} aside="Live data" />
+      </header>
+
+      {e && (
+        <div className="td-clocks" style={{ '--n': clocks.length }}>
+          {clocks.map((c) => <Clock key={c.label} {...c} />)}
+        </div>
+      )}
+
+      <div className="td-tabs" role="tablist" aria-label="Issue sections">
+        <button type="button" role="tab" aria-selected={tab === 'details'} className={tab === 'details' ? 'on' : ''} onClick={() => setTab('details')}>Details</button>
+        <button type="button" role="tab" aria-selected={tab === 'audit'} className={tab === 'audit' ? 'on' : ''} onClick={() => setTab('audit')}>Audit log <span>{audit.length + 1}</span></button>
       </div>
 
-      <DrawerContent tabKey={tab}>
+      <div className="td-body" role="tabpanel">
         {err && <div className="box box-bad" role="alert">{err}</div>}
-        {!d && !err && <div className="id-empty">Loading issue…</div>}
+        {!d && !err && <div className="td-empty">Loading issue…</div>}
         {e && msg && <div className={`box box-${msg.tone}`} role="status">{msg.text}</div>}
 
-        {e && tab === 'overview' && (
-          <div className="id-layout">
-            <div className="id-main-col">
-              <nav className="jumpnav" aria-label="Jump to section">
-                <button type="button" onClick={() => jump('sec-details')}>Details</button>
-                <button type="button" onClick={() => jump('sec-timeline')}>Timeline</button>
-                {fb && <button type="button" onClick={() => jump('sec-feedback')}>KAM feedback</button>}
-                {plan && <button type="button" onClick={() => jump('sec-followups')}>Follow-ups</button>}
-              </nav>
-
+        {e && tab === 'details' && (
+          <div className="td-grid">
+            <div className="td-col-main">
               {e.duplicate_of && (
-                <div className="id-inline-note warn">
+                <div className="td-note warn">
                   Possible duplicate of <button type="button" className="linkbtn" onClick={() => onOpen(e.duplicate_of)}>{e.duplicate_of}</button> (same Consignment ID and category).
                 </div>
               )}
 
-              <section className="id-section" id="sec-details">
-                <SectionTitle>Issue summary</SectionTitle>
-                <div className="id-section-body">{e.issue_details || '—'}</div>
+              <section className="td-panel td-report" id="sec-details">
+                <span className="td-report-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 17h3l2-4V7H5v6h3zM14 17h3l2-4V7h-6v6h3z" /></svg></span>
+                <div>
+                  <h3 className="td-panel-h">What was reported</h3>
+                  <p>{e.issue_details || '—'}</p>
+                </div>
               </section>
 
-              <section className="id-section" id="sec-timeline">
-                <SectionTitle>Timeline</SectionTitle>
-                <ol className="tl-list">
-                  <TL state="done" title="Escalation created" meta={`${formatDhaka(e.submitted_at)} · ${e.channel || '—'} · ${e.kam_name || '—'}`} />
+              <Panel title="Activity" id="sec-timeline">
+                <ol className="td-acts">
+                  <Act state="done" icon="escalation" title="Issue raised" meta={`${shortDhaka(e.submitted_at)} · ${e.channel || '—'} · ${e.kam_name || e.email || '—'}${e.cm_assigned ? ' · assigned to CM' : ''}`} />
 
                   {e.business_pick_time ? (
-                    <TL state="done" title="Business Pick timing" meta={`Picked ${formatDhaka(e.business_pick_time)} · ${e.cm_assigned ? 'CM picked' : 'at raise'}`}>
-                      {pk?.justifications?.length > 0 && (
-                        <ul className="audit">
-                          {pk.justifications.map((j) => (
-                            <li key={j.round}><b>Justification {j.round}</b> · {j.justification} <span className="muted">· {j.submitted_by} · {formatDhaka(j.submitted_at)}</span></li>
-                          ))}
-                        </ul>
-                      )}
-                    </TL>
+                    <Act state="done" icon="pick" title="Business pick" meta={`Picked ${shortDhaka(e.business_pick_time)} · ${e.cm_assigned ? 'CM picked' : 'at raise'}`} tag={pk?.missed ? 'Late' : undefined}>
+                      <Justifications list={pk?.justifications} />
+                    </Act>
                   ) : hubReadOnly ? (
-                    <TL state="wait" title="Business Pick timing" meta="Not picked yet. Picks come from the hub response sheet." />
+                    <Act state="wait" icon="pick" title="Business pick" meta="Not picked yet. Picks come from the hub response sheet." />
                   ) : (
-                    <TL
+                    <Act
                       id="sec-pick"
                       state={pk?.phase === 'escalated' || pk?.phase === 'justification_due' ? 'late' : 'due'}
-                      title="Business Pick timing"
-                      meta={pk?.applies ? `${pk.priority} within ${pk.minutes_limit} min · due by ${formatDhaka(pk.deadline_at)} · ${pk.phase_label || ''}` : 'Waiting for CM picked.'}
+                      icon="pick"
+                      title={pk?.missed ? 'CM pick missed' : 'CM pick'}
+                      meta={pk?.applies ? `${pk.priority} target ${pk.minutes_limit} min · due ${shortDhaka(pk.deadline_at)}${pk.phase_label ? ` · ${pk.phase_label}` : ''}` : 'Waiting for CM picked.'}
                       action={canPick(user, e) && !hubReadOnly ? <button type="button" className="btn y sm" disabled={!!busy} onClick={pick}>{busy === 'pick' ? 'Saving…' : 'CM picked'}</button> : null}
                     >
-                      {pk?.phase === 'justification_due' && <div className="id-inline-note warn">{pk.missed && pk.picked_at ? 'The pick was late' : 'The pick was missed'}. Select a justification reason ({pk.justifications_used + 1} of {pk.justification_limit}) within 24h.</div>}
-                      {pk?.phase === 'escalated' && <div className="id-inline-note bad">Pick failure. The justification window passed. Raised to the CM Lead.</div>}
-                      {pk?.justifications?.length > 0 && (
-                        <ul className="audit">
-                          {pk.justifications.map((j) => (
-                            <li key={j.round}><b>Justification {j.round}</b> · {j.justification} <span className="muted">· {j.submitted_by} · {formatDhaka(j.submitted_at)}</span></li>
-                          ))}
-                        </ul>
-                      )}
+                      {pk?.phase === 'justification_due' && <div className="td-note warn">{pk.missed && pk.picked_at ? 'The pick was late' : 'The pick was missed'}. Select a justification reason ({pk.justifications_used + 1} of {pk.justification_limit}) within 24h.</div>}
+                      {pk?.phase === 'escalated' && <div className="td-note bad">Pick failure. The justification window passed. Raised to the CM Lead.</div>}
+                      <Justifications list={pk?.justifications} />
                       {pk?.can_justify && !hubReadOnly && (
-                        <div className="fgrid" style={{ marginTop: 10 }}>
-                          <label className="field full" style={{ display: 'grid', gap: 6, fontSize: 12.5, fontWeight: 700 }}>Reason for missed pick
+                        <div className="td-form">
+                          <label>Reason for missed pick
                             <select className="inp" value={drafts.pjust ?? ''} onChange={(ev) => setDrafts({ ...drafts, pjust: ev.target.value })}>
                               <option value="">Select a reason</option>
                               {PICK_JUSTIFICATION_REASONS.map((reason) => <option key={reason} value={reason}>{reason}</option>)}
                             </select>
                           </label>
-                          <div className="full" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                            <button type="button" className="btn y sm" disabled={!!busy || !drafts.pjust} onClick={submitPickJustification}>{busy === 'pjust' ? 'Submitting…' : 'Submit justification'}</button>
+                          <div className="td-form-do">
+                            <button type="button" className="td-dark-btn sm" disabled={!!busy || !drafts.pjust} onClick={submitPickJustification}>{busy === 'pjust' ? 'Submitting…' : 'Submit justification'}</button>
                           </div>
                         </div>
                       )}
-                    </TL>
+                    </Act>
                   )}
 
                   {layerRows.map((layer) => (
-                    <TL key={layer.key} state={layer.state} title={layer.label} meta={layer.filled ? 'Responded' : layer.late ? `Overdue · past ${layer.hours}h` : 'Awaiting hub response sheet'}>
-                      {layer.filled && <p className="tl-body">{e[layer.key]}</p>}
-                    </TL>
+                    <Act key={layer.key} state={layer.state} icon="hub" title={layer.label} meta={layer.filled ? 'Responded' : layer.skipped ? (aboveAnswered(layer.key) ? 'Not reached. An earlier layer answered.' : 'Not reached. The issue is closed.') : layer.late ? `No answer · target ${layer.hours} h` : 'Awaiting the hub response sheet'} tag={layer.late ? `Late ${dur(now - (submittedAt + layer.hours * HOUR))}` : undefined}>
+                      {layer.filled && <p className="td-quote">{e[layer.key]}</p>}
+                    </Act>
                   ))}
 
-                  {(() => {
-                    const frFilled = !!(e.final_response || '').trim();
-                    return (
-                      <TL state={frFilled ? 'done' : 'wait'} title="Final Response" meta={frFilled ? 'Recorded' : 'Awaiting Final Response in hub response sheet'}>
-                        {frFilled && <p className="tl-body">{e.final_response}</p>}
-                      </TL>
-                    );
-                  })()}
+                  <Act state={frFilled ? 'done' : 'wait'} icon="resolved" title="Final response" meta={frFilled ? 'Recorded' : 'Awaiting the Final Response in the hub response sheet'}>
+                    {frFilled && <p className="td-quote">{e.final_response}</p>}
+                  </Act>
 
                   {fb && (
-                    <TL
+                    <Act
                       id="sec-feedback"
                       state={feedbackDone ? 'done' : fb.phase === 'justification_due' || fb.phase === 'escalated' ? 'late' : fb.can_respond ? 'due' : 'wait'}
+                      icon="feedback"
                       title="KAM feedback"
-                      meta={`${fb.status || 'Pending'} · ${fb.phase_label || ''}${fb.phase === 'pending' && fb.due_at ? ` · due ${formatDhaka(fb.due_at)}` : ''}`}
+                      meta={`${fb.status || 'Pending'}${fb.phase_label ? ` · ${fb.phase_label}` : ''}${fb.phase === 'pending' && fb.due_at ? ` · due ${shortDhaka(fb.due_at)}` : ''}`}
                     >
-                      {isResolvedFeedback(fb.status) && <div className="id-inline-note good"><b>Closed.</b> KAM feedback is {fb.status}, so this issue is closed.</div>}
-                      {fb.status === 'Not executed as requested' && <div className="id-inline-note bad"><b>Not executed as requested.</b> Review the hub response and follow up.</div>}
-                      {fb.phase === 'justification_due' && <div className="id-inline-note warn">Feedback was not given within 24h. Give a justification ({fb.justifications_used + 1} of {fb.justification_limit}) to reopen the 24h window.</div>}
-                      {fb.phase === 'escalated' && <div className="id-inline-note bad">Raised to the Team Lead as a Feedback failure after {fb.justification_limit} justifications.</div>}
-                      {fb.justifications.length > 0 && (
-                        <ul className="audit">
-                          {fb.justifications.map((j) => (
-                            <li key={j.round}><b>Justification {j.round}</b> · {j.justification} <span className="muted">· {j.submitted_by} · {formatDhaka(j.submitted_at)}</span></li>
-                          ))}
-                        </ul>
-                      )}
+                      {isResolvedFeedback(fb.status) && <div className="td-note good"><b>Closed.</b> KAM feedback is {fb.status}, so this issue is closed.</div>}
+                      {fb.status === 'Not executed as requested' && <div className="td-note bad"><b>Not executed as requested.</b> Review the hub response and follow up.</div>}
+                      {fb.phase === 'justification_due' && <div className="td-note warn">Feedback was not given within 24h. Give a justification ({fb.justifications_used + 1} of {fb.justification_limit}) to reopen the 24h window.</div>}
+                      {fb.phase === 'escalated' && <div className="td-note bad">Raised to the Team Lead as a Feedback failure after {fb.justification_limit} justifications.</div>}
+                      <Justifications list={fb.justifications} />
                       {fb.can_justify && !hubReadOnly && (
-                        <div className="fgrid" style={{ marginTop: 10 }}>
-                          <label className="field full" style={{ display: 'grid', gap: 6, fontSize: 12.5, fontWeight: 700 }}>Justification
+                        <div className="td-form">
+                          <label>Justification
                             <textarea className="inp" rows={3} value={drafts.just ?? ''} onChange={(ev) => setDrafts({ ...drafts, just: ev.target.value })} />
                           </label>
-                          <div className="full" style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                            <button type="button" className="btn y sm" disabled={!!busy || !String(drafts.just || '').trim()} onClick={submitJustification}>{busy === 'just' ? 'Submitting…' : 'Submit justification'}</button>
+                          <div className="td-form-do">
+                            <button type="button" className="td-dark-btn sm" disabled={!!busy || !String(drafts.just || '').trim()} onClick={submitJustification}>{busy === 'just' ? 'Submitting…' : 'Submit justification'}</button>
                           </div>
                         </div>
                       )}
                       {fb.can_respond && fb.phase !== 'justification_due' && !hubReadOnly && (
-                        <div className="id-form-card" style={{ marginTop: 10 }}>
-                          <div className="id-field">
-                            <label htmlFor="kam-feedback-outcome">Feedback outcome</label>
-                            <select id="kam-feedback-outcome" className="inp" value={drafts.fb ?? ''} onChange={(ev) => setDrafts({ ...drafts, fb: ev.target.value })}>
-                              <option value="">Choose outcome…</option>
-                              {FEEDBACK_OUTCOMES.map((o) => <option key={o}>{o}</option>)}
-                            </select>
-                          </div>
-                          <div className="id-form-actions">
-                            <button type="button" className="id-btn id-btn-bee" disabled={!!busy || !drafts.fb} onClick={saveFeedback}>{busy === 'fb' ? 'Saving…' : 'Save feedback'}</button>
+                        <div className="td-form">
+                          <label htmlFor="kam-feedback-outcome">Feedback outcome</label>
+                          <select id="kam-feedback-outcome" className="inp" value={drafts.fb ?? ''} onChange={(ev) => setDrafts({ ...drafts, fb: ev.target.value })}>
+                            <option value="">Choose outcome…</option>
+                            {FEEDBACK_OUTCOMES.map((o) => <option key={o}>{o}</option>)}
+                          </select>
+                          <div className="td-form-do">
+                            <button type="button" className="td-dark-btn sm" disabled={!!busy || !drafts.fb} onClick={saveFeedback}>{busy === 'fb' ? 'Saving…' : 'Save feedback'}</button>
                           </div>
                         </div>
                       )}
-                      {!fb.can_respond && !fb.can_justify && fb.status === 'Pending' && <div className="muted" style={{ fontSize: 12.5 }}>Only the KAM or CM owner of this issue can respond.</div>}
-                    </TL>
+                      {!fb.can_respond && !fb.can_justify && fb.status === 'Pending' && <p className="td-muted">Only the KAM or CM owner of this issue can respond.</p>}
+                    </Act>
                   )}
 
                   {plan && (
                     <>
-                      <TL
+                      <Act
                         id="sec-followups"
                         state={FU_STATE[kamStatus(plan.kam)]}
+                        icon="followup"
                         title="KAM follow-up"
-                        meta={`${FU_LABEL[kamStatus(plan.kam)]}${plan.kam.dueAt ? ` · due ${formatDhaka(plan.kam.dueAt)}` : ''}${plan.kam.hiddenReason && kamStatus(plan.kam) === 'hidden' ? ` · ${plan.kam.hiddenReason}` : ''}`}
+                        meta={`${FU_LABEL[kamStatus(plan.kam)]}${plan.kam.dueAt ? ` · due ${shortDhaka(plan.kam.dueAt)}` : ''}${plan.kam.hiddenReason && kamStatus(plan.kam) === 'hidden' ? ` · ${plan.kam.hiddenReason}` : ''}`}
                         action={!hubReadOnly && plan.kam.available && !plan.kam.done ? <button type="button" className="btn y sm" disabled={!!busy} onClick={() => followup(0)}>{busy === 'fu-0' ? 'Recording…' : 'Record'}</button> : null}
                       />
                       {isCmFunctionViewer && plan.cm.map((c, i) => (
-                        <TL
+                        <Act
                           key={i}
                           state={FU_STATE[c.status] || 'wait'}
+                          icon="followup"
                           title={`CM ${['1st', '2nd', '3rd'][i]} follow-up`}
-                          meta={`${FU_LABEL[c.status] || c.status}${c.dueAt ? ` · due ${formatDhaka(c.dueAt)}` : ''}`}
+                          meta={`${FU_LABEL[c.status] || c.status}${c.dueAt ? ` · due ${shortDhaka(c.dueAt)}` : ''}`}
                           action={!hubReadOnly && c.unlocked && !c.done ? <button type="button" className="btn y sm" disabled={!!busy} onClick={() => followup(i + 1)}>{busy === `fu-${i + 1}` ? 'Recording…' : 'Record'}</button> : null}
                         />
                       ))}
                     </>
                   )}
                 </ol>
-              </section>
+              </Panel>
             </div>
 
-            <aside className="id-side-col">
-              <InfoCard title="Case details">
-                <DetailRows rows={[
-                  { label: 'Consignment', value: e.consignment_id },
-                  { label: 'Merchant', value: e.merchant_name },
-                  { label: 'Hub', value: e.concern_hub },
-                  { label: 'Zone', value: e.zone },
-                  { label: 'Channel', value: e.channel },
-                  { label: 'Priority', value: e.priority_scale },
-                  { label: 'Open for', value: `${Math.round(age)}h` },
+            <div className="td-col-side">
+              <Panel title="Parcel">
+                <PropRows rows={[
+                  { label: 'Consignment', value: consignment.invalid ? 'Consignment ID needs correction' : consignment.value, icon: 'parcel', mono: !consignment.invalid },
+                  { label: 'Merchant', value: e.merchant_name, icon: 'merchant' },
+                  { label: 'Hub', value: e.concern_hub, icon: 'hub' },
+                  { label: 'Zone', value: e.zone, icon: 'zone' },
+                  { label: 'Channel', value: e.channel, icon: 'mx' },
+                  { label: 'Open for', value: closed ? 'Closed' : dur(now - submittedAt), icon: 'sla' },
                 ]} />
-              </InfoCard>
-
-              <InfoCard title="Escalation layers">
-                <ul className="id-activity-list">
-                  {layerRows.map((layer) => (
-                    <ActivityItem key={layer.key} title={layer.short} meta={layer.filled ? 'Responded' : layer.late ? 'Overdue' : 'Waiting'} tone={layer.state} />
-                  ))}
-                </ul>
-              </InfoCard>
-
-              <InfoCard title="People">
-                <div className="id-people">
-                  <div className="id-person"><Avatar name={e.kam_name || e.email} /><span><strong>{e.kam_name || 'KAM'}</strong><small>Requester</small></span></div>
-                  {e.cm_assigned && <div className="id-person"><Avatar name={e.cm_owner_name || e.cm_owner_email} tone="neutral" /><span><strong>{e.cm_owner_name || 'CM owner'}</strong><small>CM</small></span></div>}
+              </Panel>
+              <Panel title="People">
+                <div className="td-people">
+                  {people.map((p) => <Person key={`${p.role}-${p.name}`} {...p} />)}
                 </div>
-              </InfoCard>
-            </aside>
-          </div>
-        )}
-
-        {e && tab === 'timeline' && (
-          <div>
-            <SectionTitle>Case timeline</SectionTitle>
-            <ul className="id-activity-list">
-              {timelineItems.map((item, index) => <ActivityItem key={`${item.title}-${index}`} {...item} />)}
-            </ul>
+              </Panel>
+            </div>
           </div>
         )}
 
         {e && tab === 'audit' && (
-          <div className="id-audit-list">
-            <div className="id-audit-entry">
-              <div className="id-audit-entry-head"><strong>Escalation Created</strong><span>{e.channel === 'MX' ? 'FORM_MX' : 'FORM_KAM'}</span></div>
-              <p>Channel={e.channel || '—'}, Zone={e.zone || '—'}, Hub={e.concern_hub || '—'}, Priority={e.priority_scale || '—'}</p>
-              <small>By {e.email || '—'} · {formatDhaka(e.submitted_at)}</small>
-            </div>
-            {audit.length === 0 && <div className="id-empty">No changes yet.</div>}
+          <ol className="td-audit">
+            {audit.length === 0 && <li className="td-empty">No changes since the issue was raised.</li>}
             {audit.slice().reverse().map((a, i) => (
-              <div className="id-audit-entry" key={i}>
-                <div className="id-audit-entry-head"><strong>{FIELD_LABEL[a.field_name] || a.field_name}</strong><span>{a.source || 'TRACKER'}</span></div>
-                <p>{a.new_value || '—'}</p>
-                <small>By {a.actor_email || '—'} · {formatDhaka(a.created_at)}</small>
-              </div>
+              <li className="td-panel" key={i}>
+                <span className="td-audit-ic" aria-hidden="true"><SpriteIcon name="audit" /></span>
+                <div>
+                  <div className="td-audit-h"><b>{FIELD_LABEL[a.field_name] || a.field_name}</b><code>{a.source || 'TRACKER'}</code></div>
+                  <p>{a.new_value || '—'}</p>
+                  <small>By {a.actor_email || '—'} · {formatDhaka(a.created_at)}</small>
+                </div>
+              </li>
             ))}
-          </div>
+            <li className="td-panel">
+              <span className="td-audit-ic" aria-hidden="true"><SpriteIcon name="escalation" /></span>
+              <div>
+                <div className="td-audit-h"><b>Escalation created</b><code>{e.channel === 'MX' ? 'FORM_MX' : 'FORM_KAM'}</code></div>
+                <p>Channel={e.channel || '—'}, Zone={e.zone || '—'}, Hub={e.concern_hub || '—'}, Priority={e.priority_scale || '—'}</p>
+                <small>By {e.email || '—'} · {formatDhaka(e.submitted_at)}</small>
+              </div>
+            </li>
+          </ol>
         )}
-      </DrawerContent>
-
-      {e && (
-        <DrawerFooter note={<><span>All changes are recorded in the audit log.</span><span>Last synced just now</span></>}>
-          <button type="button" className="id-btn" onClick={() => setTab('audit')}>View audit</button>
-          {primaryAction ? (
-            <button
-              type="button"
-              className="id-btn id-btn-primary"
-              onClick={primaryAction.onClick || (primaryAction.jumpTarget ? () => revealSection(primaryAction.jumpTarget) : undefined)}
-              disabled={primaryAction.disabled}
-            >
-              {busy && primaryAction.label === 'Save feedback' ? 'Saving…' : primaryAction.label}
-            </button>
-          ) : (
-            <button type="button" className="id-btn id-btn-primary" onClick={onClose}>Close</button>
-          )}
-        </DrawerFooter>
-      )}
-    </DrawerFrame>
+      </div>
+    </TrackerDrawerFrame>
   );
 }
