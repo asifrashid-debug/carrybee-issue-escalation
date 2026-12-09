@@ -1,7 +1,7 @@
 'use client';
 
 // Building blocks for the issue drawers (redesign, Dec 2026): the Tracker drawer (IssueDrawer.js)
-// and the Ops-KAM drawer (KamIssues.js). Styles: app/tracker-drawer.css.
+// and the Ops-KAM drawer (KamIssues.js). Styles: app/issue-drawer.css.
 import { useEffect, useRef, useState } from 'react';
 
 const RING_R = 21;

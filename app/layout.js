@@ -1,12 +1,12 @@
 import './cw.css';
 import './cw-live.css';
 import './hr.css';
+import './issue-drawer.css';
 import './issue-cards.css';
 import './mobile.css';
 import './analytics-v2.css';
 import './redesign.css';
 import './redesign-pages.css';
-import './tracker-drawer.css';
 import AppHeader from '../components/AppHeader';
 import ReportTabs from '../components/ReportTabs';
 import PageMotion from '../components/PageMotion';
