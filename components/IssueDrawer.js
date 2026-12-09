@@ -5,6 +5,7 @@ import { canPick } from '../lib/roles';
 import { PICK_JUSTIFICATION_REASONS } from '../lib/pickSla';
 import { FEEDBACK_OUTCOMES, isResolvedFeedback } from '../lib/feedback';
 import { consignmentView } from '../lib/reescalationIdentity.mjs';
+import { drawerPeople, raisedByMeta } from '../lib/drawerPeople.mjs';
 import { getMe } from './cw/meClient';
 import { markTrackerSeen } from './useTrackerBadge';
 import Tile from './cw/Tile';
@@ -236,11 +237,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
   }
 
   const statusTone = closed ? 'good' : e?.issue_status === 'Open' ? 'info' : e?.issue_status ? 'warn' : 'idle';
-  const people = e ? [
-    { name: e.kam_name || e.email || 'KAM', role: e.channel === 'MX' ? 'KAM' : 'Raised by', tone: 'violet' },
-    ...(e.channel === 'MX' && e.email ? [{ name: e.email, role: 'Raised by (MX form)', tone: 'slate' }] : []),
-    ...(e.cm_assigned ? [{ name: e.cm_owner_name || e.cm_owner_email || 'CM queue', role: 'CM owner', tone: 'blue' }] : []),
-  ] : [];
+  const people = drawerPeople(e);
   const frFilled = !!(e?.final_response || '').trim();
 
   return (
@@ -306,7 +303,7 @@ export default function IssueDrawer({ issueId, user, onClose, onChanged, onOpen 
 
               <Panel title="Activity" id="sec-timeline">
                 <ol className="td-acts">
-                  <Act state="done" icon="escalation" title="Issue raised" meta={`${shortDhaka(e.submitted_at)} · ${e.channel || '—'} · ${e.kam_name || e.email || '—'}${e.cm_assigned ? ' · assigned to CM' : ''}`} />
+                  <Act state="done" icon="escalation" title="Issue raised" meta={`${shortDhaka(e.submitted_at)} · ${raisedByMeta(e)}`} />
 
                   {e.business_pick_time ? (
                     <Act state="done" icon="pick" title="Business pick" meta={`Picked ${shortDhaka(e.business_pick_time)} · ${e.cm_assigned ? 'CM picked' : 'at raise'}`} tag={pk?.missed ? 'Late' : undefined}>

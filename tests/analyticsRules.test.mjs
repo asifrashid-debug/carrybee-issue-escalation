@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { evaluateTrackerRules, buildTrackerRuleSummary, ruleAttentionRows, RATE_KEYS } from '../lib/analyticsRules.js';
 import { isResolutionComplete } from '../lib/categorySla.js';
-import { businessPickAt } from '../lib/analyticsRules.js';
+import { businessPickAt, isKamFeedbackBreach } from '../lib/analyticsRules.js';
 
 const NOW = new Date('2026-06-15T12:00:00Z');
 const at = (iso) => new Date(iso);
@@ -25,6 +25,21 @@ test('Tracker rule rates decide on met, late and overdue only', () => {
   ]);
   assert.deepEqual(Object.fromEntries(RATE_KEYS.map((k) => [k, s.firstComment[k]])), { total: 3, met: 1, late: 1, overdue: 1, pending: 0, not_applicable: 0, unknown: 0, closed_without_comment: 0 });
   assert.equal(s.firstComment.onTimePct, 33.3);
+});
+
+test('KAM SLA breach: feedback pending past its window, or given after it', () => {
+  const raised = '2026-06-13T10:00:00Z';
+  const due = '2026-06-14T10:00:00Z';
+  // still Pending 26 h after the window ended (2 justifications used, so no grace phase)
+  assert.equal(isKamFeedbackBreach(evaluate({ submitted_at: raised, kam_feedback_status: 'Pending', feedback_due_at: due, feedback_justifications: 2 })), true);
+  // given late
+  assert.equal(isKamFeedbackBreach(evaluate({ submitted_at: raised, kam_feedback_status: 'Resolved', feedback_due_at: due, feedback_given_at: '2026-06-14T12:00:00Z' })), true);
+  // given on time
+  assert.equal(isKamFeedbackBreach(evaluate({ submitted_at: raised, kam_feedback_status: 'Resolved', feedback_due_at: due, feedback_given_at: '2026-06-14T09:00:00Z' })), false);
+  // still inside the window
+  assert.equal(isKamFeedbackBreach(evaluate({ kam_feedback_status: 'Pending', feedback_due_at: '2026-06-16T10:00:00Z' })), false);
+  // no feedback recorded at all
+  assert.equal(isKamFeedbackBreach(evaluate({ kam_feedback_status: null })), false);
 });
 
 test('pending and unknown do not manufacture 100% compliance', () => {
