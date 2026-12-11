@@ -4,8 +4,8 @@ import { requireUser, requireRole } from '../../../../lib/session';
 import { sheetIdForZone } from '../../../../lib/sheets';
 import { readAllPages } from '../../../../lib/pagination.mjs';
 import { parseCsv } from '../../../../lib/businessUpload';
-import { FEEDBACK_PENDING } from '../../../../lib/feedback';
-import { BOM, EXPORT_DB_COLUMNS, pendingFeedbackCsv, uploadRecords, idsToLoad, planFeedbackUpload } from '../../../../lib/kamFeedbackCsv.mjs';
+import { FEEDBACK_OUTCOMES, FEEDBACK_PENDING } from '../../../../lib/feedback';
+import { BOM, EXPORT_DB_COLUMNS, pendingFeedbackCsv, uploadRecords, idsToLoad, planFeedbackUpload, confirmText, applyMessage } from '../../../../lib/kamFeedbackCsv.mjs';
 import { applyFeedbackUpload, ID_CHUNK } from '../../../../lib/kamFeedbackApply.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -13,7 +13,7 @@ export const maxDuration = 60;
 
 // Admin & Masters → KAM Feedback (admin only). Rules: lib/kamFeedbackCsv.mjs, write: lib/kamFeedbackApply.mjs.
 //   GET            → CSV of every live issue whose KAM feedback is Pending
-//   GET ?count=1   → { pending } for the panel
+//   GET ?count=1   → { pending, accepted } for the panel
 //   POST form-data → mode 'preview' (default) or 'apply', file = the filled-in CSV
 // Apply writes the database in this request and queues one hub-sheet write per changed issue;
 // the sheet queue cron (app/api/cron/drain-sheet-queue) writes the rows over the next minutes.
@@ -29,7 +29,7 @@ export async function GET(req) {
     const { count, error } = await sb.from('escalations').select('issue_id', { count: 'exact', head: true })
       .eq('kam_feedback_status', FEEDBACK_PENDING).eq('is_archived', false);
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-    return NextResponse.json({ pending: count ?? 0 });
+    return NextResponse.json({ pending: count ?? 0, accepted: FEEDBACK_OUTCOMES });
   }
   let rows;
   try {
@@ -81,11 +81,12 @@ export async function POST(request) {
   }
   const plan = planFeedbackUpload(records, current);
   const base = { file: file.name || 'upload.csv', summary: plan.counts, skipped: plan.skipped.slice(0, SAMPLE), skipped_total: plan.skipped.length };
-  if (mode === 'preview') return NextResponse.json({ mode: 'preview', ...base });
+  if (mode === 'preview') return NextResponse.json({ mode: 'preview', ...base, confirm: confirmText(plan.counts) });
   if (!plan.updates.length) {
     return NextResponse.json({ error: 'Nothing to update. Fill in the New KAM Feedback column for the issues you want to change.', ...base }, { status: 400 });
   }
 
   const out = await applyFeedbackUpload(sb, plan.updates, { actorEmail: user.email, sheetIdForZone });
-  return NextResponse.json({ mode: 'apply', ...base, ...out, failed: out.failed.slice(0, SAMPLE), failed_total: out.failed.length });
+  const ok = !out.failed.length && !out.audit_error && !out.queue_error;
+  return NextResponse.json({ mode: 'apply', ...base, ...out, ok, message: applyMessage(out), failed: out.failed.slice(0, SAMPLE), failed_total: out.failed.length });
 }
