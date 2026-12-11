@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { parseCsv } from '../lib/businessUpload.js';
 import {
   EXPORT_COLUMNS, NEW_FEEDBACK_HEADER, MAX_UPLOAD_ROWS, pendingFeedbackCsv, normalizeOutcome,
-  uploadRecords, idsToLoad, planFeedbackUpload, nextIssueStatus, groupUpdates, auditRows,
+  uploadRecords, idsToLoad, planFeedbackUpload, nextIssueStatus, groupUpdates, auditRows, confirmText, applyMessage,
 } from '../lib/kamFeedbackCsv.mjs';
 
 const pending = (over) => ({ issue_id: 'CB-1', kam_feedback_status: 'Pending', issue_status: 'Open', row_version: 1, is_archived: false, zone: 'ISD', route_hub: true, ...over });
@@ -127,4 +127,13 @@ test('groups: one patch per outcome, issue status and row version, with matching
   ]);
   assert.equal(auditRows(g('D'), ['D'], 'admin@cb.com').length, 1);
   assert.equal(auditRows(g('A'), [], 'admin@cb.com').length, 0); // nothing changed, nothing audited
+});
+
+test('messages for the panel: confirm text and the result line', () => {
+  assert.equal(confirmText({ toUpdate: 1200, willClose: 950 }),
+    'Set KAM feedback on 1,200 issues? 950 of them will be closed. Each change is written to the audit log and queued for the hub sheets.');
+  const clean = { updated: 1200, closed: 950, sheet_jobs: 1190, no_sheet: 0, failed: [], audit_error: null, queue_error: null };
+  assert.equal(applyMessage(clean), 'Updated 1,200 issues, 950 closed, 1,190 hub sheet rows queued. The sheets update over the next few minutes.');
+  assert.equal(applyMessage({ ...clean, no_sheet: 10, failed: [{ issue_id: 'CB-1' }, { issue_id: 'CB-2' }], audit_error: 'audit down', queue_error: 'queue down' }),
+    'Updated 1,200 issues, 950 closed, 1,190 hub sheet rows queued, 10 have no hub sheet row, 2 not updated. The sheets update over the next few minutes. Audit log error: audit down. Sheet queue error: queue down.');
 });
