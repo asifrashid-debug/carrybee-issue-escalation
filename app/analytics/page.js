@@ -81,8 +81,8 @@ export default function Analytics() {
           <Panel icon="sla" tone="amber" title="Ageing of open cases" subtitle="Whole days since submission · open issues only">
             {k.open === 0 ? <div className="empty">No open cases</div> : <Fit render={(w) => bars({ w, h: 210, items: data.ageing.map((a, i) => ({ label: a.label, value: a.count, color: ['#00C98D', '#FFCC00', '#FF5470'][i] })) })} />}
           </Panel>
-          <Panel icon="feedback" tone="green" title="Feedback outcomes" subtitle={`Share of Closed issues · ${fmtN(data.feedbackOutcomes.closed)} closed`}>
-            {data.feedbackOutcomes.closed === 0 ? <div className="empty">No closed cases yet</div> : (
+          <Panel icon="feedback" tone="green" title="Feedback outcomes" subtitle={`Share of all issues in the cohort · ${fmtN(data.feedbackOutcomes.given)} of ${fmtN(data.feedbackOutcomes.total)} have feedback`}>
+            {data.feedbackOutcomes.total === 0 ? <div className="empty">No issues in this range</div> : (
               <div className="an-distribution">
                 <Html html={donut({ segments: fbSegs, center: fmtPct(data.feedbackOutcomes.items.find((f) => f.label === 'Resolved')?.pct), sub: 'resolved', size: 156, stroke: 19 })} />
                 <div className="stack" style={{ gap: 9, flex: '1 1 190px', minWidth: 0 }}>

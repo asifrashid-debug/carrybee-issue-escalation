@@ -20,27 +20,35 @@ test('ageing buckets count open cases by whole days since submission', () => {
   assert.equal(ageing.reduce((n, a) => n + a.count, 0), kpi.open);
 });
 
-test('feedback outcomes are shares of closed cases, with no-feedback as the remainder', () => {
+test('feedback outcomes are shares of every issue in the cohort, with no-feedback as the remainder', () => {
   const escalations = [
     row({ issue_status: 'Closed', kam_feedback_status: 'Resolved' }),
     row({ issue_status: 'Closed', kam_feedback_status: 'Resolved' }),
-    row({ issue_status: 'Closed', kam_feedback_status: 'Not Resolved' }),
-    row({ issue_status: 'Closed', kam_feedback_status: 'Pending' }),
-    row({ issue_status: 'Open', kam_feedback_status: 'Resolved' }), // open: ignored
+    row({ issue_status: 'Open', kam_feedback_status: 'Not Resolved' }),      // stays Open in the tracker
+    row({ issue_status: 'Reopened', kam_feedback_status: 'Not Resolved' }),
+    row({ issue_status: 'Open', kam_feedback_status: 'Improper Remarks' }),
+    row({ issue_status: 'Open', kam_feedback_status: 'Pending' }),
+    row({ issue_status: 'Open' }),                                           // no status at all
+    row({ issue_status: 'Open', kam_feedback_status: 'Resolved' }),          // Resolved but not closed: still counted
   ];
   const { feedbackOutcomes } = computeAnalytics({ escalations, now });
-  assert.equal(feedbackOutcomes.closed, 4);
+  assert.equal(feedbackOutcomes.total, 8);
+  assert.equal(feedbackOutcomes.given, 6);
   const byLabel = Object.fromEntries(feedbackOutcomes.items.map((i) => [i.label, i]));
-  assert.equal(byLabel['Resolved'].count, 2);
-  assert.equal(byLabel['Resolved'].pct, 50);
+  assert.equal(byLabel['Resolved'].count, 3);
+  assert.equal(byLabel['Resolved'].pct, 37.5);
+  assert.equal(byLabel['Not Resolved'].count, 2);
   assert.equal(byLabel['Not Resolved'].pct, 25);
-  assert.equal(byLabel['Improper Remarks'].count, 0);
-  assert.equal(byLabel['No feedback yet'].count, 1);
+  assert.equal(byLabel['Improper Remarks'].count, 1);
+  assert.equal(byLabel['Not executed as requested'].count, 0);
+  assert.equal(byLabel['No feedback yet'].count, 2);
   assert.equal(byLabel['No feedback yet'].pct, 25);
+  assert.equal(feedbackOutcomes.items.reduce((n, i) => n + i.count, 0), feedbackOutcomes.total);
 });
 
-test('no closed cases gives null shares, not a division error', () => {
-  const { feedbackOutcomes } = computeAnalytics({ escalations: [row({})], now });
-  assert.equal(feedbackOutcomes.closed, 0);
+test('an empty cohort gives null shares, not a division error', () => {
+  const { feedbackOutcomes } = computeAnalytics({ escalations: [], now });
+  assert.equal(feedbackOutcomes.total, 0);
+  assert.equal(feedbackOutcomes.given, 0);
   assert.ok(feedbackOutcomes.items.every((i) => i.pct === null));
 });

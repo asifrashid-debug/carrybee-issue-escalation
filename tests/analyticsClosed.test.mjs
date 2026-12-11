@@ -17,16 +17,18 @@ test('funnel Resolved counts ops Resolved or Closed issues', () => {
   assert.equal(r.kpi.closed, 1);
 });
 
-test('feedback outcomes read kam_feedback_status of closed issues', () => {
+test('feedback outcomes read kam_feedback_status of every issue, open or closed', () => {
   const rows = [
     { ...base, issue_id: 'A', issue_status: 'Closed', kam_feedback_status: 'Resolved' },
-    { ...base, issue_id: 'B', issue_status: 'Closed', kam_feedback_status: 'Not Resolved' },
+    { ...base, issue_id: 'B', issue_status: 'Open', kam_feedback_status: 'Not Resolved' },
     { ...base, issue_id: 'C', issue_status: 'Open', kam_feedback_status: 'Resolved' },
+    { ...base, issue_id: 'D', issue_status: 'Open' }, // Pending
   ];
   const r = computeAnalytics({ escalations: rows, now });
   const item = (l) => r.feedbackOutcomes.items.find((i) => i.label === l);
-  assert.equal(r.feedbackOutcomes.closed, 2);
-  assert.equal(item('Resolved').count, 1);
+  assert.equal(r.feedbackOutcomes.total, 4);
+  assert.equal(r.feedbackOutcomes.given, 3);
+  assert.equal(item('Resolved').count, 2);
   assert.equal(item('Not Resolved').count, 1);
-  assert.equal(item('No feedback yet').count, 0);
+  assert.equal(item('No feedback yet').count, 1);
 });
