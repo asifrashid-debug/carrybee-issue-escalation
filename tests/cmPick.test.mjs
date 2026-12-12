@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { planCmPick, canBulkPick } from '../lib/cmPick.mjs';
+import { planCmPick, canBulkPick, cmPickButtonState } from '../lib/cmPick.mjs';
 import { canPick } from '../lib/roles.js';
 import { CARD_COLUMNS } from '../lib/escalationCardColumns.mjs';
 
@@ -66,4 +66,17 @@ test('single and bulk routes share the rule and only write an unpicked row', () 
   }
   assert.match(bulk, /canBulkPick\(session\)/);
   assert.match(bulk, /isVisible\(scope, cur\)/);
+});
+
+test('row button: open until picked, then stays as a disabled picked button for the same people', () => {
+  assert.equal(cmPickButtonState(member, esc()), 'open');
+  assert.equal(cmPickButtonState(member, esc({ business_pick_time: NOW })), 'picked');
+  assert.equal(cmPickButtonState(lead, esc({ business_pick_time: NOW })), 'picked');
+  assert.equal(cmPickButtonState(otherMember, esc()), null);
+  assert.equal(cmPickButtonState(otherMember, esc({ business_pick_time: NOW })), null);
+  assert.equal(cmPickButtonState({ role: 'team_lead', email: 'tl@carrybee.com' }, esc()), null);
+  assert.equal(cmPickButtonState(member, esc({ cm_assigned: false })), null);
+  const btn = read('components/CmPickButton.js');
+  assert.match(btn, /disabled=\{busy \|\| locked\}/);
+  assert.match(btn, /setDone\(true\)/);
 });
