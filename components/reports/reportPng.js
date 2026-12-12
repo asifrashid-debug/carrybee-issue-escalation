@@ -524,7 +524,7 @@ export function opsKamReportPng({ report, league, sourceLabel, rangeText, genera
     let y = pageHeader(ctx, 28, { icon: 'kam', tone: 'amber', title: 'Ops-KAM report', rangeText, scopeText: allSources ? 'All sources (HUB, IR, Central Sort, TNL)' : `Source: ${sourceLabel}`, generatedAt });
 
     const segs = report.total === 0 ? [{ t: `No ops issues in this range${allSources ? '' : ` for ${sourceLabel}`}.` }] : [
-      { t: 'KAMs picked ' }, { t: fmtPct(o.picked.pct), b: true }, { t: ` of ${fmtN(report.total)} ${allSources ? '' : `${sourceLabel} `}issues, with a median pick of ` }, { t: mins(o.medianPickMins), b: true },
+      { t: 'KAMs picked ' }, { t: fmtPct(o.picked.pct), b: true }, { t: ` of ${fmtN(o.due)} ${allSources ? '' : `${sourceLabel} `}issues due, with a median pick of ` }, { t: mins(o.medianPickMins), b: true },
       ...(o.medianPickMins == null ? [] : o.medianPickMins <= PICK_WINDOW_MIN ? [{ t: ` (inside the ${PICK_WINDOW_MIN}-minute target)` }] : [{ t: ' (' }, { t: `over the ${PICK_WINDOW_MIN}-minute target`, b: true, color: C.bad }, { t: ')' }]),
       { t: '. ' }, { t: fmtPct(o.closed.pct), b: true }, { t: ' are closed.' },
       ...(st.raised > 0 ? [{ t: ' ' }, { t: `${fmtN(st.raised)} still wait to be picked`, b: true, color: C.bad }, { t: `${slowZone && report.zones.length > 1 ? `; ${slowZone.zone} picks slowest at ${mins(slowZone.medianPickMins)}` : ''}.` }] : []),
