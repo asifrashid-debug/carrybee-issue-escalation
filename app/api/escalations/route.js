@@ -243,11 +243,14 @@ export async function POST(req) {
     return NextResponse.json({ error: 'Channel must be KAM or MX.' }, { status: 400 });
   }
   const isKam = body.channel === 'KAM';
-  // Validation AC-03. KAM form has no merchant box, so the Consignment ID is required there.
-  if (isKam && !body.consignment_id?.trim()) {
+  // KAM Pickup Request opens the merchant box (like the MX form), so there the Consignment ID is
+  // optional: with no Consignment ID the merchant (a business ID or a name) must be given.
+  const kamPickup = isKam && body.issue_category === 'Pickup Request';
+  // Validation AC-03. KAM form outside Pickup Request has no merchant box, so the Consignment ID is required there.
+  if (isKam && !kamPickup && !body.consignment_id?.trim()) {
     return NextResponse.json({ error: 'Consignment ID is required for KAM issues.' }, { status: 400 });
   }
-  if (!isKam && !body.consignment_id?.trim() && !body.merchant_name?.trim()) {
+  if ((!isKam || kamPickup) && !body.consignment_id?.trim() && !body.merchant_name?.trim()) {
     return NextResponse.json({ error: 'Consignment ID and Merchant Name cannot both be empty. Provide at least one.' }, { status: 400 });
   }
   if (!body.issue_details || body.issue_details.trim().length < 20) {
@@ -281,12 +284,23 @@ export async function POST(req) {
   // Priority is set by the sub category's issue type (Critical P1, Urgent P2, Regular P3). Client value is ignored.
   const priority_scale = priorityForIssueType(pair.issue_type);
   if (!priority_scale) return NextResponse.json({ error: 'This sub category has no priority set. Contact admin.' }, { status: 400 });
-  // Business (MX only): a business ID or name is resolved to the business name and its KAM. No match -> 'CM'.
+  // Business (MX, and KAM Pickup Request): a business ID or name is resolved against the business
+  // master ("the funnel"). MX: the KAM comes from the business (no match -> 'CM'). KAM Pickup
+  // Request: the KAM stays the signed-in account; a matching business ID becomes the business
+  // name, and free text is saved as typed (the KAM inputs the merchant by hand when there is no match).
   let merchant_name = body.merchant_name?.trim() || null;
   let kam_name = null; // KAM form: set from the signed-in account below. MX form: from the business.
   if (isKam) {
-    merchant_name = null; // KAM form does not capture a merchant
+    if (!kamPickup) merchant_name = null; // only Pickup Request captures a merchant on the KAM form
     kam_name = (session.display_name || '').trim() || session.email; // stored account name (users_roles.display_name)
+    if (kamPickup && merchant_name) {
+      try {
+        const biz = await lookupBusiness(sb, merchant_name);
+        if (biz.found) merchant_name = biz.business_name;
+      } catch (e) {
+        return NextResponse.json({ error: 'Business lookup failed. Try again.' }, { status: 500 });
+      }
+    }
   } else {
     try {
       const biz = await lookupBusiness(sb, body.merchant_name);
