@@ -1,4 +1,4 @@
-# CarryBee Hive to Tracker (Chrome extension, v1.6.0)
+# CarryBee Hive to Tracker (Chrome extension, v1.7.0)
 
 When a Consignment ID is entered on the tracker's KAM or MX intake form, the extension:
 
@@ -11,6 +11,15 @@ The lookup is automatic. There is no button to press. The Hive tab stays open (p
 
 The extension never reads or stores your Hive login token.
 
+## What is new in 1.7.0 (Pickup Request)
+
+- **Pickup Request category → Pickup hub.** When the form's Issue Category is **Pickup Request**, the Concern Hub is filled from the parcel's pickup hub (FMH lookup), whatever the sub category, and even before a sub category is chosen.
+- **Mode from the form, not the hint text.** The tracker now puts the lookup mode on the form (`<form data-cb-lookup-mode="fmh|lmh|">`). 1.6.0 read the "Set by the sub category:" hint, which the redesigned form no longer shows, so its auto-fill always used the Last Mile hub. Older tracker builds still fall back to the hint (both spellings).
+- **Mode change re-runs the lookup.** Choosing Pickup Request (or an LMH / FMH sub category) after the Consignment ID was looked up searches again with the new mode. The 10-minute cache per mode keeps this quick.
+- **Merchant on the KAM form.** The KAM form shows a Merchant box for Pickup Request; the extension fills it from Hive's Business Info, as on the MX form.
+
+Reload the extension in `chrome://extensions` after updating the folder.
+
 ## What is new in 1.6.0 (LMH / FMH)
 
 Sub categories routed to **LMH** (Last Mile hub) or **FMH** (Pickup hub) now get their own lookup:
@@ -21,7 +30,7 @@ Sub categories routed to **LMH** (Last Mile hub) or **FMH** (Pickup hub) now get
 | FMH | the row's `Pickup:` line, else the order record's pickup hub | Pickup info: pickup hub, last mile hub, order status |
 | everything else (HUB, IR, Central Sort, TNL, free) | the row's `LMH:` line, as before | — |
 
-The mode is read from the tracker form itself (the "Set by the sub category: LMH/FMH" note under the hub field), so it always matches the sub category you selected. Changing the sub category after the ID was filled re-runs the lookup with the new mode. Mode lookups also read the order record from Hive's data endpoint, so the info line can show the live order status even when the All Orders row does not carry it.
+The mode is read from the tracker form itself (since 1.7.0 the form's `data-cb-lookup-mode` attribute), so it always matches the category and sub category you selected. Changing the sub category after the ID was filled re-runs the lookup with the new mode. Mode lookups also read the order record from Hive's data endpoint, so the info line can show the live order status even when the All Orders row does not carry it.
 
 The info is plain text under the fields — it is never written into the form.
 
@@ -71,7 +80,7 @@ Each tracker issue card gets a **Status** button (left of the Open column). Clic
 
 | File | What it does |
 | --- | --- |
-| `manifest.json` | Extension manifest (MV3), version 1.6.0 |
+| `manifest.json` | Extension manifest (MV3), version 1.7.0 |
 | `background.js` | Service worker: pinned Hive tab, lookup queue, mode-aware merge, caching |
 | `mode-merge.js` | Pure helpers: combine the row search and the order record per mode (testable) |
 | `hive-content.js` | On Hive: types the ID into the filter and finds the matching row |

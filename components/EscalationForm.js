@@ -12,7 +12,7 @@ import {
 } from '../lib/hubLookup.mjs';
 import { priorityForIssueType } from '../lib/priority';
 import { formatDhaka } from '../lib/time';
-import { lockedBox, lookupModeFor, routesForCategory, zoneSlaDays, NO_ROUTES } from '../lib/categoryRouting.mjs';
+import { lockedBox, lookupModeFor, routesForCategory, zoneSlaDays, NO_ROUTES, kamTakesMerchant, kamParcelError } from '../lib/categoryRouting.mjs';
 import { consignmentHubError } from '../lib/reescalationIdentity.mjs';
 
 const CM = 'CM';
@@ -67,10 +67,12 @@ export default function EscalationForm({ channel }) {
     });
   }, []);
 
-  // MX: resolve the business ID or name typed in the merchant box (debounced, stale responses ignored).
+  // The merchant box: always on the MX form; on the KAM form only for the Pickup Request category.
+  const showMerchant = !isKam || kamTakesMerchant(form.issue_category);
+  // Resolve the business ID or name typed in the merchant box (debounced, stale responses ignored).
   const merchantQ = form.merchant_name.trim();
   useEffect(() => {
-    if (isKam || !merchantQ) { setBiz(null); return undefined; }
+    if (!showMerchant || !merchantQ) { setBiz(null); return undefined; }
     let cancelled = false;
     const t = setTimeout(() => {
       fetch(`/api/business/lookup?q=${encodeURIComponent(merchantQ)}`, { cache: 'no-store' })
@@ -86,7 +88,7 @@ export default function EscalationForm({ channel }) {
         .catch(() => {});
     }, 350);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [merchantQ, isKam]);
+  }, [merchantQ, showMerchant]);
 
   // One list for every box: the requester list (category_master, 28 Nov Category List).
   const catRows = masters.categories.filter((c) => c.side === 'requester');
@@ -96,9 +98,10 @@ export default function EscalationForm({ channel }) {
   const priority = subRow ? priorityForIssueType(subRow.issue_type) : null;
   // HUB, IR, Central Sort or TNL sub category: that box is ticked and locked. Tech, Accounts, KAM: the responder ticks.
   const lock = subRow ? lockedBox(subRow.routing_sheet) : null;
-  // LMH sub category: the extension looks up Last Mile in Hive; FMH: the Pickup hub. Everything
-  // else (including HUB) keeps the plain current-hub lookup.
-  const lookupMode = lookupModeFor(subRow?.routing_sheet);
+  // LMH sub category: the extension looks up Last Mile in Hive; FMH: the Pickup hub. The Pickup
+  // Request category always uses the Pickup hub. Everything else (including HUB) keeps the plain
+  // current-hub lookup.
+  const lookupMode = lookupModeFor(subRow?.routing_sheet, form.issue_category);
   const hubOptions = useMemo(() => masters.hubs.map((h) => ({ value: h.hub_name, label: h.hub_name, hint: `${h.zone} · ${h.division || '—'}` })), [masters.hubs]);
   const hub = masters.hubs.find((h) => h.hub_name === form.concern_hub);
   const bizNow = biz && biz.q === merchantQ ? biz : null;
@@ -123,7 +126,10 @@ export default function EscalationForm({ channel }) {
   }
 
   function chooseCategory(v) {
-    setForm((f) => ({ ...f, issue_category: v, issue_sub_category: '' }));
+    // KAM: leaving Pickup Request hides the merchant box, so its value is dropped (never sent hidden).
+    const dropMerchant = isKam && !kamTakesMerchant(v);
+    setForm((f) => ({ ...f, issue_category: v, issue_sub_category: '', ...(dropMerchant ? { merchant_name: '' } : {}) }));
+    if (dropMerchant) setBiz(null);
     if (lock) setRoutes(NO_ROUTES);
   }
 
@@ -214,6 +220,9 @@ export default function EscalationForm({ channel }) {
     const parcel = consRef.current;
     if (!parcel || !isValidParcelId(parcel) || lastLookup.current !== parcel) return;
     if (isMobileAgent(navigator.userAgent, navigator.platform, navigator.maxTouchPoints)) return;
+    // A hub auto-filled for the previous mode (for example the Last Mile hub before Pickup Request
+    // was chosen) is dropped, so it cannot be submitted if the new lookup finds no hub.
+    if (hubAuto) { set('concern_hub', ''); setHubAuto(null); }
     findHub(parcel);
   }, [lookupMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -248,12 +257,12 @@ export default function EscalationForm({ channel }) {
     const identityError = consignmentHubError(form.consignment_id, form.concern_hub);
     if (identityError) { setErr(identityError); return; }
     if (!form.issue_category || !form.issue_sub_category) { setErr('Select an Issue Category and Sub Category.'); return; }
-    if (isKam && !form.consignment_id.trim()) { setErr('Consignment ID is required.'); return; }
+    if (isKam) { const kamErr = kamParcelError(form.issue_category, form.consignment_id, form.merchant_name); if (kamErr) { setErr(kamErr); return; } }
     if (!isKam && !form.consignment_id.trim() && !form.merchant_name.trim()) { setErr('Consignment ID and Merchant name cannot both be empty. Provide at least one.'); return; }
     if (form.issue_details.trim().length < 20) { setErr('Issue Details must be at least 20 characters.'); return; }
     // Zone and KAM are set by the server. The KAM name comes from the signed-in account; MX form sends the merchant only.
     const body = { channel, email: form.email, consignment_id: form.consignment_id, concern_hub: form.concern_hub, issue_category: form.issue_category, issue_sub_category: form.issue_sub_category, issue_details: form.issue_details };
-    if (!isKam) body.merchant_name = form.merchant_name;
+    if (showMerchant) body.merchant_name = form.merchant_name;
     body.route_hub = routes.hub; body.route_ir = routes.ir; body.route_central_sort = routes.central_sort; body.route_tnl = routes.tnl; if (routes.ir) body.mail_subject = mailSubject;
     setBusy(true);
     const res = await fetch('/api/escalations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -273,7 +282,7 @@ export default function EscalationForm({ channel }) {
   const sentTo = ROUTE_CARDS.filter((r) => routes[r.key]).map((r) => r.label).join(', ');
   const slaDays = subRow && hub ? zoneSlaDays(subRow, hub.zone) : null;
   const slaText = subRow && hub ? (slaDays ? `${slaDays} day${slaDays === 1 ? '' : 's'} · ${hub.zone}` : `Default 3 days · ${hub.zone}`) : '';
-  const parcelDone = !!hub && (isKam ? parcelOk : (!!form.consignment_id.trim() ? parcelOk : !!merchantQ));
+  const parcelDone = !!hub && (!showMerchant ? parcelOk : (!!form.consignment_id.trim() ? parcelOk : !!merchantQ));
   const steps = [
     { title: 'Parcel', done: parcelDone, note: parcelDone ? form.concern_hub : 'Consignment and hub' },
     { title: 'Route', done: anyRoute, note: lock ? 'Set by sub-category' : anyRoute ? sentTo : 'Tick one or more' },
@@ -325,15 +334,16 @@ export default function EscalationForm({ channel }) {
         </div>
       )}
 
-      <form id="escalation-form" onSubmit={submit} noValidate>
-        <Section n={1} icon="parcel" tone="amber" title="Parcel" hint={isKam ? null : 'Give a Consignment ID, a merchant, or both.'}>
+      {/* data-cb-lookup-mode tells the CarryBee Hive extension which hub to fill (fmh = Pickup hub, lmh = Last Mile). */}
+      <form id="escalation-form" onSubmit={submit} noValidate data-cb-lookup-mode={lookupMode || ''}>
+        <Section n={1} icon="parcel" tone="amber" title="Parcel" hint={showMerchant ? 'Give a Consignment ID, a merchant, or both.' : null}>
           <div className="rf-grid">
             <div>
-              <label className="flabel" htmlFor="consignment-id">Consignment ID {isKam && <i className="rf-req">*</i>}</label>
+              <label className="flabel" htmlFor="consignment-id">Consignment ID {!showMerchant && <i className="rf-req">*</i>}</label>
               <div className={`fctl rf-mono${hubLookup.state === 'found' && hubAuto ? ' rf-ok' : ''}`}><input id="consignment-id" value={form.consignment_id} onChange={(e) => onConsignmentChange(e.target.value)} placeholder="e.g. CB-2026110899" aria-describedby="hub-find-hint" autoComplete="off" /></div>
               <div id="hub-find-hint" className="hint">{findHint || 'Formats: CB-2026110845 or 10948271'}</div>
             </div>
-            {!isKam && (
+            {showMerchant && (
               <div>
                 <label className="flabel" htmlFor="merchant-name">Merchant name or business ID</label>
                 <div className="fctl"><input id="merchant-name" value={form.merchant_name} onChange={(e) => set('merchant_name', e.target.value)} placeholder="Type a business ID or name" autoComplete="off" /></div>
@@ -341,7 +351,7 @@ export default function EscalationForm({ channel }) {
                   <div className="hint">
                     {!bizNow && 'Looking up business…'}
                     {bizNow?.found && <>Business <b style={{ color: 'var(--ink)' }}>{bizNow.business_name}</b> · KAM <b style={{ color: 'var(--ink)' }}>{bizNow.kam_name}</b></>}
-                    {bizNow && !bizNow.found && <>No business match{bizNow.input_type === 'ambiguous' ? ' (more than one business has this name)' : ''}. The KAM will be <b style={{ color: 'var(--ink)' }}>CM</b>.</>}
+                    {bizNow && !bizNow.found && <>No business match{bizNow.input_type === 'ambiguous' ? ' (more than one business has this name)' : ''}. {isKam ? 'The merchant is saved as typed.' : <>The KAM will be <b style={{ color: 'var(--ink)' }}>CM</b>.</>}</>}
                   </div>
                 )}
               </div>

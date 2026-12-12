@@ -2,12 +2,14 @@
 // (no page reload), so this script watches the page and attaches whenever the form appears.
 // Fully automatic: when a Consignment ID is typed or pasted (at least 8 characters, then a short pause,
 // or at once on paste), it asks the background worker for the Hive row, then fills:
-//   MX form: Merchant name  <- Business Info (first line)
-//   KAM + MX: Concern Hub   <- mode-aware: for a sub category locked to LMH the row's LMH hub,
-//                              for FMH the pickup hub, else the row's LMH hub (the default).
-// Mode comes from the form's own routing hint ("Set by the sub category: LMH/FMH"), so it always
-// matches what the tracker will lock the box to. Mode lookups also return an info block, shown
-// as a small plain-text line under the fields.
+//   Merchant name  <- Business Info (first line), whenever the form shows a merchant box
+//                     (always on MX; on KAM for the Pickup Request category)
+//   Concern Hub    <- mode-aware: LMH -> the row's LMH hub, FMH (and the Pickup Request category)
+//                     -> the pickup hub, else the row's LMH hub (the default).
+// Mode comes from the form's data-cb-lookup-mode attribute (set by the tracker from the category and
+// sub category), so it always matches the tracker. When the mode changes for an ID already looked
+// up, the lookup runs again. Mode lookups also return an info block, shown as a small plain-text
+// line under the fields.
 // The page's "Find current hub in Hive" button talks to this script with window.postMessage
 // (bridge at the bottom) and carries the mode itself; replies carry { hub, info } or { error }.
 (function () {
@@ -30,15 +32,22 @@
     'extension-error': 'The Hive helper hit an error. Reload the extension and try again.'
   };
 
-  // The mode for this form right now, read from the tracker's own routing hint under the hub
-  // field: "Set by the sub category: <b>LMH</b>" (or FMH). Everything else is a plain lookup.
+  // The mode for this form right now. The tracker puts it on the form as data-cb-lookup-mode
+  // ('fmh', 'lmh' or empty). Older tracker builds without the attribute: read the routing hint
+  // ("Set by the sub category: LMH" / "Set by the sub-category: FMH. ..."). Else a plain lookup.
   function domLookupMode() {
+    var form = document.querySelector('form[data-cb-lookup-mode]');
+    if (form) {
+      var a = (form.getAttribute('data-cb-lookup-mode') || '').trim().toLowerCase();
+      return a === 'lmh' || a === 'fmh' ? a : null;
+    }
     var hints = document.querySelectorAll('.hint');
     for (var i = 0; i < hints.length; i++) {
       var t = (hints[i].textContent || '').trim();
-      if (t.indexOf('Set by the sub category:') !== 0) continue;
+      var m = /^Set by the sub[ -]category:\s*([A-Za-z]+)/.exec(t);
+      if (!m) continue;
       var b = hints[i].querySelector('b');
-      var v = ((b ? b.textContent : t) || '').trim().toUpperCase();
+      var v = ((b ? b.textContent : m[1]) || '').trim().toUpperCase();
       if (v === 'LMH') return 'lmh';
       if (v === 'FMH') return 'fmh';
       return null;
@@ -92,6 +101,7 @@
 
   var attachedTo = null;
   var attachedPath = null;
+  var modeTick = null;   // the attached form's "did the mode change?" check, run by the attach loop
 
   function attach() {
     if (!isFormPath()) {
@@ -99,18 +109,21 @@
       if (stale) stale.remove();
       attachedTo = null;
       attachedPath = null;
+      modeTick = null;
       return;
     }
     var consInput = labelInput('Consignment ID');
-    if (!consInput || (consInput === attachedTo && location.pathname === attachedPath)) return;
+    if (consInput && consInput === attachedTo && location.pathname === attachedPath) {
+      if (modeTick) modeTick();
+      return;
+    }
+    if (!consInput) return;
     attachedTo = consInput;
     attachedPath = location.pathname;
 
     var old = document.querySelector('[' + TAG + ']');
     if (old) old.remove();
 
-    var isMX = location.pathname.indexOf('/mx/new') === 0;
-    var merchantInput = isMX ? labelInput('Merchant name') : null;
     var hubInput = labelInput('Concern Hub');
 
     var holder = consInput.closest('.fctl') || consInput.parentElement;
@@ -130,6 +143,7 @@
 
     var busy = false;      // a Hive lookup is running
     var lastId = '';       // the ID most recently searched (not searched again unless it changes)
+    var lastMode = null;   // the mode that search used (a new mode searches the same ID again)
     var pendingId = '';    // an ID typed while a lookup was running; searched next
     var failed = false;    // the last lookup failed; focusing the field allows a retry
     var timer = null;
@@ -158,10 +172,11 @@
     function run(id) {
       if (!id || id.length < MIN_LEN) return;
       if (busy) { pendingId = id; return; }
-      if (id === lastId) return;
-      lastId = id;
-      busy = true;
       var mode = domLookupMode();
+      if (id === lastId && mode === lastMode) return;
+      lastId = id;
+      lastMode = mode;
+      busy = true;
       say('Searching Hive for ' + id + (mode ? ' (' + mode.toUpperCase() + ')' : '') + '…', false);
 
       var msg = { type: 'LOOKUP_HIVE', consignmentId: id };
@@ -188,6 +203,8 @@
           failed = false;
           showInfo(res.info);
           var done = [];
+          // Looked up now: the KAM form shows its merchant box only for the Pickup Request category.
+          var merchantInput = labelInput('Merchant name');
           if (merchantInput && res.merchant) {
             setNative(merchantInput, res.merchant);
             done.push('merchant: ' + res.merchant);
@@ -239,6 +256,15 @@
     consInput.addEventListener('focus', function () {
       if (failed) { lastId = ''; failed = false; }
     });
+
+    // Choosing the Pickup Request category (or an LMH / FMH sub category) after the ID was looked
+    // up changes the mode: look the same ID up again so the right hub (and merchant box) is filled.
+    modeTick = function () {
+      if (busy || !lastId) return;
+      var id = consInput.value.trim();
+      if (id !== lastId || id.length < MIN_LEN) return;
+      if (domLookupMode() !== lastMode) run(id);
+    };
   }
 
   // ---- Page bridge for the escalation form's "Find current hub in Hive" button ----
