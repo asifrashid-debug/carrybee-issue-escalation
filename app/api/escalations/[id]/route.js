@@ -5,10 +5,12 @@ import { isHubRole, HUB_BLOCKED_MESSAGE, LAYER_BLOCKED_MESSAGE } from '../../../
 import { completionBlock } from '../../../../lib/finalResponse';
 import { requireUser } from '../../../../lib/session';
 import { loadScope, isVisible } from '../../../../lib/visibility';
+import { isViewOnlyFor, VIEW_ONLY_MESSAGE } from '../../../../lib/roles';
 import { priorityForIssueType } from '../../../../lib/priority';
 import { feedbackWriteBlock, feedbackView, isResolvedFeedback } from '../../../../lib/feedback';
 import { pickBlock, pickView } from '../../../../lib/pickSla';
 import { indexCategories, resolutionCheck } from '../../../../lib/categorySla';
+import { editFieldsBlock, changesFields, OPS_EDIT_FIELDS } from '../../../../lib/roles';
 export const dynamic = 'force-dynamic';
 const LAYER_FIELDS = ['layer1_response','layer2_response','layer3_response'];
 const OPS_FIELDS = [...LAYER_FIELDS,'ops_issue_status','remarks','regional_lead','division','ops_status','validation','ops_category'];
@@ -25,12 +27,19 @@ export async function PATCH(req, ctx) {
   const { data: cur, error: e1 } = await sb.from('escalations').select('*').eq('issue_id', id).single();
   if (e1) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!isVisible(await loadScope(sb, session), cur)) return NextResponse.json({ error: 'Not found' }, { status: 404 }); // not visible to this viewer
+  if (isViewOnlyFor(session, cur)) return NextResponse.json({ error: VIEW_ONLY_MESSAGE }, { status: 403 }); // MX: view only on others' issues
   // Hub layer responses come only from the hub response sheet (webhook), for every role.
   if (LAYER_FIELDS.some((f) => body[f] !== undefined)) return NextResponse.json({ error: LAYER_BLOCKED_MESSAGE }, { status: 403 });
   // Final Response comes only from the hub response sheet, like the layer responses.
   if (body.final_response !== undefined) return NextResponse.json({ error: 'Final Response is entered in the hub response sheet only.' }, { status: 403 });
   const touchesOps = OPS_FIELDS.some((f) => body[f] !== undefined) || body.ops_issue_status === 'Picked';
   if (touchesOps && isHubRole(session.role)) return NextResponse.json({ error: HUB_BLOCKED_MESSAGE }, { status: 403 });
+  // Seeing an issue does not allow changing it: ops fields, details and status each have their own rule (lib/roles.js).
+  const opsRequester = changesFields(body, cur, OPS_EDIT_FIELDS)
+    ? (await sb.from('users_roles').select('email, role, teams').eq('email', cur.email).eq('is_active', true).maybeSingle()).data
+    : null;
+  const editBlocked = editFieldsBlock(session, cur, opsRequester, body);
+  if (editBlocked) return NextResponse.json({ error: editBlocked.error }, { status: editBlocked.status });
   const patch = {};
   const audits = [];
   const nowIso = new Date().toISOString();

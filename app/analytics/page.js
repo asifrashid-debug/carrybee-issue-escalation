@@ -9,6 +9,7 @@ import Fit from '../../components/cw/Fit';
 import { fmtN, fmtH, fmtPct } from '../../components/cw/format';
 import { formatDhaka } from '../../lib/time';
 import DivisionHeatMap from '../../components/DivisionHeatMap';
+import { PageTitle } from '../../components/cw/Tile';
 import {
   AnalyticsKpis, Panel, Rate, RuleScorecard, TrendPanel, DistributionPanel,
   AttentionPanel, SimpleTable,
@@ -26,7 +27,7 @@ export default function Analytics() {
   if (!data) {
     return (
       <div>
-        <div className="ph"><div><div className="kicker">{`Analytics · ${rangeLabel(range)}`}</div><h1>Escalation analytics</h1><p className="sub">Rule-first reporting for the issues in your Tracker scope</p></div><DateRangeFilter /></div>
+        <div className="ph"><PageTitle icon="trend" tone="violet" kicker={`Analytics · ${rangeLabel(range)}`} title="Escalation analytics" sub="Rule-first reporting for the issues in your Tracker scope" /><DateRangeFilter /></div>
         {error ? <div className="box box-bad" role="alert"><b>Could not load data.</b> {error}</div> : <div className="empty">{loading ? 'Loading live data…' : 'Waiting for data'}</div>}
       </div>
     );
@@ -48,11 +49,7 @@ export default function Analytics() {
   return (
     <div>
       <div className="ph">
-        <div>
-          <div className="kicker">{`Analytics · ${rangeLabel(range)}`}</div>
-          <h1>Escalation analytics</h1>
-          <p className="sub">{`Issues raised ${rangePhrase(range)} · same visibility as the Tracker${busiest?.total ? ` · busiest zone ${busiest.zone}` : ''}`}</p>
-        </div>
+        <PageTitle icon="trend" tone="violet" kicker={`Analytics · ${rangeLabel(range)}`} title="Escalation analytics" sub={`Issues raised ${rangePhrase(range)} · same visibility as the Tracker${busiest?.total ? ` · busiest zone ${busiest.zone}` : ''}`} />
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           <DateRangeFilter />
           <button type="button" className="btn" onClick={reload} disabled={loading} aria-label="Refresh analytics">{loading ? 'Refreshing…' : 'Refresh'}</button>
@@ -81,11 +78,11 @@ export default function Analytics() {
         ]} /></div>
 
         <div className="grid g2 mt">
-          <Panel title="Ageing of open cases" subtitle="Whole days since submission · open issues only">
+          <Panel icon="sla" tone="amber" title="Ageing of open cases" subtitle="Whole days since submission · open issues only">
             {k.open === 0 ? <div className="empty">No open cases</div> : <Fit render={(w) => bars({ w, h: 210, items: data.ageing.map((a, i) => ({ label: a.label, value: a.count, color: ['#00C98D', '#FFCC00', '#FF5470'][i] })) })} />}
           </Panel>
-          <Panel title="Feedback outcomes" subtitle={`Share of Closed issues · ${fmtN(data.feedbackOutcomes.closed)} closed`}>
-            {data.feedbackOutcomes.closed === 0 ? <div className="empty">No closed cases yet</div> : (
+          <Panel icon="feedback" tone="green" title="Feedback outcomes" subtitle={`Share of all issues in the cohort · ${fmtN(data.feedbackOutcomes.given)} of ${fmtN(data.feedbackOutcomes.total)} have feedback`}>
+            {data.feedbackOutcomes.total === 0 ? <div className="empty">No issues in this range</div> : (
               <div className="an-distribution">
                 <Html html={donut({ segments: fbSegs, center: fmtPct(data.feedbackOutcomes.items.find((f) => f.label === 'Resolved')?.pct), sub: 'resolved', size: 156, stroke: 19 })} />
                 <div className="stack" style={{ gap: 9, flex: '1 1 190px', minWidth: 0 }}>
@@ -97,10 +94,10 @@ export default function Analytics() {
         </div>
 
         <div className="grid g2 mt">
-          <Panel title="Lifecycle coverage" subtitle="Independent stage counts for the cohort; not a strict sequential funnel">
+          <Panel icon="layers" tone="blue" title="Lifecycle coverage" subtitle="Independent stage counts for the cohort; not a strict sequential funnel">
             <Html html={hbars(stages.map((s) => ({ label: s.label, value: s.value, color: s.color })), '#111216')} />
           </Panel>
-          <Panel title="Categories" subtitle="Share of all issues in the cohort">
+          <Panel icon="category" tone="amber" title="Categories" subtitle="Share of all issues in the cohort">
             {data.categories.length === 0 ? <div className="empty">No categories yet</div> : (
               <Html html={hbars(data.categories.map((c) => ({ label: c.label, value: c.count, color: '#37A9FF' })), '#37A9FF')} />
             )}
@@ -111,6 +108,8 @@ export default function Analytics() {
 
         <div className="mt"><SimpleTable
           title="Zone performance"
+          icon="zone"
+          tone="blue"
           subtitle="Every rate shows met / decided; current breaches are open overdue issues"
           columns={[
             { key: 'zone', label: 'Zone', render: (z) => <b><span aria-hidden="true" style={{ color: ZONE_COLOR[z.zone] }}>● </span>{z.zone}</b> },
@@ -128,7 +127,7 @@ export default function Analytics() {
 
         <div className="grid g2 mt">
           <DistributionPanel title="Ops status mix" subtitle="Current stored Ops status" rows={data.statuses} total={k.total} colors={STATUS_COLOR} />
-          <Panel title="Channel split" subtitle="KAM vs MX issues in this cohort">
+          <Panel icon="mx" tone="slate" title="Channel split" subtitle="KAM vs MX issues in this cohort">
             {data.channels.length === 0 ? <div className="empty">No channels yet</div> : <Html html={hbars(data.channels.map((c) => ({ label: c.label === 'Unspecified' ? 'Unspecified channel' : `${c.label} channel`, value: c.count, color: '#37A9FF' })), '#37A9FF')} />}
           </Panel>
         </div>

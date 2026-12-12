@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTeamQuery, teamViewChips, teamFilterCount, toCsv, toSpreadsheetML, TEAM_PAGE, EXPORT_HEAD } from '../lib/teamTracker.mjs';
+import { buildTeamQuery, teamViewChips, teamQueueOptions, teamFilterCount, toCsv, toSpreadsheetML, TEAM_PAGE, TEAM_VIEW_CARDS, EXPORT_HEAD } from '../lib/teamTracker.mjs';
 
 const q = (s) => Object.fromEntries(new URLSearchParams(s));
 
@@ -25,6 +25,23 @@ test('feedback and pick failures use their own parameters, not the view name', (
   assert.equal(q(buildTeamQuery({ route: 'tnl', view: 'failures' })).view, undefined);
   assert.equal(q(buildTeamQuery({ route: 'central_sort', view: 'pick_failures' })).pick, 'failure');
   assert.equal(q(buildTeamQuery({ route: 'central_sort', view: 'mine' })).view, 'mine');
+});
+
+test('the view cards (overdue, resolved, open) reach the API on a team tab', () => {
+  assert.equal(q(buildTeamQuery({ route: 'ir', view: 'breaches' })).view, 'breaches');
+  assert.equal(q(buildTeamQuery({ route: 'tnl', view: 'resolved' })).view, 'resolved');
+  assert.equal(q(buildTeamQuery({ route: 'central_sort', view: 'open' })).view, 'open');
+  assert.equal(q(buildTeamQuery({ route: 'ir', view: 'board' })).view, undefined, 'unknown views are not sent');
+});
+
+test('team view cards and the queue list do not repeat a view', () => {
+  const cards = TEAM_VIEW_CARDS.map((c) => c.key);
+  assert.deepEqual(cards, ['all', 'breaches', 'awaiting', 'unpicked', 'resolved']);
+  const queue = teamQueueOptions('admin').map((o) => o.key);
+  for (const k of queue) assert.equal(cards.includes(k), false, k);
+  assert.ok(queue.includes('mine'));
+  assert.ok(queue.includes('failures'));
+  assert.equal(teamQueueOptions('agent').some((o) => o.key === 'failures'), false);
 });
 
 test('an unknown route is not sent', () => {

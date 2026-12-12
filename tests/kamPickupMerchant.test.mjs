@@ -37,8 +37,11 @@ test('server: KAM keeps the signed-in KAM; the merchant is resolved from the bus
 test('form: the merchant box opens for MX always and for KAM only on Pickup Request', () => {
   assert.match(form, /const kamPickup = isKam && form\.issue_category === 'Pickup Request';/);
   assert.match(form, /const merchantBox = !isKam \|\| kamPickup;/);
-  assert.match(form, /\{merchantBox && \(/);
-  assert.doesNotMatch(form, /\{!isKam && \(/);
+  // The merchant box itself is gated by merchantBox, not by the old {!isKam && ( ... )} (which the
+  // MX-only IR / Central Sort / TNL boxes may still use elsewhere in the file).
+  const boxStart = form.indexOf('{merchantBox && (');
+  assert.notEqual(boxStart, -1);
+  assert.doesNotMatch(form.slice(boxStart, form.indexOf('</div>\n', boxStart)), /\{!isKam && \(/);
   // The box carries the same label as the MX form, so the extension finds it by that label.
   assert.match(form, /Merchant name or business ID/);
 });
@@ -61,7 +64,7 @@ test('form: submit rules and payload follow the box, and a KAM category change c
 });
 
 test('form: the Consignment ID star and hint follow the optional-ID rule', () => {
-  assert.match(form, /Consignment ID \{isKam && !kamPickup \? '\*' : ''\}/);
+  assert.match(form, /Consignment ID \{isKam && !kamPickup && <i className="rf-req">\*<\/i>\}/);
   assert.match(form, /Enter a Consignment ID to auto-fill the hub and merchant/);
 });
 

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../../lib/supabase';
 import { requireUser } from '../../../../../lib/session';
+import { isViewOnlyFor, VIEW_ONLY_MESSAGE } from '../../../../../lib/roles';
 import { FEEDBACK_PENDING, windowEndFrom } from '../../../../../lib/feedback';
 import { isoWeek } from '../../../../../lib/time';
 import { pickDeadline, pickJustifyDueFrom } from '../../../../../lib/pickSla';
@@ -9,6 +10,7 @@ import { irSheetId } from '../../../../../lib/irSheet';
 import { sortTnlSheetId } from '../../../../../lib/sortTnlRoutes.mjs';
 import { enqueueHubWrite, enqueueIrWrite, enqueueRouteWrite } from '../../../../../lib/sheetQueue.mjs';
 import { resolveReescalationIdentity } from '../../../../../lib/reescalationIdentity.mjs';
+import { loadScope, isVisible } from '../../../../../lib/visibility';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,8 +47,16 @@ export async function POST(req, { params }) {
   if (fetchErr) {
     return NextResponse.json({ error: fetchErr.message || 'Could not load the parent issue.' }, { status: 500 });
   }
+  // Same visibility as the tracker: an issue the viewer cannot see is "not found".
+  if (parent && !isVisible(await loadScope(sb, session), parent)) {
+    return NextResponse.json({ error: 'Parent issue not found.' }, { status: 404 });
+  }
   if (!parent) {
     return NextResponse.json({ error: 'Parent issue not found.' }, { status: 404 });
+  }
+  // MX members see every issue but may re-escalate only the issues they raised.
+  if (isViewOnlyFor(session, parent)) {
+    return NextResponse.json({ error: VIEW_ONLY_MESSAGE }, { status: 403 });
   }
 
   // Consignment ID and Concern Hub are separate values. Never take the hub

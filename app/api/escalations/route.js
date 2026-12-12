@@ -19,7 +19,7 @@ import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteLis
 import { routesForCategory, zoneSlaDays } from '../../../lib/categoryRouting.mjs';
 import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
 import { trackerUpdate } from '../../../lib/trackerUpdates.mjs';
-import { evaluateTrackerRules, hasCurrentBreach } from '../../../lib/analyticsRules.js';
+import { evaluateTrackerRules, hasCurrentBreach, isKamFeedbackBreach } from '../../../lib/analyticsRules.js';
 import { consignmentHubError } from '../../../lib/reescalationIdentity.mjs';
 
 export const dynamic = 'force-dynamic';
@@ -85,6 +85,15 @@ export async function GET(req) {
   eq('ops_status','ops_status'); eq('validation','validation'); eq('priority_scale','priority_scale'); eq('week','week');
   eq('concern_hub','concern_hub'); eq('regional_lead','regional_lead'); eq('division','division');
   eq('issue_category','issue_category'); eq('issue_sub_category','issue_sub_category');
+  eq('kam_feedback','kam_feedback_status');
+  // KAM SLA breached filter: SQL keeps issues whose feedback window has ended (feedback_due_at, or raise
+  // + 24 h when it is blank); the KAM feedback rule then decides overdue-or-late below, in JS.
+  const kamSla = searchParams.get('kam_sla') === 'breached';
+  if (kamSla) {
+    const nowIso = new Date().toISOString();
+    const dayAgo = new Date(Date.now() - 24 * 3600e3).toISOString();
+    q = q.not('kam_feedback_status', 'is', null).or(`feedback_due_at.lt.${nowIso},and(feedback_due_at.is.null,submitted_at.lt.${dayAgo})`);
+  }
   // KAM/CM segment tabs: assignee=kam (not CM-assigned) or assignee=cm (CM-assigned). NULL assignment counts as not-CM.
   const assignee = searchParams.get('assignee');
   if (assignee === 'kam') q = q.or('kam_name.neq.CM,kam_name.is.null');
@@ -159,8 +168,10 @@ export async function GET(req) {
   rwq = applyRouteListFilter(rwq, searchParams.get('route'));
   if (searchParams.get('view') === ESCALATED_VIEW) rwq = rwq.not('escalated_to', 'is', null);
   if (!scope.all) rwq = rwq.or(scopeFilter(scope));
-  // Paging: the breach view fetches its candidate set whole and pages in JS below, every other view pages in SQL.
-  q = view === 'breaches' ? q.range(0, 1999) : q.range(from, to);
+  // Paging: the breach view and the KAM SLA filter fetch their candidate set whole and page in JS below,
+  // everything else pages in SQL.
+  const jsPaged = view === 'breaches' || kamSla;
+  q = jsPaged ? q.range(0, 1999) : q.range(from, to);
   // Run the list, the resolved count and the category lookup together (one database round trip instead of three)
   const [{ data, error, count }, rw, { data: cats }] = await Promise.all([
     q,
@@ -186,6 +197,9 @@ export async function GET(req) {
     sourceRows = sourceRows.filter((e) => hasCurrentBreach(
       evaluateTrackerRules(e, { now: evalNow, catIndex, followups: followupsByIssue.get(e.issue_id) || [] }),
     ));
+  }
+  if (kamSla) sourceRows = sourceRows.filter((e) => isKamFeedbackBreach(evaluateTrackerRules(e, { now, catIndex })));
+  if (jsPaged) {
     outCount = sourceRows.length;
     // Candidates arrive in creation order (newest first) and keep it — updates never reorder the list.
     sourceRows = sourceRows.slice(from, to + 1);

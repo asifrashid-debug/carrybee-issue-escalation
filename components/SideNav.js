@@ -7,7 +7,10 @@ import { useEffect, useState } from 'react';
 // Sign out and the signed-in user sit at the bottom of the drawer.
 // Data: groups from lib/navGroups.mjs (buildSideNav). The state lives in components/AppHeader.js.
 const CHEV = <path d="m9 6 6 6-6 6" />;
-const PANEL = <><path d="M4 5h16v14H4z" /><path d="M9 5v14" /></>;
+// Collapse (desktop, drawer open), expand (desktop rail) and close (phone overlay). CSS shows the right one.
+const COLLAPSE = <><path d="M4 5h16v14H4z" /><path d="M9 5v14" /><path d="m15.5 10-2 2 2 2" /></>;
+const EXPAND = <><path d="M4 5h16v14H4z" /><path d="M9 5v14" /><path d="m13.5 10 2 2-2 2" /></>;
+const CLOSE = <path d="M6 6l12 12M18 6 6 18" />;
 const SIGN_OUT = <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></>;
 
 export default function SideNav({ groups = [], activeTab, counts = {}, user = null, collapsed = false, mobileOpen = false, onToggle, onCloseMobile, onSignOut }) {
@@ -47,18 +50,24 @@ export default function SideNav({ groups = [], activeTab, counts = {}, user = nu
     <>
       <aside className={`side${mobileOpen ? ' is-open' : ''}`} aria-label="Navigation">
         <div className="side-top">
+          {/* Logo follows the theme: yellow logo on the dark drawer, dark logo on the light drawer. Bee mark on the icon rail. */}
           <Link href="/dashboard" className="side-brand" aria-label="CarryBee home" onClick={onCloseMobile}>
-            <img src="/logo-dark-sm.webp" alt="CarryBee" width="204" height="52" />
+            <img className="logo-on-dark" src="/brand/logo-on-dark.png" alt="CarryBee" width="688" height="237" />
+            <img className="logo-on-light" src="/brand/logo-on-light.png" alt="CarryBee" width="1423" height="369" />
+          </Link>
+          <Link href="/dashboard" className="side-mark" aria-label="CarryBee home" tabIndex={railCollapsed ? 0 : -1}>
+            <img src="/brand/bee-mark.png" alt="" width="311" height="311" />
           </Link>
           <button
             type="button"
             className="side-toggle"
-            onClick={onToggle}
-            aria-label={railCollapsed ? 'Open menu' : 'Close menu'}
-            title={railCollapsed ? 'Open menu' : 'Close menu'}
-            aria-expanded={!railCollapsed}
+            onClick={mobileOpen ? onCloseMobile : onToggle}
+            aria-label={mobileOpen ? 'Close menu' : railCollapsed ? 'Expand menu' : 'Collapse menu'}
+            title={mobileOpen ? 'Close menu (Esc)' : railCollapsed ? 'Expand menu' : 'Collapse menu'}
+            aria-expanded={mobileOpen || !railCollapsed}
           >
-            <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">{PANEL}</svg>
+            <svg className="ic ic-desk" viewBox="0 0 24 24" aria-hidden="true">{railCollapsed ? EXPAND : COLLAPSE}</svg>
+            <svg className="ic ic-phone" viewBox="0 0 24 24" aria-hidden="true">{CLOSE}</svg>
           </button>
         </div>
 

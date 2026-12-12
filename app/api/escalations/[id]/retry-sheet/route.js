@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../../lib/supabase';
 import { requireUser } from '../../../../../lib/session';
 import { loadScope, isVisible } from '../../../../../lib/visibility';
+import { isViewOnlyFor, VIEW_ONLY_MESSAGE } from '../../../../../lib/roles';
 import { escalateTeam, isOnTeamSheet } from '../../../../../lib/escalateTo.mjs';
 import { queueIrSync, queueRouteSync } from '../../../../../lib/escalationSync';
 
@@ -19,6 +20,7 @@ export async function POST(req, ctx) {
   const { data: cur, error: readErr } = await sb.from('escalations').select('*').eq('issue_id', issueId).maybeSingle();
   if (readErr) return NextResponse.json({ error: readErr.message }, { status: 500 });
   if (!cur || !isVisible(await loadScope(sb, session), cur)) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  if (isViewOnlyFor(session, cur)) return NextResponse.json({ error: VIEW_ONLY_MESSAGE }, { status: 403 }); // MX: view only on others' issues
 
   const team = escalateTeam(cur.escalated_to);
   if (!team) return NextResponse.json({ error: 'This issue is not escalated.' }, { status: 400 });

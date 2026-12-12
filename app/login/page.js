@@ -77,11 +77,19 @@ function LoginForm() {
   const isSignup = mode === 'signup';
 
   return (
-    <div className="login-wrap">
+    <div className="login-wrap lg2">
+      <figure className="lg2-hero">
+        <img src="/brand/login-banner.webp" alt="CarryBee truck, rider and merchant app: your business's trusted courier" width="2000" height="878" fetchPriority="high" />
+        <figcaption>
+          <b>Issue Escalation Tracker</b>
+          <span>KAM, Ops and hub teams work every merchant issue on one board, with SLA clocks and hub responses in one place.</span>
+        </figcaption>
+      </figure>
       <div className="lg-card" ref={cardRef}>
+        <span className="lg-livery" aria-hidden="true" />
         <div className="lg-hero">
-          <img className="lg-bee" src="/icons/login-bee.png" alt="" width="64" height="58" />
-          <div className="lg-brand">CarryBee</div>
+          <img className="lg2-logo logo-on-light" src="/brand/logo-on-light.png" alt="CarryBee" width="1423" height="369" />
+          <img className="lg2-logo logo-on-dark" src="/brand/logo-on-dark.png" alt="CarryBee" width="688" height="237" />
           <h1 className="lg-title">{isSignup ? 'Create your account' : 'Sign in'}</h1>
           <p className="lg-sub">{isSignup ? 'Only emails on the CarryBee access list can create an account.' : 'Use your CarryBee email and password.'}</p>
         </div>
@@ -138,7 +146,9 @@ function LoginForm() {
               : isSignup ? 'Create account and sign in' : 'Sign in'}
           </button>
         </form>
-        <InstallApp />
+        <div className="lg-foot">
+          <InstallApp variant="inline" />
+        </div>
       </div>
     </div>
   );

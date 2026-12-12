@@ -156,8 +156,7 @@ html {
   .kform-side,
   .kside-card,
   .admin-split > div,
-  .card,
-  .id-info-card {
+  .card {
     min-width: 0;
   }
 

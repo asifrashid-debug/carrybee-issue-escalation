@@ -1,6 +1,7 @@
 'use client';
 
 import Fit from '../cw/Fit';
+import Tile from '../cw/Tile';
 import { wave, hbars, donut, legend, kpiStrip } from '../cw/chartlib';
 import { fmtN, fmtPct } from '../cw/format';
 
@@ -10,11 +11,12 @@ export function AnalyticsKpis({ items }) {
   return <Html html={kpiStrip(items)} />;
 }
 
-export function Panel({ title, subtitle, action, children, className = '', bodyClassName = '' }) {
+// icon + tone (optional): gradient tile in the header, see components/cw/Tile.js.
+export function Panel({ title, subtitle, action, children, className = '', bodyClassName = '', icon, tone, id }) {
   return (
-    <section className={`card ${className}`}>
+    <section className={`card ${className}`} id={id}>
       <div className="card-h">
-        <div><h2>{title}</h2>{subtitle && <small>{subtitle}</small>}</div>
+        <div className="ch-title">{icon && <Tile icon={icon} tone={tone} size="sm" />}<div><h2>{title}</h2>{subtitle && <small>{subtitle}</small>}</div></div>
         {action}
       </div>
       <div className={bodyClassName}>{children}</div>
@@ -37,11 +39,11 @@ export function CountBar({ value, total, color = '#37A9FF' }) {
   return <span className="an-countbar" aria-hidden="true"><i style={{ width: `${width}%`, background: color }} /></span>;
 }
 
-export function RuleScorecard({ rules, ruleKeys, title = 'Rule performance', subtitle = 'On-time = met ÷ (met + late + overdue). Pending and unknown are shown, not scored.' }) {
+export function RuleScorecard({ rules, ruleKeys, title = 'Rule performance', subtitle = 'On-time = met ÷ (met + late + overdue). Pending and unknown are shown, not scored.', icon = 'sla', tone = 'green' }) {
   const list = ruleKeys.map((key) => key.split('.').reduce((v, k) => v?.[k], rules)).filter(Boolean);
   if (!list.length) return null;
   return (
-    <Panel title={title} subtitle={subtitle} bodyClassName="an-table-wrap">
+    <Panel title={title} subtitle={subtitle} bodyClassName="an-table-wrap" icon={icon} tone={tone}>
       <table className="an-rule-table">
         <thead><tr><th>Rule</th><th>Target</th><th>Met</th><th>Late</th><th>Overdue now</th><th>Pending</th><th>Excluded / unknown</th><th>On-time</th></tr></thead>
         <tbody>
@@ -66,7 +68,7 @@ export function RuleScorecard({ rules, ruleKeys, title = 'Rule performance', sub
   );
 }
 
-export function RuleBreakdown({ rule, title, subtitle }) {
+export function RuleBreakdown({ rule, title, subtitle, icon = 'sla', tone = 'amber' }) {
   if (!rule) return null;
   const rows = [
     { label: 'Met', value: rule.met, color: '#00C98D' },
@@ -78,26 +80,26 @@ export function RuleBreakdown({ rule, title, subtitle }) {
     { label: 'Closed without comment', value: rule.closed_without_comment, color: '#7DD3FC' },
   ].filter((r) => r.value > 0);
   return (
-    <Panel title={title || rule.label} subtitle={subtitle || rule.target}>
+    <Panel title={title || rule.label} subtitle={subtitle || rule.target} icon={icon} tone={tone}>
       {rows.length ? <Html html={hbars(rows, '#111216')} /> : <div className="empty">No issues in this period</div>}
       <div className="an-rule-foot"><span>Median completed time</span><b>{rule.medianHours == null ? '—' : `${rule.medianHours}h`}</b></div>
     </Panel>
   );
 }
 
-export function TrendPanel({ title, subtitle, labels, series, height = 250 }) {
+export function TrendPanel({ title, subtitle, labels, series, height = 250, icon = 'trend', tone = 'blue' }) {
   const every = labels.length > 30 ? 7 : labels.length > 14 ? 2 : 1;
   return (
-    <Panel title={title} subtitle={subtitle} action={<Html html={legend(series.map((s) => ({ c: s.color, l: s.label })))} />}>
+    <Panel title={title} subtitle={subtitle} icon={icon} tone={tone} action={<Html html={legend(series.map((s) => ({ c: s.color, l: s.label })))} />}>
       <Fit render={(w) => wave({ w, labels, every, label: title, bg: 'transparent', h: height, series: series.map((s) => ({ data: s.data, color: s.color, fillOpacity: s.fillOpacity ?? 0.12 })) })} />
     </Panel>
   );
 }
 
-export function DistributionPanel({ title, subtitle, rows, total, colors = {}, emptyText = 'No issues in this period' }) {
+export function DistributionPanel({ title, subtitle, rows, total, colors = {}, emptyText = 'No issues in this period', icon = 'priority', tone = 'violet' }) {
   const segments = rows.filter((r) => (r.value ?? r.count ?? 0) > 0).map((r) => ({ label: r.label, value: r.value ?? r.count, color: colors[r.label] || '#A3A9B3' }));
   return (
-    <Panel title={title} subtitle={subtitle}>
+    <Panel title={title} subtitle={subtitle} icon={icon} tone={tone}>
       {!total ? <div className="empty">{emptyText}</div> : (
         <div className="an-distribution">
           <Html html={donut({ segments, center: fmtN(total), sub: 'issues', size: 156, stroke: 19 })} />
@@ -120,9 +122,9 @@ export function DistributionPanel({ title, subtitle, rows, total, colors = {}, e
   );
 }
 
-export function AttentionPanel({ rows, total, issueHref = '/', title = 'Needs attention', subtitle = 'Open issues past a Tracker rule, most urgent first' }) {
+export function AttentionPanel({ rows, total, issueHref = '/', title = 'Needs attention', subtitle = 'Open issues past a Tracker rule, most urgent first', id }) {
   return (
-    <Panel title={title} subtitle={total ? `${fmtN(total)} issue${total === 1 ? '' : 's'} need action` : subtitle}>
+    <Panel id={id} icon="breach" tone="red" title={title} subtitle={total ? `${fmtN(total)} issue${total === 1 ? '' : 's'} need action` : subtitle}>
       {rows.length === 0 ? <div className="empty"><b>All clear.</b> No open issue is past a Tracker rule.</div> : (
         <div className="an-table-wrap">
           <table>
@@ -144,9 +146,9 @@ export function AttentionPanel({ rows, total, issueHref = '/', title = 'Needs at
   );
 }
 
-export function GroupRulesTable({ title, subtitle, rows, labelKey = 'label', firstLabel = 'Name', issueHref = null }) {
+export function GroupRulesTable({ title, subtitle, rows, labelKey = 'label', firstLabel = 'Name', issueHref = null, icon = 'team', tone = 'blue' }) {
   return (
-    <Panel title={title} subtitle={subtitle} bodyClassName="an-table-wrap">
+    <Panel title={title} subtitle={subtitle} bodyClassName="an-table-wrap" icon={icon} tone={tone}>
       {rows.length === 0 ? <div className="empty">No issues in this period</div> : (
         <table>
           <thead><tr><th>{firstLabel}</th><th>Issues</th><th>Open</th><th>Completed</th><th>Current breaches</th><th>First comment</th><th>Resolution</th><th>Feedback</th></tr></thead>
@@ -168,9 +170,9 @@ export function GroupRulesTable({ title, subtitle, rows, labelKey = 'label', fir
   );
 }
 
-export function SimpleTable({ title, subtitle, columns, rows, emptyText = 'No data in this period' }) {
+export function SimpleTable({ title, subtitle, columns, rows, emptyText = 'No data in this period', icon, tone }) {
   return (
-    <Panel title={title} subtitle={subtitle} bodyClassName="an-table-wrap">
+    <Panel title={title} subtitle={subtitle} bodyClassName="an-table-wrap" icon={icon} tone={tone}>
       {rows.length === 0 ? <div className="empty">{emptyText}</div> : (
         <table>
           <thead><tr>{columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>

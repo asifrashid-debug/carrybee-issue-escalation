@@ -1,11 +1,14 @@
 import './cw.css';
 import './cw-live.css';
-import './hr.css';
+import './reports.css';
 import './issue-drawer.css';
 import './issue-cards.css';
 import './mobile.css';
 import './analytics-v2.css';
+import './redesign.css';
+import './redesign-pages.css';
 import AppHeader from '../components/AppHeader';
+import ReportTabs from '../components/ReportTabs';
 import PageMotion from '../components/PageMotion';
 import InstallApp from '../components/InstallApp';
 import WebVitals from '../components/WebVitals';
@@ -63,7 +66,7 @@ export default function RootLayout({ children }) {
         <div dangerouslySetInnerHTML={{ __html: sprite() }} />
         <div className="shell">
           <AppHeader />
-          <main className="sheet"><PageMotion>{children}</PageMotion></main>
+          <main className="sheet"><ReportTabs /><PageMotion>{children}</PageMotion></main>
           <footer className="note site-foot">
             <span>CarryBee · Issue ID is the sync key (CB-DD-MM-XXXX) · Times in Asia/Dhaka · Never hard-delete (use Not possible)</span>
             <InstallApp />

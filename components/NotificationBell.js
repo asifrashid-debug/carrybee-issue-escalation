@@ -6,13 +6,24 @@ import { useVisibleInterval } from './cw/useVisibleInterval';
 import { pushUrl } from '../lib/push.mjs';
 import { pushSupported, ensurePushSubscription, removePushSubscription } from '../lib/pushClient';
 
+// Notification kinds written by lib/notify.js and lib/opsNotify.mjs. Unknown kinds fall back to 'other'.
+const KINDS = {
+  hub_response: { key: 'hub', label: 'Hub', icon: <><path d="M3 21V9l9-6 9 6v12" /><path d="M9 21v-6h6v6" /></> },
+  cm_new_issue: { key: 'cm', label: 'CM', icon: <><path d="M12 3 2 21h20L12 3z" /><path d="M12 10v4M12 17.5v.5" /></> },
+  ops_issue_raised: { key: 'ops', label: 'Ops', icon: <><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6l-8-3z" /><path d="m9 12 2 2 4-4" /></> },
+};
+const OTHER = { key: 'other', label: 'Update', icon: <><circle cx="12" cy="12" r="9" /><path d="M12 8v4l3 2" /></> };
+const kindOf = (k) => KINDS[k] || OTHER;
+const dayKey = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dhaka', year: 'numeric', month: '2-digit', day: '2-digit' });
+
 // Bell in the header: unread notifications for the signed-in user (hub responses, new CM issues, Ops issues raised).
 // Alerts come from Web Push (sent the moment a notification is written, to phone and desktop, app open or closed).
-// The bell also refreshes when a push arrives while the tracker is open, and polls every 30 seconds as a backup.
+// The bell also refreshes when a push arrives while the tracker is open, and polls every 60 seconds as a backup.
 export default function NotificationBell() {
   const [items, setItems] = useState([]);
   const [unread, setUnread] = useState(0);
   const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState('all');
   const [sound, setSound] = useState(true);
   const [osState, setOsState] = useState('unsupported');
   const [pushState, setPushState] = useState(null);
@@ -63,7 +74,8 @@ export default function NotificationBell() {
   }, [alertFor]);
 
   useEffect(() => { load(); }, [load]);
-  useVisibleInterval(load, 30000);
+  // Backup poll only: Web Push alerts (and the 'cb-push' message below) refresh the bell at once.
+  useVisibleInterval(load, 60000);
 
   // A push arrived while the tracker is open: refresh now (the chime plays from load()).
   useEffect(() => {
@@ -84,12 +96,20 @@ export default function NotificationBell() {
     };
   }, []);
 
-  // Close when clicking outside the bell.
+  // Close when clicking outside the bell, or on Escape.
+  // While open, <html data-bell="open"> locks the page behind (CSS), so scrolling stays inside the panel.
   useEffect(() => {
     if (!open) return undefined;
     const onDown = (e) => { if (wrap.current && !wrap.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    document.documentElement.dataset.bell = 'open';
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+      delete document.documentElement.dataset.bell;
+    };
   }, [open]);
 
   async function markRead(body) {
@@ -117,6 +137,21 @@ export default function NotificationBell() {
     setPushState('off');
   }
 
+  // Filter tabs: All, Unread, then one tab per kind present in the list.
+  const kindCounts = {};
+  items.forEach((n) => { const k = kindOf(n.kind).key; kindCounts[k] = (kindCounts[k] || 0) + 1; });
+  const tabs = [
+    { key: 'all', label: 'All', n: 0 },
+    { key: 'unread', label: 'Unread', n: unread },
+    ...[...Object.values(KINDS), OTHER].filter((k) => kindCounts[k.key]).map((k) => ({ key: k.key, label: k.label, n: kindCounts[k.key] })),
+  ];
+  const shown = items.filter((n) => filter === 'all' || (filter === 'unread' ? !n.read_at : kindOf(n.kind).key === filter));
+  const today = dayKey.format(new Date());
+  const groups = [
+    { label: 'Today', list: shown.filter((n) => dayKey.format(new Date(n.created_at)) === today) },
+    { label: 'Earlier', list: shown.filter((n) => dayKey.format(new Date(n.created_at)) !== today) },
+  ].filter((g) => g.list.length);
+
   const osLine = osState === 'granted'
     ? (pushState === 'subscribed' ? 'Alerts on for this device, even when the tracker is closed.'
       : pushState === 'no_key' ? 'Alerts are not set up on the server yet. Ask the admin to add the VAPID keys.'
@@ -140,40 +175,54 @@ export default function NotificationBell() {
         <svg viewBox="0 0 24 24" aria-hidden="true" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
         {unread > 0 && <span className="bell-badge">{unread > 99 ? '99+' : unread}</span>}
       </button>
+      {open && <div className="nb-backdrop" aria-hidden="true" onClick={() => setOpen(false)} />}
       {open && (
-        <div className="bell-panel" role="dialog" aria-label="Notifications">
-          <div className="bell-head">
-            <b>Notifications</b>
-            <span>
-              <button type="button" className="bell-link" aria-pressed={sound} onClick={toggleSound}>
-                {sound ? 'Sound on' : 'Sound off'}
-              </button>
-              {unread > 0 && <button type="button" className="bell-link" onClick={() => markRead({ all: true })}>Mark all read</button>}
-            </span>
+        <div className="bell-panel nb" role="dialog" aria-label="Notifications">
+          <div className="bell-head nb-head">
+            <b>Notifications{unread > 0 && <span className="nb-count">{unread} new</span>}</b>
+            {unread > 0 && <button type="button" className="bell-link" onClick={() => markRead({ all: true })}>Mark all read</button>}
           </div>
-          {osState === 'default' && (
-            <div className="bell-empty">
-              <button type="button" className="bell-link" onClick={enableOs}>Turn on desktop alerts</button>
-            </div>
-          )}
-          {osLine && <div className="bell-empty">{osLine}</div>}
-          {osState === 'granted' && pushState !== 'off' && (
-            <div className="bell-empty">
-              <button type="button" className="bell-link" onClick={disableAlerts}>Turn off alerts on this device</button>
-            </div>
-          )}
-          {items.length === 0 && <div className="bell-empty">No notifications yet.</div>}
-          <ul>
-            {items.map((n) => (
-              <li key={n.id} className={n.read_at ? '' : 'new'}>
-                <a href={pushUrl(n)} onClick={() => { if (!n.read_at) markRead({ ids: [n.id] }); setOpen(false); }}>
-                  <span className="bell-title">{n.title}</span>
-                  {n.body && <span className="bell-body">{n.body}</span>}
-                  <span className="bell-time">{formatDhaka(n.created_at)}</span>
-                </a>
-              </li>
+          <div className="nb-tabs" role="tablist" aria-label="Filter notifications">
+            {tabs.map((t) => (
+              <button key={t.key} type="button" role="tab" aria-selected={filter === t.key} className={filter === t.key ? 'on' : ''} onClick={() => setFilter(t.key)}>
+                {t.label}{t.n > 0 && <span>{t.n}</span>}
+              </button>
             ))}
-          </ul>
+          </div>
+          {shown.length === 0 && <div className="bell-empty nb-empty">{items.length === 0 ? 'No notifications yet. Hub responses, new CM issues and Ops issues for you show up here.' : 'Nothing in this filter.'}</div>}
+          {groups.map((g) => (
+            <section key={g.label} className="nb-group">
+              <h3 className="nb-day">{g.label}</h3>
+              <ul>
+                {g.list.map((n) => {
+                  const k = kindOf(n.kind);
+                  return (
+                    <li key={n.id} className={n.read_at ? '' : 'new'}>
+                      <a href={pushUrl(n)} onClick={() => { if (!n.read_at) markRead({ ids: [n.id] }); setOpen(false); }}>
+                        <span className={`nb-ic nb-${k.key}`} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{k.icon}</svg></span>
+                        <span className="nb-txt">
+                          <span className="bell-title">{n.title}</span>
+                          {n.body && <span className="bell-body">{n.body}</span>}
+                          <span className="bell-time">{k.label} · {formatDhaka(n.created_at)}</span>
+                        </span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+          <div className="nb-foot">
+            <label className="nb-switch">
+              <input type="checkbox" role="switch" checked={sound} onChange={toggleSound} />
+              <span className="nb-track" aria-hidden="true" />
+              <span>Sound</span>
+            </label>
+            {osState === 'default' && <button type="button" className="bell-link" onClick={enableOs}>Turn on alerts</button>}
+            {osState === 'granted' && pushState !== 'off' && <button type="button" className="bell-link" onClick={disableAlerts}>Turn off alerts here</button>}
+            {osState === 'granted' && pushState === 'off' && <button type="button" className="bell-link" onClick={enableOs}>Turn alerts back on</button>}
+            {osLine && <p className="nb-note">{osLine}</p>}
+          </div>
         </div>
       )}
     </div>
