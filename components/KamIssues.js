@@ -2,7 +2,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import CopyButton from './CopyButton';
 import IssueCard from './IssueCard';
-import IssueCardViewToggle, { useIssueCardView } from './IssueCardViewToggle';
+import IssueCardViewToggle, { useListLayout } from './IssueCardViewToggle';
+import OpsKamTable from './OpsKamTable';
+import DateRangeFilter from './cw/DateRangeFilter';
+import { useDateRange } from './cw/useDateRange';
 import { fmtN } from './cw/format';
 import Tile, { PageTitle } from './cw/Tile';
 import KamInsights from './KamInsights';
@@ -34,7 +37,9 @@ import {
 // KAM Feedback tab. Lists only the Ops Issues named to the signed-in KAM (see lib/opsIssues.mjs).
 // Uses the tracker's classes (ph, kpis, chips, qi cards, drawer), so it looks like the rest of the app.
 // Lifecycle: Raised (automatic) -> Picked -> In Progress -> Resolved or Not Resolved.
-// Pick within 30 minutes of Raised. Close (Resolved or Not Resolved) within 24 hours of Raised. Late is flagged, not blocked.
+// Pick within 1 office hour of Raised; KAM feedback within 1 office hour of the pick (12:00-20:00 Dhaka, every day;
+// after 20:00 the clock starts at 12:00 next day). Close (Resolved or Not Resolved) within 24 hours of Raised.
+// Late is flagged, not blocked.
 // Validation (Valid, Invalid, Duplicate, No proper info) and KAM Feedback (free text, with quick replies) can be set by the named KAM.
 
 const STATUS_PILL = { Raised: 'p-urg', Picked: 'p-wait', 'In Progress': 'p-wait', Resolved: 'p-ok', 'Not Resolved': 'p-crit' };
@@ -81,29 +86,6 @@ function initials(n) {
   return p.map((x) => x[0].toUpperCase()).join('') || '?';
 }
 
-function feedbackLine(i) {
-  if (i.kam_feedback) return { cls: 'sla-ok', text: 'KAM feedback saved' };
-  if (!canProvideOpsFeedback(i)) return { cls: 'muted small', text: 'Pick the issue before adding feedback' };
-  if (i.can_edit) return { cls: 'sla-bad', text: 'KAM feedback needed' };
-  return { cls: 'muted small', text: 'No KAM feedback yet' };
-}
-
-// The deadline lines for an issue, from the due state at time now.
-function dueLines(i, now) {
-  if (!now) return [];
-  const d = dueState(i, now);
-  const out = [];
-  if (d.pick === 'pick_due') out.push({ cls: 'muted small', text: `Pick by ${formatDhaka(i.pick_due_at)} · ${d.minutesToPick} min left` });
-  if (d.pick === 'pick_overdue') out.push({ cls: 'sla-bad', text: `Pick overdue by ${-d.minutesToPick} min (was due ${formatDhaka(i.pick_due_at)})` });
-  if (d.pick === 'picked_on_time') out.push({ cls: 'sla-ok', text: 'Picked on time' });
-  if (d.pick === 'picked_late') out.push({ cls: 'sla-bad', text: 'Picked late' });
-  if (d.resolve === 'resolve_due') out.push({ cls: 'muted small', text: `Close by ${formatDhaka(i.resolve_due_at)} · ${Math.abs(d.hoursToResolve)} h left` });
-  if (d.resolve === 'resolve_overdue') out.push({ cls: 'sla-bad', text: `Close overdue (was due ${formatDhaka(i.resolve_due_at)})` });
-  if (d.resolve === 'closed_on_time') out.push({ cls: 'sla-ok', text: 'Closed on time' });
-  if (d.resolve === 'closed_late') out.push({ cls: 'sla-bad', text: 'Closed late' });
-  return out;
-}
-
 function stepIndex(status) {
   if (CLOSED_STATUSES.includes(status)) return 3;
   return Math.max(0, ['Raised', 'Picked', 'In Progress'].indexOf(status));
@@ -114,15 +96,19 @@ function spanText(hours) {
   return value >= 24 ? `${Math.floor(value / 24)}d ${value % 24}h` : `${value}h`;
 }
 
+const mins = (m) => dur(m * 60000);
+const NO_DUE = { pick: 'n/a', feedback: 'n/a', resolve: 'n/a', minutesToPick: null, minutesToFeedback: null, hoursToResolve: null, overdue: false };
+
+// Pick, Close and KAM feedback for the cards, the table and the drawer. Pick and feedback are 1 office hour each.
 function opsCardFacts(issue, due) {
   const pick = due.pick === 'picked_on_time'
     ? { value: 'Met', tone: 'sla-ok' }
     : due.pick === 'picked_late'
       ? { value: 'Picked late', tone: 'sla-bad' }
       : due.pick === 'pick_due'
-        ? { value: `${due.minutesToPick} min left`, tone: due.minutesToPick <= 10 ? 'sla-warn' : '' }
+        ? { value: `${mins(due.minutesToPick)} left`, tone: due.minutesToPick <= 10 ? 'sla-warn' : '' }
         : due.pick === 'pick_overdue'
-          ? { value: `${Math.abs(due.minutesToPick)} min overdue`, tone: 'sla-bad' }
+          ? { value: `${mins(due.minutesToPick)} overdue`, tone: 'sla-bad' }
           : { value: '—', tone: '' };
   const close = due.resolve === 'closed_on_time'
     ? { value: 'Closed on time', tone: 'sla-ok' }
@@ -133,13 +119,15 @@ function opsCardFacts(issue, due) {
         : due.resolve === 'resolve_overdue'
           ? { value: 'Overdue', tone: 'sla-bad' }
           : { value: '—', tone: '' };
-  const feedback = issue.kam_feedback
+  const feedback = due.feedback === 'feedback_saved' || issue.kam_feedback
     ? { value: 'Saved', tone: 'sla-ok' }
     : !canProvideOpsFeedback(issue)
       ? { value: 'Pick first', tone: '' }
-      : issue.can_edit
-        ? { value: 'Needed', tone: 'sla-warn' }
-        : { value: 'Pending', tone: '' };
+      : due.feedback === 'feedback_overdue'
+        ? { value: `${mins(due.minutesToFeedback)} overdue`, tone: 'sla-bad' }
+        : due.feedback === 'feedback_due'
+          ? { value: `${mins(due.minutesToFeedback)} left`, tone: 'sla-warn' }
+          : { value: 'Pending', tone: '' };
   return [
     { label: 'Pick SLA', ...pick },
     { label: 'Close SLA', ...close },
@@ -180,7 +168,7 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
   const validationReady = !validationDirty || !!validation;
   const next = NEXT_ACTIONS[issue.issue_status] || [];
   const current = stepIndex(issue.issue_status);
-  const due = now ? dueState(issue, now) : { pick: 'n/a', resolve: 'n/a', minutesToPick: null, hoursToResolve: null, overdue: false };
+  const due = now ? dueState(issue, now) : NO_DUE;
   const closed = CLOSED_STATUSES.includes(issue.issue_status);
   const isMx = String(issue.channel || '').trim().toUpperCase() === 'MX';
   const raisedBy = issue.routing?.raisedBy || (issue.raised_by ? {
@@ -265,33 +253,7 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
     send({ action }, `Status set to ${statusLabel}`, { patch: plan.patch, rollback });
   }
 
-  const pickSla = due.pick === 'picked_on_time'
-    ? { value: 'Met', tone: 'good' }
-    : due.pick === 'picked_late'
-      ? { value: 'Picked late', tone: 'bad' }
-      : due.pick === 'pick_due'
-        ? { value: `${due.minutesToPick} min left`, tone: due.minutesToPick <= 10 ? 'warn' : '' }
-        : due.pick === 'pick_overdue'
-          ? { value: `${Math.abs(due.minutesToPick)} min overdue`, tone: 'bad' }
-          : { value: '—', tone: '' };
-
-  const closeSla = due.resolve === 'closed_on_time'
-    ? { value: 'Closed on time', tone: 'good' }
-    : due.resolve === 'closed_late'
-      ? { value: 'Closed late', tone: 'bad' }
-      : due.resolve === 'resolve_due'
-        ? { value: `${Math.abs(due.hoursToResolve)} h left`, tone: due.hoursToResolve <= 4 ? 'warn' : '' }
-        : due.resolve === 'resolve_overdue'
-          ? { value: 'Overdue', tone: 'bad' }
-          : { value: '—', tone: '' };
-
-  const feedbackSla = issue.kam_feedback
-    ? { value: 'Saved', tone: 'good' }
-    : !canProvideOpsFeedback(issue)
-      ? { value: 'Pick first', tone: '' }
-      : issue.can_edit
-        ? { value: 'Needed', tone: 'warn' }
-        : { value: 'Pending', tone: '' };
+  const [pickSla, closeSla] = opsCardFacts(issue, due);
 
   const nowMs = now ? now.getTime() : Date.now();
   const raisedMs = issue.raised_at ? new Date(issue.raised_at).getTime() : NaN;
@@ -355,14 +317,15 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
       ? { label: 'KAM feedback', value: 'Saved', meta: issue.validation ? `Validation: ${issue.validation}` : 'Feedback recorded', frac: 1, tone: 'good' }
       : !canProvideOpsFeedback(issue)
         ? { label: 'KAM feedback', value: 'Pick first', meta: 'Opens after the pick', frac: 0, tone: 'idle' }
-        : { label: 'KAM feedback', value: issue.can_edit ? 'Needed' : 'Pending', meta: issue.can_edit ? 'Add it below' : 'Waiting for the KAM', frac: 0.5, tone: issue.can_edit ? 'warn' : 'info' },
+        : windowClock('KAM feedback', { start: issue.picked_at, due: issue.feedback_due_at, now: nowMs, warnWithin: 10 * 60000 }),
   ];
 
   const activity = [
     { title: 'Issue raised', meta: `${shortDhaka(issue.raised_at)} · ${raisedBy?.name || 'Ops sheet'}`, state: 'done', icon: 'escalation' },
     issue.picked_at
       ? { title: 'Picked by Ops', meta: `${shortDhaka(issue.picked_at)} · ${issue.picked_by || 'Ops queue'}`, state: 'done', icon: 'pick', tag: due.pick === 'picked_late' ? 'Late' : 'On time' }
-      : { title: 'Pick', meta: issue.pick_due_at ? `Target 30 min · due ${shortDhaka(issue.pick_due_at)}` : 'Waiting for the Ops pick', state: pickLate ? 'late' : 'due', icon: 'pick' },
+      : { title: 'Pick', meta: issue.pick_due_at ? `Target 1 office hour · due ${shortDhaka(issue.pick_due_at)}` : 'Waiting for the Ops pick', state: pickLate ? 'late' : 'due', icon: 'pick' },
+    ...(issue.picked_at && !issue.kam_feedback ? [{ title: 'KAM feedback', meta: `Target 1 office hour · due ${shortDhaka(issue.feedback_due_at)}`, state: due.feedback === 'feedback_overdue' ? 'late' : 'due', icon: 'feedback' }] : []),
     issue.in_progress_at
       ? { title: 'Moved to In Progress', meta: shortDhaka(issue.in_progress_at), state: 'done', icon: 'sla' }
       : { title: 'In Progress', meta: closed ? 'Skipped' : 'After the pick', state: closed ? 'hidden' : 'wait', icon: 'sla' },
@@ -428,6 +391,7 @@ function DetailPanel({ issue, now, viewer, onClose, onChange }) {
                 <div>
                   <h3 className="td-panel-h">HUB feedback · {issue.hub_name || 'HUB'}</h3>
                   <p>{issue.hub_feedback || 'Awaiting HUB feedback.'}</p>
+                  {issue.raised_at && <p className="td-muted">Raised {shortDhaka(issue.raised_at)} · {dur(nowMs - raisedMs)} ago</p>}
                 </div>
               </section>
 
@@ -556,7 +520,8 @@ export default function KamIssues() {
   const [filter, setFilter] = useState('all');
   const [source, setSource] = useState('all');
   const [sortOrder, setSortOrder] = useState('newest');
-  const [cardView, setCardView] = useIssueCardView();
+  const [cardView, setCardView] = useListLayout('cb-ops-layout'); // 'table' | 'cards' | 'compact' (phones: never table)
+  const { range } = useDateRange(); // raised date, Dhaka days; shared with the other tabs
   // Pages shown so far. Each page is OPS_PAGE_SIZE issues. Only one page is ever rendered or sent over the network.
   const [pages, setPages] = useState(1);
   const shownCount = pages * OPS_PAGE_SIZE;
@@ -584,8 +549,8 @@ export default function KamIssues() {
   const pickSort = (k) => { setSortOrder(k); setPages(1); };
 
   const queryString = useMemo(
-    () => new URLSearchParams({ source, filter, sort: sortOrder, q: qd, size: String(shownCount) }).toString(),
-    [source, filter, sortOrder, qd, shownCount],
+    () => new URLSearchParams({ source, filter, sort: sortOrder, q: qd, size: String(shownCount), from: range.from, to: range.to }).toString(),
+    [source, filter, sortOrder, qd, shownCount, range.from, range.to],
   );
   queryStringRef.current = queryString;
 
@@ -622,7 +587,7 @@ export default function KamIssues() {
     setExporting(true);
     setError('');
     try {
-      const p = new URLSearchParams({ source, filter, sort: sortOrder, q: qd, size: String(LIST_PAGE_MAX) });
+      const p = new URLSearchParams({ source, filter, sort: sortOrder, q: qd, size: String(LIST_PAGE_MAX), from: range.from, to: range.to });
       const r = await fetch(`/api/ops-issues?${p.toString()}`, { cache: 'no-store' });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || `Export failed (${r.status})`);
@@ -699,7 +664,12 @@ export default function KamIssues() {
     }
   }
 
-  function openIssue(i) { setOpenRow(i); setOpenId(i.issue_id); }
+  // Opening an issue marks it as seen, so it stops counting in the sidebar and tab badges.
+  function openIssue(i) {
+    setOpenRow(i);
+    setOpenId(i.issue_id);
+    if (viewer && view) setSeen(markOpsIssuesSeen(viewer, view.raised, [i]));
+  }
   const open = openId ? (view?.issues.find((i) => i.issue_id === openId) || (openRow?.issue_id === openId ? openRow : null)) : null;
 
   // Source tabs, stage strip and view switch (redesign board). Counts come from the list response.
@@ -723,12 +693,13 @@ export default function KamIssues() {
   return (
     <div id="kam-issues" className="okam">
       <div className="ph trk-head">
-        <PageTitle icon="shield" tone="amber" kicker="Ops-KAM · Ops Issues · pick within 30 min · close within 24 h" title="Ops-KAM" sub="Ops Issues named to you. Pick each one, move it through to closed, validate it, and add your feedback." />
+        <PageTitle icon="shield" tone="amber" kicker="Ops-KAM · Ops Issues · pick and KAM feedback within 1 office hour (12:00–20:00) · close within 24 h" title="Ops-KAM" sub="Ops Issues named to you. Pick each one, move it through to closed, validate it, and add your feedback." />
         <div className="trk-tools">
           <label className="search kam-search">
             <span aria-hidden="true">⌕</span>
             <KamSearchInput onQuery={(v) => { setQd(v); setPages(1); }} />
           </label>
+          <DateRangeFilter />
           <button type="button" className="btn" onClick={() => load()} disabled={loading}>{loading ? 'Refreshing…' : 'Refresh'}</button>
           <button type="button" className="btn" onClick={() => doExportCsv()} disabled={exporting}>
             <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg>
@@ -785,7 +756,7 @@ export default function KamIssues() {
                   ))}
                 </div>
                 <div className="ok-bar-r">
-                  <IssueCardViewToggle value={cardView} onChange={setCardView} />
+                  <IssueCardViewToggle value={cardView} onChange={setCardView} withTable />
                   <label className="ok-sort">
                     Sort
                     <select aria-label="Sort issues" value={sortOrder} onChange={(e) => pickSort(e.target.value)}>
@@ -799,9 +770,23 @@ export default function KamIssues() {
                 <div className="card muted">{allNamed === 0 ? 'No Ops Issues are named to you.' : counts.named === 0 ? 'No issues from this source are named to you.' : 'Nothing matches this view.'}</div>
               )}
 
+              {cardView === 'table' ? (
+                <OpsKamTable
+                  rows={(view?.issues || []).map((i) => ({
+                    issue: i,
+                    facts: opsCardFacts(i, now ? dueState(i, now) : NO_DUE),
+                    late: overdueOf(i),
+                    consignment: consignmentView(i.consignment_id, i.hub_name),
+                  }))}
+                  onOpen={openIssue}
+                  statusPill={STATUS_PILL}
+                  cardBusy={cardBusy}
+                  onPick={pickFromCard}
+                />
+              ) : (
               <div className="icard-list">
                 {(view?.issues || []).map((i) => {
-                  const due = now ? dueState(i, now) : { pick: 'n/a', resolve: 'n/a', minutesToPick: null, hoursToResolve: null, overdue: false };
+                  const due = now ? dueState(i, now) : NO_DUE;
                   const facts = opsCardFacts(i, due);
                   const next = opsCardNext(i, due, facts);
                   const closed = CLOSED_STATUSES.includes(i.issue_status);
@@ -855,6 +840,7 @@ export default function KamIssues() {
                   );
                 })}
               </div>
+              )}
               {view && view.total > view.issues.length && (
                 <div className="card muted ok-more">
                   <span>Showing {view.issues.length.toLocaleString()} of {view.total.toLocaleString()}</span>

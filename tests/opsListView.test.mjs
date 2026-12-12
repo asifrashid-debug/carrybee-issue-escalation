@@ -1,13 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { listView, listCounts, raisedRefs, isOverdue, matchesFilter, LIST_PAGE_MAX } from '../lib/opsListView.mjs';
+import { listView, listCounts, raisedRefs, isOverdue, matchesFilter, inRaisedRange, LIST_PAGE_MAX } from '../lib/opsListView.mjs';
+import { rangeBounds, resolveRange } from '../lib/dateRange.js';
 import { dueState } from '../lib/opsLifecycle.mjs';
 
 const NOW = new Date('2026-11-27T12:00:00Z');
 const ago = (min) => new Date(NOW.getTime() - min * 60000).toISOString();
 
-// Raised 40 min ago: pick window (30 min) has passed, so it is overdue.
-const late = { issue_id: 'ISS-000002', source: 'hub', issue_status: 'Raised', raised_at: ago(40), pick_due_at: ago(10), resolve_due_at: new Date(NOW.getTime() + 3600e3).toISOString(), merchant_name: 'Shop Late', consignment_id: 'CB-2' };
+// Raised 70 min ago (NOW is 18:00 Dhaka, inside office hours): the 1-hour pick window has passed, so it is overdue.
+const late = { issue_id: 'ISS-000002', source: 'hub', issue_status: 'Raised', raised_at: ago(70), pick_due_at: ago(10), resolve_due_at: new Date(NOW.getTime() + 3600e3).toISOString(), merchant_name: 'Shop Late', consignment_id: 'CB-2' };
 // Raised 5 min ago: inside the pick window.
 const fresh = { issue_id: 'ISS-000001', source: 'ir', issue_status: 'Raised', raised_at: ago(5), pick_due_at: ago(-25), resolve_due_at: ago(-1435), merchant_name: 'Shop Fresh', consignment_id: 'CB-1' };
 // Picked, resolve window passed: overdue through the resolve rule.
@@ -86,3 +87,15 @@ test('raised references carry only what the badge needs', () => {
   assert.deepEqual(refs.map((r) => r.issue_id).sort(), ['ISS-000001', 'ISS-000002']);
   assert.deepEqual(Object.keys(refs[0]).sort(), ['issue_id', 'issue_status', 'source']);
 })
+
+test('date filter: raised_at inside the Dhaka-day range; open ends and no range keep everything', () => {
+  const b = rangeBounds(resolveRange({ key: 'custom', from: '2026-11-27', to: '2026-11-27' }));
+  assert.equal(inRaisedRange({ raised_at: '2026-11-26T18:00:00Z' }, b), true);  // 00:00 Dhaka on the 27th
+  assert.equal(inRaisedRange({ raised_at: '2026-11-26T17:59:00Z' }, b), false); // 23:59 Dhaka on the 26th
+  assert.equal(inRaisedRange({ raised_at: '2026-11-27T18:00:00Z' }, b), false); // 00:00 Dhaka on the 28th
+  assert.equal(inRaisedRange({ raised_at: null }, b), false);
+  assert.equal(inRaisedRange({ raised_at: null }, null), true);
+  const from = rangeBounds(resolveRange({ key: 'custom', from: '2026-11-27', to: '' }));
+  assert.equal(inRaisedRange({ raised_at: '2026-12-30T00:00:00Z' }, from), true);
+  assert.equal(rangeBounds(resolveRange({ key: 'custom', from: '', to: '' })), null);
+});

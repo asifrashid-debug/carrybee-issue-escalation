@@ -71,51 +71,36 @@ function formatTime(iso) {
   return 'Updated ' + s.replace(',', '');
 }
 
-var PILL = {
-  display: 'inline-block', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-  borderRadius: 999, padding: '4px 10px', fontSize: 12, lineHeight: '18px', boxSizing: 'border-box'
-};
+// The status box uses the app's own pill colours (app/cw.css .pill .p-*), which have light and dark theme
+// versions, so the text always matches the current theme.
+var PILL = { display: 'inline-block', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', fontWeight: 700 };
 // Colour of the status box by Hive status. Status words are compared without case, spaces or underscores.
-var TONES = {
-  green: { bg: '#d4ebdc', text: '#ffffff' },   // Delivered, Exchange, Partial Delivery
-  red: { bg: '#d88080', text: '#ffffff' },     // Return, Paid Return
-  blue: { bg: '#61cae9', text: '#000000' },    // Request to customer change
-  other: { bg: '#e6cd74', text: '#000000' }    // every other status
-};
 var TONE_BY_STATUS = {
-  'delivered': 'green',
-  'exchange': 'green',
-  'partial delivery': 'green',
-  'return': 'red',
-  'paid return': 'red',
-  'request to customer change': 'blue'
+  'delivered': 'p-ok',
+  'exchange': 'p-ok',
+  'partial delivery': 'p-ok',
+  'return': 'p-urg',
+  'paid return': 'p-urg',
+  'request to customer change': 'p-wait'
 };
 
 function normalStatus(s) {
   return String(s || '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-function okPillFor(status) {
-  var t = TONES[TONE_BY_STATUS[normalStatus(status)]] || TONES.other;
-  return Object.assign({}, PILL, { background: t.bg, color: t.text, fontWeight: 700, border: '1px solid ' + t.bg });
-}
-
-var PILL_ERR = Object.assign({}, PILL, { background: '#FDECEC', color: '#B42318', fontWeight: 700, border: '1px solid #F5C2C0' });
-var PILL_BUSY = Object.assign({}, PILL, { background: '#EEF0F3', color: '#4B5563', fontWeight: 700, border: '1px solid #D9DDE3' });
-
 function StatusView({ result, onBack }) {
-  var pill = PILL_BUSY;
+  var pill = 'p-res';
   var text = 'Checking Hive…';
   var sub = '';
   var tip = 'Checking Hive…';
   if (result) {
     if (result.ok) {
-      pill = okPillFor(result.orderStatus);
+      pill = TONE_BY_STATUS[normalStatus(result.orderStatus)] || 'p-crit'; // every other status: yellow
       text = result.orderStatus || 'No status';
       tip = result.orderStatus || 'No status';
       sub = formatTime(result.statusUpdatedAt);
     } else {
-      pill = PILL_ERR;
+      pill = 'p-urg';
       text = messageFor(result.error);
       tip = text;
     }
@@ -131,8 +116,8 @@ function StatusView({ result, onBack }) {
         background: 'none', border: 0, padding: 0, cursor: 'pointer', maxWidth: 220, font: 'inherit', color: 'inherit'
       }}
     >
-      <span style={pill}>{text}</span>
-      {sub && <span style={{ fontSize: 11, fontWeight: 700, color: '#6b7280', whiteSpace: 'nowrap' }}>{sub}</span>}
+      <span className={'pill ' + pill} style={PILL}>{text}</span>
+      {sub && <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--mut)', whiteSpace: 'nowrap' }}>{sub}</span>}
     </button>
   );
 }

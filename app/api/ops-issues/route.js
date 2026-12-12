@@ -4,9 +4,10 @@ import { supabaseOsdAdmin } from '../../../lib/supabaseOsd';
 import { requireUser } from '../../../lib/session';
 import { canOpenTab } from '../../../lib/access';
 import { visibleOpsIssues, canEditKamFeedback, withHubZone, opsKamPatterns, withOpsSource } from '../../../lib/opsIssues.mjs';
-import { canManageOpsLifecycle, canProvideOpsFeedback } from '../../../lib/opsLifecycle.mjs';
+import { canManageOpsLifecycle, canProvideOpsFeedback, withOpsDeadlines } from '../../../lib/opsLifecycle.mjs';
 import { fetchAll, sourceIds } from '../../../lib/opsIssueSync';
-import { listView, listCounts, raisedRefs } from '../../../lib/opsListView.mjs';
+import { listView, listCounts, raisedRefs, inRaisedRange } from '../../../lib/opsListView.mjs';
+import { resolveRange, rangeBounds } from '../../../lib/dateRange';
 import { withOpsPeople } from '../../../lib/opsPeople.mjs';
 import { getOpsIssuesCache, setOpsIssuesCache } from '../../../lib/opsIssuesCache.js';
 export const dynamic = 'force-dynamic';
@@ -100,7 +101,6 @@ async function visibleRows(user) {
         sheet_spreadsheet_id: r.source_spreadsheet_id,
         sheet_row_number: r.source_row_number,
         updated_at: r.last_received_at,
-        pick_due_at: raised == null ? null : new Date(raised + 30 * 60 * 1000).toISOString(),
         resolve_due_at: raised == null ? null : new Date(raised + 24 * 60 * 60 * 1000).toISOString(),
         closed_at: closed,
         _osd_read_only: true,
@@ -110,7 +110,8 @@ async function visibleRows(user) {
 
   // Zone comes from hub_master (not stored on ops_issues). Inactive hubs are included so older issues keep their zone.
   const hubs = await fetchAll(() => sb.from('hub_master').select('hub_name,zone').order('hub_name'));
-  const zonedRows = withHubZone(rows, hubs).map((row) => row._osd_read_only ? { ...row, zone: 'OSD' } : row);
+  // Pick and KAM feedback deadlines are worked out from the timestamps (1 office hour each, 12:00-20:00 Dhaka).
+  const zonedRows = withHubZone(rows, hubs).map((row) => withOpsDeadlines(row._osd_read_only ? { ...row, zone: 'OSD' } : row));
   const peopleRows = await withPeople(sb, osd, visibleOpsIssues(user, zonedRows));
   return withOpsSource(peopleRows, {
     ...sourceIds(),
@@ -118,8 +119,10 @@ async function visibleRows(user) {
   });
 }
 
-// GET /api/ops-issues?source=all|hub|ir|sort|tnl&filter=all|pick|open|closed|overdue&q=...&sort=newest|oldest&size=100
+// GET /api/ops-issues?source=all|hub|ir|sort|tnl&filter=all|pick|open|closed|overdue&q=...&sort=newest|oldest&size=100&from=YYYY-MM-DD&to=YYYY-MM-DD
 // Returns one page of the viewer's issues, the counts for every tab, and the Raised references for the badges.
+// from/to (Dhaka days, either may be blank) limit the list and the counts to issues raised in that range.
+// The Raised references ignore the range, so the badges always count every new issue.
 export async function GET(req) {
   const { user, response } = await requireUser();
   if (response) return response;
@@ -142,7 +145,9 @@ export async function GET(req) {
   }
 
   const now = new Date();
-  const view = listView(rows, {
+  const bounds = rangeBounds(resolveRange({ key: 'custom', from: searchParams.get('from') || '', to: searchParams.get('to') || '' }));
+  const ranged = bounds ? rows.filter((i) => inRaisedRange(i, bounds)) : rows;
+  const view = listView(ranged, {
     source: searchParams.get('source') || 'all',
     filter: searchParams.get('filter') || 'all',
     q: String(searchParams.get('q') || '').slice(0, 200),
@@ -160,7 +165,7 @@ export async function GET(req) {
   return NextResponse.json({
     issues,
     total: view.total,
-    counts: listCounts(rows, now),
+    counts: listCounts(ranged, now),
     raised: raisedRefs(rows),
     viewer: user.email,
     generated_at: now.toISOString(),
