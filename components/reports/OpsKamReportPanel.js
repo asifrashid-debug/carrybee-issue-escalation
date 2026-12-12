@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { fmtN, fmtPct } from '../cw/format';
 import { formatDhaka } from '../../lib/time';
-import { REPORT_ZONES, rankKams } from '../../lib/opsKamReport.mjs';
+import { REPORT_ZONES, rankKams } from '../../lib/opsKamLeague.mjs';
 import { PICK_WINDOW_MIN, RESOLVE_WINDOW_H } from '../../lib/opsLifecycle.mjs';
 import { buildOpsKamReportCsv, MEDIAN_DEF } from './reportCsv';
 import { opsKamReportPng, downloadBlob, rangeText } from './reportPng';
