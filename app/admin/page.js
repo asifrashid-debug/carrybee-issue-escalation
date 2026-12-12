@@ -6,6 +6,7 @@ import HubReportPanel from '../../components/reports/HubReportPanel';
 import OpsKamReportPanel from '../../components/reports/OpsKamReportPanel';
 import { PageTitle } from '../../components/cw/Tile';
 import HubHealthPanel from '../../components/HubHealthPanel';
+import KamFeedbackUploadPanel from '../../components/KamFeedbackUploadPanel';
 
 const TABS = [
   { key: 'hubs', label: 'Hub Master' },
@@ -13,6 +14,7 @@ const TABS = [
   { key: 'users', label: 'Users & RBAC' },
   { key: 'sla', label: 'SLA & Policy' },
   { key: 'kam', label: 'KAM Funnel' },
+  { key: 'kamfb', label: 'KAM Feedback' },
   { key: 'report', label: 'Hub Report' },
   { key: 'opskam', label: 'Ops-KAM Report' },
   { key: 'archive', label: 'Data Archive' },
@@ -587,6 +589,7 @@ export default function Admin() {
         )}
 
         {tab === 'kam' && <KamFunnelPanel />}
+        {tab === 'kamfb' && <KamFeedbackUploadPanel />}
         {tab === 'archive' && <ArchivePanel />}
       </div>
       {/* The reports have their own cards, so they sit on the page below the tab strip, not inside it. */}
