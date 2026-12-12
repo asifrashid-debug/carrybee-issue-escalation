@@ -3,7 +3,7 @@ import { supabaseAdmin } from '../../../../../lib/supabase';
 import { pushFields } from '../../../../../lib/sheets';
 import { isHubRole, HUB_BLOCKED_MESSAGE } from '../../../../../lib/hubPolicy';
 import { requireUser } from '../../../../../lib/session';
-import { cmPickBlock } from '../../../../../lib/pickSla';
+import { planCmPick } from '../../../../../lib/cmPick.mjs';
 import { loadScope, isVisible } from '../../../../../lib/visibility';
 import { isViewOnlyFor, VIEW_ONLY_MESSAGE } from '../../../../../lib/roles';
 export const dynamic = 'force-dynamic';
@@ -20,21 +20,15 @@ export async function POST(req, ctx) {
   if (!cur) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!isVisible(await loadScope(sb, session), cur)) return NextResponse.json({ error: 'Not found' }, { status: 404 }); // not visible to this viewer
   if (isViewOnlyFor(session, cur)) return NextResponse.json({ error: VIEW_ONLY_MESSAGE }, { status: 403 }); // MX: view only on others' issues
-  const blocked = cmPickBlock(session, cur);
-  if (blocked) return NextResponse.json({ error: blocked.error }, { status: blocked.status });
-  const now = new Date().toISOString();
-  // CM picks: an issue assigned to 'CM' (no KAM found) takes the picking CM member's name as its KAM.
-  const takesKam = (cur.kam_name || '').trim().toUpperCase() === 'CM';
-  const pickerName = (session.display_name || '').trim() || session.email;
-  const patch = { business_pick_time: now, row_version: (cur.row_version||1)+1 };
-  patch.pick_missed = new Date(now) > new Date(cur.pick_due_at); // late pick -> justification required
-  if (takesKam) patch.kam_name = pickerName;
-  const { data, error } = await sb.from('escalations').update(patch).eq('issue_id', params.id).select().single();
+  // CM picks: an issue assigned to 'CM' (no KAM found) takes the picking CM member's name as its KAM (lib/cmPick.mjs).
+  const plan = planCmPick(session, cur);
+  if (plan.error) return NextResponse.json({ error: plan.error }, { status: plan.status });
+  const { patch, takesKam } = plan;
+  // Only update while it is still unpicked, so two pickers at once cannot both record a pick.
+  const { data, error } = await sb.from('escalations').update(patch).eq('issue_id', params.id).is('business_pick_time', null).select().maybeSingle();
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  await sb.from('audit_log').insert([
-    { issue_id: params.id, field_name: 'business_pick_time', old_value: null, new_value: now, actor_email: actor, source: 'tracker' },
-    ...(takesKam ? [{ issue_id: params.id, field_name: 'kam_name', old_value: cur.kam_name, new_value: pickerName, actor_email: actor, source: 'tracker' }] : [])
-  ]);
+  if (!data) return NextResponse.json({ error: 'Already picked. Business Pick timing is set once.' }, { status: 400 });
+  await sb.from('audit_log').insert(plan.audit.map((a) => ({ ...a, actor_email: actor, source: 'tracker' })));
   // Only the KAM name goes to the sheet. Business Pick timing is not a sheet column.
   if (takesKam) {
     try { await pushFields(data, ['kam_name']); await sb.from('sync_log').insert({ direction:'db_to_sheet', issue_id: params.id, status:'success' }); }

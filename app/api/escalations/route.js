@@ -32,6 +32,7 @@ const CARD_COLUMNS = [
   'kam_feedback_status', 'feedback_due_at', 'feedback_justifications', 'feedback_escalated_at',
   'issue_response_datetime', 'business_pick_time', 'cm_assigned', 'pick_due_at', 'pick_missed',
   'pick_justifications', 'pick_justify_due_at', 'pick_escalated_at',
+  'kam_name', 'cm_owner_email', // CM picked button on the row (lib/roles.js canPick)
   'layer1_response', 'layer2_response', 'layer3_response',
   'layer1_response_time', 'layer2_response_time', 'layer3_response_time',
   'completed_at', 'updated_at', 'escalated_to',

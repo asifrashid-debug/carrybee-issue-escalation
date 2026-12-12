@@ -13,7 +13,9 @@ const ReescalateModal = dynamic(() => import('../components/ReescalateModal'), {
 import { consignmentView, consignmentMatchesHub } from '../lib/reescalationIdentity.mjs';
 import { ESCALATED_VIEW, escalatedLabel, isOnTeamSheet } from '../lib/escalateTo.mjs';
 import RetrySheetButton from '../components/RetrySheetButton';
-import { isViewOnlyFor } from '../lib/roles';
+import { isViewOnlyFor, canPick } from '../lib/roles';
+import { canBulkPick } from '../lib/cmPick.mjs';
+import CmPickButton from '../components/CmPickButton';
 import HiveStatus from '../components/HiveStatus';
 import IssueCard from '../components/IssueCard';
 import IssueCardViewToggle, { useListLayout } from '../components/IssueCardViewToggle';
@@ -396,6 +398,33 @@ export default function Tracker() {
     }
   }
 
+  // The CM lead (and admin) records "CM picked" on the selected issues. The server checks each one with the
+  // single-pick rule (CM-assigned, not picked yet, in scope) and skips the rest.
+  async function bulkPick() {
+    const ids = [...selected];
+    if (!ids.length) return;
+    const pickable = list.rows.filter((r) => selected.has(r.issue_id) && canPick(user, r)).length;
+    const ok = window.confirm(`Mark ${pickable} of ${ids.length} selected issue${ids.length === 1 ? '' : 's'} as CM picked?\n\nThe pick time is recorded once, as now, under your name. Issues that are not CM-assigned or are already picked are skipped.`);
+    if (!ok) return;
+    setBulkBusy(true);
+    setBulkMsg(null);
+    try {
+      const r = await fetch('/api/escalations/bulk-pick', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ issue_ids: ids }) });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Pick failed.');
+      const parts = [`${j.updated.length} CM picked`];
+      if (j.skipped.length) parts.push(`${j.skipped.length} skipped`);
+      if (j.failed.length) parts.push(`${j.failed.length} failed`);
+      setBulkMsg(`${parts.join(' · ')}.`);
+      setSelected(new Set());
+      load();
+    } catch (e) {
+      setBulkMsg(`Could not pick: ${e.message}`);
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
   const pageIds = list.rows.map((r) => r.issue_id);
   const pageAllSelected = pageIds.length > 0 && pageIds.every((id) => selected.has(id));
   function toggleSel(id) {
@@ -493,6 +522,7 @@ export default function Tracker() {
           <button type="button" className="btn sm tt-need" onClick={() => setReescalateIssue(e)}>Need Update</button>
         )}
         {!viewOnly && e.escalated_to && !isOnTeamSheet(e) && <RetrySheetButton issueId={e.issue_id} team={escalatedLabel(e.escalated_to)} onDone={(r) => { setEscNotice({ text: `${r.issueId} written to the ${r.team} sheet.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
+        {canPick(user, e) && <CmPickButton issueId={e.issue_id} onDone={load} />}
         <KamFeedbackAction issueId={e.issue_id} onChanged={() => { load(); analytics.reload(); }} />
       </>
     );
@@ -746,6 +776,7 @@ export default function Tracker() {
                         </button>
                       )}
                       {!viewOnly && e.escalated_to && !isOnTeamSheet(e) && <RetrySheetButton issueId={e.issue_id} team={escalatedLabel(e.escalated_to)} onDone={(r) => { setEscNotice({ text: `${r.issueId} written to the ${r.team} sheet.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
+                      {canPick(user, e) && <CmPickButton issueId={e.issue_id} onDone={load} />}
                     </>}
                   />
                 );
@@ -767,9 +798,10 @@ export default function Tracker() {
                 <span className="trk-bulk-n">{selected.size}</span><b>selected</b>
                 <span className="trk-bulk-sep" aria-hidden="true" />
                 {canBulkResolve && <button type="button" className="btn bee sm" disabled={bulkBusy} onClick={bulkResolve}>{bulkBusy ? 'Working…' : `Mark resolved (${selected.size})`}</button>}
+                {canBulkPick(user) && <button type="button" className="btn y sm" disabled={bulkBusy} onClick={bulkPick}>{bulkBusy ? 'Working…' : `Mark CM picked (${selected.size})`}</button>}
                 <button type="button" className="btn sm" disabled={bulkBusy} onClick={() => reviewBulk('Resolved')}>{bulkBusy ? 'Checking…' : 'Review: mark Resolved'}</button>
                 <button type="button" className="btn sm" disabled={bulkBusy} onClick={() => reviewBulk('Not Resolved')}>Review: mark Not Resolved</button>
-                <button type="button" className="trk-bulk-x" aria-label="Clear selection" title="Resolve: team leads, admin · Feedback: team leads, CM leads, admin · up to 50 at a time" disabled={bulkBusy} onClick={() => { setSelected(new Set()); setReview(null); }}>✕</button>
+                <button type="button" className="trk-bulk-x" aria-label="Clear selection" title="Resolve: team leads, admin · CM picked: CM leads, admin · Feedback: team leads, CM leads, admin · up to 50 at a time" disabled={bulkBusy} onClick={() => { setSelected(new Set()); setReview(null); }}>✕</button>
               </div>
             )}
           </div>
