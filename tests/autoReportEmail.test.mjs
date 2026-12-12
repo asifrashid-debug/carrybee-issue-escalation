@@ -29,8 +29,8 @@ const hubRow = (over = {}) => ({
 
 const opsRow = (over = {}) => ({
   issue_id: 'OP-1',
-  raised_at: '2026-12-07T04:00:00.000Z',
-  picked_at: '2026-12-07T04:20:00.000Z',
+  raised_at: '2026-12-07T06:00:00.000Z', // 12:00 Dhaka, when the pick clock opens
+  picked_at: '2026-12-07T06:20:00.000Z',
   closed_at: null,
   issue_status: 'Picked',
   validation: 'Valid',

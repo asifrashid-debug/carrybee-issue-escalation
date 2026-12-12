@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   RAISED, STATUSES, CLOSED_STATUSES, VALIDATIONS, PICK_WINDOW_MIN, RESOLVE_WINDOW_H, ACTIONS,
+  FEEDBACK_WINDOW_MIN, pickDueAt, feedbackDueAt, withOpsDeadlines,
   windowsFrom, newIssueLifecycle, applyAction, applyValidation, canManageOpsLifecycle, canProvideOpsFeedback, requirePickedForFeedback, dueState, planSyncLifecycle,
 } from '../lib/opsLifecycle.mjs';
 
@@ -27,11 +28,11 @@ test('validation values match the existing dropdown set', () => {
   assert.deepEqual(VALIDATIONS, ['Valid', 'Invalid', 'Duplicate', 'No proper info']);
 });
 
-test('windows: pick 30 minutes and close 24 hours from raise', () => {
-  assert.equal(PICK_WINDOW_MIN, 30);
+test('windows: pick 1 office hour and close 24 hours from raise', () => {
+  assert.equal(PICK_WINDOW_MIN, 60);
   assert.equal(RESOLVE_WINDOW_H, 24);
   const w = windowsFrom(T0);
-  assert.equal(new Date(w.pick_due_at).getTime() - T0.getTime(), 30 * MIN);
+  assert.equal(new Date(w.pick_due_at).getTime() - T0.getTime(), 60 * MIN); // T0 is 16:00 Dhaka, inside office hours
   assert.equal(new Date(w.resolve_due_at).getTime() - T0.getTime(), 24 * HOUR);
 });
 
@@ -142,11 +143,11 @@ test('validation rollback restores the previous value', () => {
   assert.deepEqual(v.rollback, { validation: 'Invalid', validated_at: '2026-11-22T09:00:00Z', validated_by: 'x@y' });
 });
 
-test('pick clock: pending, then overdue after 30 minutes, then picked on time or late', () => {
-  assert.equal(dueState(raised(), at(29 * MIN)).pick, 'pick_due');
-  assert.equal(dueState(raised(), at(31 * MIN)).pick, 'pick_overdue');
-  assert.equal(dueState(raised({ issue_status: 'Picked', picked_at: at(20 * MIN).toISOString() }), at(40 * MIN)).pick, 'picked_on_time');
-  assert.equal(dueState(raised({ issue_status: 'Picked', picked_at: at(31 * MIN).toISOString() }), at(40 * MIN)).pick, 'picked_late');
+test('pick clock: pending, then overdue after 1 office hour, then picked on time or late', () => {
+  assert.equal(dueState(raised(), at(59 * MIN)).pick, 'pick_due');
+  assert.equal(dueState(raised(), at(61 * MIN)).pick, 'pick_overdue');
+  assert.equal(dueState(raised({ issue_status: 'Picked', picked_at: at(50 * MIN).toISOString() }), at(70 * MIN)).pick, 'picked_on_time');
+  assert.equal(dueState(raised({ issue_status: 'Picked', picked_at: at(61 * MIN).toISOString() }), at(70 * MIN)).pick, 'picked_late');
 });
 
 test('close clock: due, overdue after 24 hours, then closed on time or late', () => {
@@ -157,14 +158,54 @@ test('close clock: due, overdue after 24 hours, then closed on time or late', ()
 });
 
 test('overdue flag: only for open issues past a window; a closed issue is never overdue', () => {
-  assert.equal(dueState(raised(), at(31 * MIN)).overdue, true);
+  assert.equal(dueState(raised(), at(61 * MIN)).overdue, true);
   assert.equal(dueState(raised({ issue_status: 'Resolved', picked_at: at(MIN).toISOString(), closed_at: at(HOUR).toISOString() }), at(30 * HOUR)).overdue, false);
   assert.equal(dueState(raised({ issue_status: 'In Progress', picked_at: at(MIN).toISOString() }), at(25 * HOUR)).overdue, true);
 });
 
 test('minutes to pick count down and go negative once overdue', () => {
-  assert.equal(dueState(raised(), at(10 * MIN)).minutesToPick, 20);
-  assert.equal(dueState(raised(), at(40 * MIN)).minutesToPick, -10);
+  assert.equal(dueState(raised(), at(10 * MIN)).minutesToPick, 50);
+  assert.equal(dueState(raised(), at(70 * MIN)).minutesToPick, -10);
+});
+
+// Office hours are 12:00-20:00 Dhaka (06:00-14:00 UTC), every day.
+const dueOf = (raisedIso) => pickDueAt({ raised_at: raisedIso });
+
+test('pick SLA counts office hours only: after 20:00 starts at 12:00 next day, before 12:00 starts at 12:00', () => {
+  assert.equal(dueOf('2026-11-22T15:00:00Z'), '2026-11-23T07:00:00.000Z'); // 21:00 Dhaka -> 13:00 next day
+  assert.equal(dueOf('2026-11-22T03:00:00Z'), '2026-11-22T07:00:00.000Z'); // 09:00 Dhaka -> 13:00 same day
+  assert.equal(dueOf('2026-11-22T13:30:00Z'), '2026-11-23T06:30:00.000Z'); // 19:30 Dhaka: 30 min today, 30 min tomorrow
+  assert.equal(dueOf('2026-11-22T06:00:00Z'), '2026-11-22T07:00:00.000Z'); // 12:00 Dhaka -> 13:00
+  assert.equal(pickDueAt({ raised_at: null }), null);
+});
+
+test('a stored 30-minute pick_due_at is ignored: the deadline comes from raised_at', () => {
+  const stale = raised({ pick_due_at: at(30 * MIN).toISOString() });
+  assert.equal(dueState(stale, at(45 * MIN)).pick, 'pick_due');
+  assert.equal(withOpsDeadlines(stale).pick_due_at, at(60 * MIN).toISOString());
+});
+
+test('an issue raised overnight is not overdue before office hours open', () => {
+  const night = { issue_status: 'Raised', raised_at: '2026-11-22T16:00:00Z', resolve_due_at: '2026-11-23T16:00:00Z' }; // 22:00 Dhaka
+  assert.equal(dueState(night, new Date('2026-11-23T05:59:00Z')).minutesToPick, 61); // 11:59 Dhaka next day
+  assert.equal(dueState(night, new Date('2026-11-23T05:59:00Z')).overdue, false);
+  assert.equal(dueState(night, new Date('2026-11-23T07:01:00Z')).pick, 'pick_overdue');
+});
+
+test('KAM feedback SLA: 1 office hour from the pick, n/a before the pick, done once feedback is saved', () => {
+  assert.equal(FEEDBACK_WINDOW_MIN, 60);
+  assert.equal(dueState(raised(), at(10 * MIN)).feedback, 'n/a');
+  assert.equal(feedbackDueAt(raised()), null);
+  const picked = raised({ issue_status: 'Picked', picked_at: at(20 * MIN).toISOString() });
+  assert.equal(feedbackDueAt(picked), at(80 * MIN).toISOString());
+  assert.equal(dueState(picked, at(79 * MIN)).feedback, 'feedback_due');
+  assert.equal(dueState(picked, at(79 * MIN)).minutesToFeedback, 1);
+  assert.equal(dueState(picked, at(81 * MIN)).feedback, 'feedback_overdue');
+  assert.equal(dueState(picked, at(81 * MIN)).overdue, true);
+  assert.equal(dueState({ ...picked, kam_feedback: 'Customer called' }, at(81 * MIN)).feedback, 'feedback_saved');
+  assert.equal(dueState({ ...picked, kam_feedback: 'Customer called' }, at(81 * MIN)).overdue, false);
+  // picked at 19:50 Dhaka: 10 min today, 50 min from 12:00 next day
+  assert.equal(feedbackDueAt({ picked_at: '2026-11-22T13:50:00Z' }), '2026-11-23T06:50:00.000Z');
 });
 
 test('an issue with no raise time has no windows', () => {

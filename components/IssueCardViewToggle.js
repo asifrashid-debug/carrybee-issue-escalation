@@ -2,41 +2,21 @@
 
 import { useEffect, useState } from 'react';
 
-const STORAGE_KEY = 'cb-issue-card-view';
-// Escalation lists (Tracker, IR, Central Sort, TNL) also offer a table, and start on it.
-// They keep their own key, so a saved "Cards" on Ops-KAM does not hide the table there.
+// Escalation lists (Tracker, IR, Central Sort, TNL) and Ops-KAM offer a table, and start on it.
+// Ops-KAM keeps its own key (cb-ops-layout), so a choice there does not change the escalation lists.
 const LAYOUT_KEY = 'cb-list-layout';
 const LAYOUTS = ['table', 'cards', 'compact'];
 
-export function useIssueCardView() {
-  const [value, setValue] = useState('cards');
-
-  useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved === 'cards' || saved === 'compact') setValue(saved);
-    } catch {
-      // Storage can be unavailable in private browsing; the default still works.
-    }
-  }, []);
-
-  const change = (next) => {
-    setValue(next);
-    try { window.localStorage.setItem(STORAGE_KEY, next); } catch { /* no-op */ }
-  };
-
-  return [value, change];
-}
-
 // Table, Cards or Compact for an escalation list. Phones never get the table: it needs about
 // 1,000px, so below 760px the list shows cards whatever was chosen (the choice is kept for desktop).
-export function useListLayout() {
+// key: where the choice is saved. Ops-KAM passes its own key, so its choice does not change the escalation lists.
+export function useListLayout(key = LAYOUT_KEY) {
   const [value, setValue] = useState('table');
   const [narrow, setNarrow] = useState(false);
 
   useEffect(() => {
     try {
-      const saved = window.localStorage.getItem(LAYOUT_KEY);
+      const saved = window.localStorage.getItem(key);
       if (LAYOUTS.includes(saved)) setValue(saved);
     } catch { /* default stays */ }
     const mq = window.matchMedia('(max-width: 760px)');
@@ -44,11 +24,11 @@ export function useListLayout() {
     sync();
     mq.addEventListener('change', sync);
     return () => mq.removeEventListener('change', sync);
-  }, []);
+  }, [key]);
 
   const change = (next) => {
     setValue(next);
-    try { window.localStorage.setItem(LAYOUT_KEY, next); } catch { /* no-op */ }
+    try { window.localStorage.setItem(key, next); } catch { /* no-op */ }
   };
 
   const shown = narrow && value === 'table' ? 'cards' : value;

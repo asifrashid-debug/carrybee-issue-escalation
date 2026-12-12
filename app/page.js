@@ -487,6 +487,7 @@ export default function Tracker() {
     const viewOnly = isViewOnlyFor(user, e);
     return (
       <>
+        <HiveStatus consignmentId={consignmentView(e.consignment_id, e.concern_hub).value} />
         {!viewOnly && !e.escalated_to && <EscalateButton issueId={e.issue_id} onDone={(r) => { setEscNotice({ text: `${r.issueId} escalated to ${r.team}.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
         {!viewOnly && sla(e).state === 'br' && (
           <button type="button" className="btn sm tt-need" onClick={() => setReescalateIssue(e)}>Need Update</button>

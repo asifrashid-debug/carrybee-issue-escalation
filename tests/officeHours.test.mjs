@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { officeHoursBetween } from '../lib/officeHours.js';
+import { officeHoursBetween, addOfficeMinutes } from '../lib/officeHours.js';
+import { addOfficeHours } from '../lib/responseWithin.mjs';
 
 // Dhaka times below are written with +06:00 so the test does not depend on the server timezone.
 test('same-day response inside office hours counts the real elapsed time', () => {
@@ -32,4 +33,19 @@ test('multi-day gap counts only office hours on each day', () => {
 
 test('response before submission returns 0 (treated as within SLA, as before)', () => {
   assert.equal(officeHoursBetween('2026-11-24T12:00:00+06:00', '2026-11-24T11:00:00+06:00'), 0);
+});
+
+test('addOfficeMinutes: 12:00-20:00 window, after 20:00 starts at 12:00 next day, and matches the layer clock', () => {
+  const at = (s) => new Date(s).getTime();
+  assert.equal(addOfficeMinutes('2026-11-24T21:00:00+06:00', 60, 12), at('2026-11-25T13:00:00+06:00'));
+  assert.equal(addOfficeMinutes('2026-11-24T09:00:00+06:00', 60, 12), at('2026-11-24T13:00:00+06:00'));
+  assert.equal(addOfficeMinutes('2026-11-24T19:30:00+06:00', 60, 12), at('2026-11-25T12:30:00+06:00'));
+  assert.equal(addOfficeMinutes('2026-11-24T20:00:00+06:00', 60, 12), at('2026-11-25T13:00:00+06:00'));
+  assert.equal(addOfficeMinutes('2026-11-24T19:00:00+06:00', 60, 12), at('2026-11-24T20:00:00+06:00'));
+  assert.equal(addOfficeMinutes('2026-11-24T09:00:00+06:00', 60), at('2026-11-24T11:00:00+06:00')); // default 10:00 opening
+  assert.equal(addOfficeMinutes('not a date', 60, 12), null);
+  // Same answer as lib/responseWithin.mjs (the KAM-OPS layer clock) every 7 minutes over two days.
+  for (let t = at('2026-11-24T00:00:00+06:00'); t < at('2026-11-26T00:00:00+06:00'); t += 7 * 60e3) {
+    for (const m of [1, 60, 600]) assert.equal(addOfficeMinutes(t, m, 12), addOfficeHours(t, m / 60), new Date(t).toISOString() + ' +' + m);
+  }
 });

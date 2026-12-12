@@ -220,10 +220,10 @@ test('buildOpsKamReport splits by zone with per-zone validation and coverage', (
   assert.equal(report.kams.length, 2); // Kam One (4) + Kam Two (1)
 });
 
-test('resolved split and on-time shares: picks inside 30 min, closes inside 24 h', () => {
+test('resolved split and on-time shares: picks inside 60 min, closes inside 24 h', () => {
   const rows = [
     row({ issue_status: 'Resolved', picked_at: iso(10 * MIN), closed_at: iso(5 * HOUR) }),
-    row({ issue_status: 'Not Resolved', picked_at: iso(45 * MIN), closed_at: iso(80 * HOUR) }), // 38 office hours
+    row({ issue_status: 'Not Resolved', picked_at: iso(75 * MIN), closed_at: iso(80 * HOUR) }), // 38 office hours
     row({ issue_status: 'Resolved', picked_at: iso(30 * MIN), closed_at: iso(24 * HOUR) }),
     row({ issue_status: 'Raised' }),
   ];
@@ -231,7 +231,7 @@ test('resolved split and on-time shares: picks inside 30 min, closes inside 24 h
   assert.equal(s.resolved, 2);
   assert.equal(s.notResolved, 1);
   assert.equal(s.resolved + s.notResolved, s.closed.count);
-  // 10m and 30m are inside the window; 45m is not. The unpicked row has no time and is left out.
+  // 10m and 30m are inside the window; 75m is not. The unpicked row has no time and is left out.
   assert.deepEqual(s.pickOnTime, { count: 2, pct: 66.7 });
   // 5 h and 10 office hours (24 clock hours) are inside 24 h; 38 office hours is not.
   assert.deepEqual(s.closeOnTime, { count: 2, pct: 66.7 });
@@ -242,19 +242,20 @@ test('resolved split and on-time shares: picks inside 30 min, closes inside 24 h
 // Office hours: 10:00–20:00 Dhaka = 04:00–14:00 UTC.
 const at = (s) => new Date(s).toISOString();
 
-test('pick time counts office hours only: raised after 20:00 starts at 10:00 next day', () => {
+// The pick clock opens at 12:00 Dhaka (06:00 UTC); the close clock keeps 10:00.
+test('pick time counts office hours only: raised after 20:00 starts at 12:00 next day', () => {
   const rows = [
-    // Raised 21:00 Dhaka, picked 10:20 Dhaka next day → 20 office minutes, inside 30.
-    row({ raised_at: at('2026-12-01T15:00:00Z'), picked_at: at('2026-12-02T04:20:00Z') }),
+    // Raised 21:00 Dhaka, picked 12:20 Dhaka next day → 20 office minutes, inside 60.
+    row({ raised_at: at('2026-12-01T15:00:00Z'), picked_at: at('2026-12-02T06:20:00Z') }),
     // Raised 19:50 Dhaka, picked 20:30 Dhaka → only 10 minutes fall before 20:00.
     row({ raised_at: at('2026-12-01T13:50:00Z'), picked_at: at('2026-12-01T14:30:00Z') }),
-    // Raised 09:00 Dhaka, picked 10:45 Dhaka → 45 minutes, counted from 10:00.
-    row({ raised_at: at('2026-12-01T03:00:00Z'), picked_at: at('2026-12-01T04:45:00Z') }),
+    // Raised 09:00 Dhaka, picked 13:15 Dhaka → 75 minutes, counted from 12:00: late.
+    row({ raised_at: at('2026-12-01T03:00:00Z'), picked_at: at('2026-12-01T07:15:00Z') }),
   ];
   const s = scopeStats(rows, new Date('2026-12-05T00:00:00Z'));
   assert.equal(s.picked.count, 3);
   assert.equal(s.medianPickMins, 20);
-  assert.equal(s.avgPickMins, 25);
+  assert.equal(s.avgPickMins, 35);
   assert.deepEqual(s.pickOnTime, { count: 2, pct: 66.7 });
 });
 
@@ -270,7 +271,7 @@ test('close time counts office hours only', () => {
   assert.deepEqual(s.closeOnTime, { count: 1, pct: 100 });
 });
 
-test('an unpicked issue raised after 20:00 is not due before 10:00 and leaves the Picked share', () => {
+test('an unpicked issue raised after 20:00 is not due before 12:00 and leaves the Picked share', () => {
   const rows = [
     row({ issue_id: 'A', issue_status: 'Resolved', raised_at: at('2026-12-12T08:00:00Z'), picked_at: at('2026-12-12T08:10:00Z') }),
     row({ issue_id: 'B', issue_status: 'Raised', raised_at: at('2026-12-12T09:00:00Z') }), // due, missed
@@ -283,7 +284,9 @@ test('an unpicked issue raised after 20:00 is not due before 10:00 and leaves th
   assert.equal(night.detail.raised, 2); // still shown as Raised
   assert.deepEqual(night.picked, { count: 1, pct: 50 });
 
-  const nextMorning = scopeStats(rows, new Date('2026-12-13T04:05:00Z')); // 10:05 Dhaka
+  const stillMorning = scopeStats(rows, new Date('2026-12-13T05:30:00Z')); // 11:30 Dhaka: the pick clock has not opened
+  assert.equal(stillMorning.detail.notDue, 1);
+  const nextMorning = scopeStats(rows, new Date('2026-12-13T06:05:00Z')); // 12:05 Dhaka
   assert.equal(nextMorning.due, 3);
   assert.equal(nextMorning.detail.notDue, 0);
   assert.equal(nextMorning.picked.pct, 33.3);

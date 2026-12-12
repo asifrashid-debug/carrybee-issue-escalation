@@ -11,7 +11,7 @@ const SID = { ISD: 'sid-isd', OSD: 'sid-osd', CTG: 'sid-ctg' };
 const zoneOf = (sid) => Object.keys(SID).find((z) => SID[z] === sid) || null;
 
 // Raised ms before NOW. Fields default to an open, unpicked issue.
-// Windows are derived from raised_at, as the sync does (30 min pick, 24 h close).
+// Close window derived from raised_at, as the sync does (24 h). The pick deadline (1 office hour) is worked out from raised_at.
 const issue = (over = {}) => {
   const raised = over.raised_at === undefined ? at(-10 * MIN) : over.raised_at;
   const t = new Date(raised).getTime();
@@ -54,15 +54,15 @@ test('counts: open, to pick, closed, and overdue (open past a window)', () => {
   assert.equal(r.overdue, 1);
 });
 
-test('pick on time: picked within 30 min of Raised counts as met; late does not', () => {
+test('pick on time: picked within 1 office hour of Raised counts as met; late does not', () => {
   const rows = [
     issue({ issue_id: 'on', issue_status: 'Picked', picked_at: at(-10 * MIN), raised_at: at(-20 * MIN) }),   // 10 min
-    issue({ issue_id: 'late', issue_status: 'Picked', picked_at: at(-MIN), raised_at: at(-50 * MIN) }),     // 49 min
+    issue({ issue_id: 'late', issue_status: 'Picked', picked_at: at(-MIN), raised_at: at(-80 * MIN) }),     // 79 min
     issue({ issue_id: 'none', issue_status: 'Raised' }),                                                    // not picked: excluded
   ];
   const r = run(rows);
   assert.equal(r.pickOnTimePct, 50);
-  assert.equal(r.medianPickMinutes, 30);   // median of 10 and 49 is 29.5, rounded to 30
+  assert.equal(r.medianPickMinutes, 45);   // median of 10 and 79 is 44.5, rounded to 45
 });
 
 test('close on time: closed within 24 h of Raised counts as met', () => {
@@ -115,7 +115,7 @@ test('categories: blank is Not categorised; sorted by count', () => {
 test('per KAM: blank name becomes No KAM, each KAM has its own on-time figures', () => {
   const rows = [
     issue({ issue_id: '1', kam_name: 'Rahim', issue_status: 'Picked', picked_at: at(-10 * MIN), raised_at: at(-15 * MIN) }),
-    issue({ issue_id: '2', kam_name: 'Rahim', issue_status: 'Picked', picked_at: at(-MIN), raised_at: at(-60 * MIN) }),
+    issue({ issue_id: '2', kam_name: 'Rahim', issue_status: 'Picked', picked_at: at(-MIN), raised_at: at(-75 * MIN) }),
     issue({ issue_id: '3', kam_name: '' }),
   ];
   const r = run(rows);
