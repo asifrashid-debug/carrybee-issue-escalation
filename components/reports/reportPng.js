@@ -524,7 +524,7 @@ export function opsKamReportPng({ report, league, sourceLabel, rangeText, genera
     let y = pageHeader(ctx, 28, { icon: 'kam', tone: 'amber', title: 'Ops-KAM report', rangeText, scopeText: allSources ? 'All sources (HUB, IR, Central Sort, TNL)' : `Source: ${sourceLabel}`, generatedAt });
 
     const segs = report.total === 0 ? [{ t: `No ops issues in this range${allSources ? '' : ` for ${sourceLabel}`}.` }] : [
-      { t: 'KAMs picked ' }, { t: fmtPct(o.picked.pct), b: true }, { t: ` of ${fmtN(o.due ?? report.total)} ${allSources ? '' : `${sourceLabel} `}issues due, with a median pick of ` }, { t: mins(o.medianPickMins), b: true },
+      { t: 'KAMs picked ' }, { t: fmtPct(o.picked.pct), b: true }, { t: ` of ${fmtN(o.due)} ${allSources ? '' : `${sourceLabel} `}issues due, with a median pick of ` }, { t: mins(o.medianPickMins), b: true },
       ...(o.medianPickMins == null ? [] : o.medianPickMins <= PICK_WINDOW_MIN ? [{ t: ` (inside the ${PICK_WINDOW_MIN}-minute target)` }] : [{ t: ' (' }, { t: `over the ${PICK_WINDOW_MIN}-minute target`, b: true, color: C.bad }, { t: ')' }]),
       { t: '. ' }, { t: fmtPct(o.closed.pct), b: true }, { t: ' are closed.' },
       ...(st.raised > 0 ? [{ t: ' ' }, { t: `${fmtN(st.raised)} still wait to be picked`, b: true, color: C.bad }, { t: `${slowZone && report.zones.length > 1 ? `; ${slowZone.zone} picks slowest at ${mins(slowZone.medianPickMins)}` : ''}.` }] : []),
@@ -537,7 +537,7 @@ export function opsKamReportPng({ report, league, sourceLabel, rangeText, genera
       { icon: 'pick', tone: 'blue', label: 'Picked', value: fmtPct(o.picked.pct), pct: o.picked.pct, note: `${fmtN(o.picked.count)} · median ${mins(o.medianPickMins)}` },
       { icon: 'resolved', tone: 'green', label: 'Closed', value: fmtPct(o.closed.pct), pct: o.closed.pct, note: `${fmtN(st.resolved)} resolved · ${fmtN(st.notResolved)} not` },
       { icon: 'feedback', tone: 'violet', label: 'Feedback given', value: fmtPct(o.coverage.feedback.pct), pct: o.coverage.feedback.pct, note: `${fmtN(o.coverage.feedback.given)} of ${fmtN(o.coverage.eligible)} picked` },
-      { icon: 'breach', tone: 'red', label: 'Waiting to pick', value: fmtN(st.raised), pct: report.total ? (st.raised / report.total) * 100 : 0, note: o.detail.notDue ? `${fmtN(o.detail.notDue)} after 20:00, due 10:00` : 'Raised, not picked yet', alert: st.raised > 0 },
+      { icon: 'breach', tone: 'red', label: 'Waiting to pick', value: fmtN(st.raised), pct: report.total ? (st.raised / report.total) * 100 : 0, note: 'Raised, not picked yet', alert: st.raised > 0 },
     ]);
 
     // Where the issues are now
