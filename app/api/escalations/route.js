@@ -16,7 +16,7 @@ import { indexCategories, resolutionCheck } from '../../../lib/categorySla';
 import { notifyNewCmIssue } from '../../../lib/notify';
 import { nextCmOwner } from '../../../lib/cmAssign';
 import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteListFilter } from '../../../lib/irEscalation.mjs';
-import { routesForCategory, zoneSlaDays } from '../../../lib/categoryRouting.mjs';
+import { routesForCategory, zoneSlaDays, kamTakesMerchant, kamParcelError } from '../../../lib/categoryRouting.mjs';
 import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
 import { trackerUpdate } from '../../../lib/trackerUpdates.mjs';
 import { evaluateTrackerRules, hasCurrentBreach, isKamFeedbackBreach } from '../../../lib/analyticsRules.js';
@@ -257,9 +257,12 @@ export async function POST(req) {
     return NextResponse.json({ error: 'Channel must be KAM or MX.' }, { status: 400 });
   }
   const isKam = body.channel === 'KAM';
-  // Validation AC-03. KAM form has no merchant box, so the Consignment ID is required there.
-  if (isKam && !body.consignment_id?.trim()) {
-    return NextResponse.json({ error: 'Consignment ID is required for KAM issues.' }, { status: 400 });
+  // Validation AC-03. KAM form: the Consignment ID is required, except for the Pickup Request
+  // category, which has a merchant box and needs a Consignment ID or a merchant (as the MX form).
+  const kamMerchant = isKam && kamTakesMerchant(body.issue_category);
+  if (isKam) {
+    const kamErr = kamParcelError(body.issue_category, body.consignment_id, body.merchant_name);
+    if (kamErr) return NextResponse.json({ error: kamMerchant ? kamErr : 'Consignment ID is required for KAM issues.' }, { status: 400 });
   }
   if (!isKam && !body.consignment_id?.trim() && !body.merchant_name?.trim()) {
     return NextResponse.json({ error: 'Consignment ID and Merchant Name cannot both be empty. Provide at least one.' }, { status: 400 });
@@ -295,12 +298,22 @@ export async function POST(req) {
   // Priority is set by the sub category's issue type (Critical P1, Urgent P2, Regular P3). Client value is ignored.
   const priority_scale = priorityForIssueType(pair.issue_type);
   if (!priority_scale) return NextResponse.json({ error: 'This sub category has no priority set. Contact admin.' }, { status: 400 });
-  // Business (MX only): a business ID or name is resolved to the business name and its KAM. No match -> 'CM'.
+  // Business: a business ID or name is resolved to the business name. MX: the business also sets the KAM (no match -> 'CM').
   let merchant_name = body.merchant_name?.trim() || null;
   let kam_name = null; // KAM form: set from the signed-in account below. MX form: from the business.
   if (isKam) {
-    merchant_name = null; // KAM form does not capture a merchant
     kam_name = (session.display_name || '').trim() || session.email; // stored account name (users_roles.display_name)
+    // KAM form captures a merchant only for Pickup Request. A business ID or name becomes the
+    // business name when it matches; otherwise it is kept as typed. The KAM stays the signed-in account.
+    if (!kamMerchant || !merchant_name) merchant_name = null;
+    else {
+      try {
+        const biz = await lookupBusiness(sb, merchant_name);
+        if (biz.found) merchant_name = biz.business_name;
+      } catch (e) {
+        return NextResponse.json({ error: 'Business lookup failed. Try again.' }, { status: 500 });
+      }
+    }
   } else {
     try {
       const biz = await lookupBusiness(sb, body.merchant_name);

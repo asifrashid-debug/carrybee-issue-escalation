@@ -1,7 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { ROUTING_SHEETS, lockedBox, lookupModeFor, routesForCategory, zoneSlaDays, NO_ROUTES } from '../lib/categoryRouting.mjs';
+import {
+  ROUTING_SHEETS, lockedBox, lookupModeFor, routesForCategory, zoneSlaDays, NO_ROUTES,
+  PICKUP_REQUEST_CATEGORY, isPickupRequest, kamTakesMerchant, kamParcelError,
+} from '../lib/categoryRouting.mjs';
 
 test('the destination sheets lock their own box (LMH and FMH lock the HUB box)', () => {
   assert.equal(lockedBox('HUB'), 'hub');
@@ -28,6 +31,35 @@ test('lookupModeFor: LMH looks up Last Mile, FMH the Pickup hub, everything else
   assert.equal(lookupModeFor('Tech'), null);
   assert.equal(lookupModeFor(null), null);
   assert.equal(lookupModeFor('constructor'), null);
+});
+
+test('lookupModeFor: the Pickup Request category always looks up the Pickup hub', () => {
+  assert.equal(lookupModeFor(null, 'Pickup Request'), 'fmh', 'before a sub category is chosen');
+  assert.equal(lookupModeFor('FMH', 'Pickup Request'), 'fmh');
+  assert.equal(lookupModeFor('Central Sort', 'Pickup Request'), 'fmh', 'Packaging Material Request');
+  assert.equal(lookupModeFor('LMH', 'Reverse Pickup'), 'lmh', 'other categories keep their routing');
+  assert.equal(lookupModeFor(null, 'Pickup Issue'), null);
+  assert.equal(lookupModeFor('FMH', 'Pickup Issue'), 'fmh');
+});
+
+test('kamTakesMerchant: only Pickup Request adds the merchant box on the KAM form', () => {
+  assert.equal(isPickupRequest('Pickup Request'), true);
+  assert.equal(isPickupRequest(' Pickup Request '), true);
+  assert.equal(kamTakesMerchant('Pickup Request'), true);
+  assert.equal(kamTakesMerchant('Pickup Issue'), false);
+  assert.equal(kamTakesMerchant(''), false);
+  assert.equal(kamTakesMerchant(undefined), false);
+  assert.equal(PICKUP_REQUEST_CATEGORY, 'Pickup Request');
+});
+
+test('kamParcelError: Pickup Request needs a Consignment ID or a merchant; others need the ID', () => {
+  assert.equal(kamParcelError('Pickup Request', 'CB-2026110899', ''), null);
+  assert.equal(kamParcelError('Pickup Request', '', 'Some Shop'), null);
+  assert.equal(kamParcelError('Pickup Request', 'CB-2026110899', 'Some Shop'), null);
+  assert.match(kamParcelError('Pickup Request', '  ', ' '), /cannot both be empty/);
+  assert.equal(kamParcelError('Delivery Delay', 'CB-2026110899', ''), null);
+  assert.match(kamParcelError('Delivery Delay', '', 'Some Shop'), /Consignment ID is required/);
+  assert.match(kamParcelError(undefined, undefined, undefined), /Consignment ID is required/);
 });
 
 test('Tech, Accounts and KAM are not locked (the responder ticks)', () => {
