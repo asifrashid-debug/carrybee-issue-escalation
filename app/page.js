@@ -14,7 +14,7 @@ import { consignmentView, consignmentMatchesHub } from '../lib/reescalationIdent
 import { ESCALATED_VIEW, escalatedLabel, isOnTeamSheet } from '../lib/escalateTo.mjs';
 import RetrySheetButton from '../components/RetrySheetButton';
 import { isViewOnlyFor, canPick } from '../lib/roles';
-import { canBulkPick } from '../lib/cmPick.mjs';
+import { canBulkPick, cmPickButtonState } from '../lib/cmPick.mjs';
 import CmPickButton from '../components/CmPickButton';
 import HiveStatus from '../components/HiveStatus';
 import IssueCard from '../components/IssueCard';
@@ -522,7 +522,7 @@ export default function Tracker() {
           <button type="button" className="btn sm tt-need" onClick={() => setReescalateIssue(e)}>Need Update</button>
         )}
         {!viewOnly && e.escalated_to && !isOnTeamSheet(e) && <RetrySheetButton issueId={e.issue_id} team={escalatedLabel(e.escalated_to)} onDone={(r) => { setEscNotice({ text: `${r.issueId} written to the ${r.team} sheet.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
-        {canPick(user, e) && <CmPickButton issueId={e.issue_id} onDone={load} />}
+        {cmPickButtonState(user, e) && <CmPickButton key={`pick-${e.issue_id}`} issueId={e.issue_id} picked={cmPickButtonState(user, e) === 'picked'} onDone={load} />}
         <KamFeedbackAction issueId={e.issue_id} onChanged={() => { load(); analytics.reload(); }} />
       </>
     );
@@ -776,7 +776,7 @@ export default function Tracker() {
                         </button>
                       )}
                       {!viewOnly && e.escalated_to && !isOnTeamSheet(e) && <RetrySheetButton issueId={e.issue_id} team={escalatedLabel(e.escalated_to)} onDone={(r) => { setEscNotice({ text: `${r.issueId} written to the ${r.team} sheet.${r.warning ? ' ' + r.warning : ''}`, error: !!r.warning }); load(); }} />}
-                      {canPick(user, e) && <CmPickButton issueId={e.issue_id} onDone={load} />}
+                      {cmPickButtonState(user, e) && <CmPickButton key={`pick-${e.issue_id}`} issueId={e.issue_id} picked={cmPickButtonState(user, e) === 'picked'} onDone={load} />}
                     </>}
                   />
                 );
