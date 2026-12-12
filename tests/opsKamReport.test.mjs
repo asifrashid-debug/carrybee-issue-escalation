@@ -39,7 +39,7 @@ test('closed vs open partition: Resolved + Not Resolved close, rest is open with
   assert.equal(s.open.count, 3);
   assert.equal(s.open.pct, 60);
   assert.equal(s.closed.count + s.open.count, s.total);
-  assert.deepEqual(s.detail, { raised: 1, picked: 1, inProgress: 1 });
+  assert.deepEqual(s.detail, { raised: 1, picked: 1, inProgress: 1, notDue: 0 });
 });
 
 test('a blank status counts as open and lands in the Raised detail line', () => {
@@ -75,7 +75,7 @@ test('an empty scope returns zeros and nulls, never NaN', () => {
   assert.equal(s.medianPickMins, null);
   assert.equal(s.closed.pct, null);
   assert.equal(s.avgCloseHours, null);
-  assert.deepEqual(s.detail, { raised: 0, picked: 0, inProgress: 0 });
+  assert.deepEqual(s.detail, { raised: 0, picked: 0, inProgress: 0, notDue: 0 });
 });
 
 test('validation breakdown keeps the verdict order and buckets blanks as Not set', () => {
@@ -223,7 +223,7 @@ test('buildOpsKamReport splits by zone with per-zone validation and coverage', (
 test('resolved split and on-time shares: picks inside 30 min, closes inside 24 h', () => {
   const rows = [
     row({ issue_status: 'Resolved', picked_at: iso(10 * MIN), closed_at: iso(5 * HOUR) }),
-    row({ issue_status: 'Not Resolved', picked_at: iso(45 * MIN), closed_at: iso(30 * HOUR) }),
+    row({ issue_status: 'Not Resolved', picked_at: iso(45 * MIN), closed_at: iso(80 * HOUR) }), // 38 office hours
     row({ issue_status: 'Resolved', picked_at: iso(30 * MIN), closed_at: iso(24 * HOUR) }),
     row({ issue_status: 'Raised' }),
   ];
@@ -233,7 +233,72 @@ test('resolved split and on-time shares: picks inside 30 min, closes inside 24 h
   assert.equal(s.resolved + s.notResolved, s.closed.count);
   // 10m and 30m are inside the window; 45m is not. The unpicked row has no time and is left out.
   assert.deepEqual(s.pickOnTime, { count: 2, pct: 66.7 });
+  // 5 h and 10 office hours (24 clock hours) are inside 24 h; 38 office hours is not.
   assert.deepEqual(s.closeOnTime, { count: 2, pct: 66.7 });
   const empty = scopeStats([]);
   assert.deepEqual(empty.pickOnTime, { count: 0, pct: null });
+});
+
+// Office hours: 10:00–20:00 Dhaka = 04:00–14:00 UTC.
+const at = (s) => new Date(s).toISOString();
+
+test('pick time counts office hours only: raised after 20:00 starts at 10:00 next day', () => {
+  const rows = [
+    // Raised 21:00 Dhaka, picked 10:20 Dhaka next day → 20 office minutes, inside 30.
+    row({ raised_at: at('2026-12-01T15:00:00Z'), picked_at: at('2026-12-02T04:20:00Z') }),
+    // Raised 19:50 Dhaka, picked 20:30 Dhaka → only 10 minutes fall before 20:00.
+    row({ raised_at: at('2026-12-01T13:50:00Z'), picked_at: at('2026-12-01T14:30:00Z') }),
+    // Raised 09:00 Dhaka, picked 10:45 Dhaka → 45 minutes, counted from 10:00.
+    row({ raised_at: at('2026-12-01T03:00:00Z'), picked_at: at('2026-12-01T04:45:00Z') }),
+  ];
+  const s = scopeStats(rows, new Date('2026-12-05T00:00:00Z'));
+  assert.equal(s.picked.count, 3);
+  assert.equal(s.medianPickMins, 20);
+  assert.equal(s.avgPickMins, 25);
+  assert.deepEqual(s.pickOnTime, { count: 2, pct: 66.7 });
+});
+
+test('close time counts office hours only', () => {
+  // Raised 21:00 Dhaka, closed 11:00 Dhaka next day → 1 office hour (14 clock hours).
+  const s = scopeStats([row({
+    issue_status: 'Resolved',
+    raised_at: at('2026-12-01T15:00:00Z'),
+    picked_at: at('2026-12-02T04:05:00Z'),
+    closed_at: at('2026-12-02T05:00:00Z'),
+  })], new Date('2026-12-05T00:00:00Z'));
+  assert.equal(s.medianCloseHours, 1);
+  assert.deepEqual(s.closeOnTime, { count: 1, pct: 100 });
+});
+
+test('an unpicked issue raised after 20:00 is not due before 10:00 and leaves the Picked share', () => {
+  const rows = [
+    row({ issue_id: 'A', issue_status: 'Resolved', raised_at: at('2026-12-12T08:00:00Z'), picked_at: at('2026-12-12T08:10:00Z') }),
+    row({ issue_id: 'B', issue_status: 'Raised', raised_at: at('2026-12-12T09:00:00Z') }), // due, missed
+    row({ issue_id: 'C', issue_status: 'Raised', raised_at: at('2026-12-12T15:18:00Z') }), // 21:18 Dhaka
+  ];
+  const night = scopeStats(rows, new Date('2026-12-12T16:36:00Z')); // 22:36 Dhaka
+  assert.equal(night.total, 3);
+  assert.equal(night.due, 2);
+  assert.equal(night.detail.notDue, 1);
+  assert.equal(night.detail.raised, 2); // still shown as Raised
+  assert.deepEqual(night.picked, { count: 1, pct: 50 });
+
+  const nextMorning = scopeStats(rows, new Date('2026-12-13T04:05:00Z')); // 10:05 Dhaka
+  assert.equal(nextMorning.due, 3);
+  assert.equal(nextMorning.detail.notDue, 0);
+  assert.equal(nextMorning.picked.pct, 33.3);
+});
+
+test('buildOpsKamReport passes its clock to zones and KAMs for the not-due count', () => {
+  const rows = [
+    row({ zone: 'ISD', kam_name: 'Kam One', raised_at: at('2026-12-12T14:55:00Z') }), // 20:55 Dhaka
+    row({ zone: 'ISD', kam_name: 'Kam One', raised_at: at('2026-12-12T10:00:00Z'), picked_at: at('2026-12-12T10:20:00Z'), issue_status: 'Picked' }),
+  ];
+  const report = buildOpsKamReport({ rows, now: new Date('2026-12-12T16:00:00Z') });
+  assert.equal(report.overall.detail.notDue, 1);
+  assert.equal(report.overall.due, 1);
+  assert.equal(report.overall.picked.pct, 100);
+  assert.equal(report.zones[0].detail.notDue, 1);
+  assert.equal(report.kams[0].due, 1);
+  assert.equal(report.kams[0].picked.pct, 100);
 });

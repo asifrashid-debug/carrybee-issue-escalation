@@ -137,7 +137,7 @@ export default function OpsKamReportPanel() {
               <p>
                 {report.total === 0 ? `No ops issues in this range${source === 'all' ? '' : ` for ${sourceLabel}`}.` : (
                   <>
-                    KAMs picked <b>{fmtPct(o.picked.pct)}</b> of {fmtN(report.total)} {source === 'all' ? '' : `${sourceLabel} `}issues, with a median pick of <b>{mins(o.medianPickMins)}</b>
+                    KAMs picked <b>{fmtPct(o.picked.pct)}</b> of {fmtN(o.due ?? report.total)} {source === 'all' ? '' : `${sourceLabel} `}issues due, with a median pick of <b>{mins(o.medianPickMins)}</b>
                     {o.medianPickMins != null && (o.medianPickMins <= PICK_WINDOW_MIN ? <> (inside the {PICK_WINDOW_MIN}-minute target)</> : <> (<b className="rp-bad">over the {PICK_WINDOW_MIN}-minute target</b>)</>)}.
                     {' '}<b>{fmtPct(o.closed.pct)}</b> are closed.
                     {st.raised > 0 && <> <b className="rp-bad">{fmtN(st.raised)} still wait to be picked</b>{slowZone && report.zones.length > 1 ? `; ${slowZone.zone} picks slowest at ${mins(slowZone.medianPickMins)}` : ''}.</>}
@@ -152,7 +152,7 @@ export default function OpsKamReportPanel() {
               <Kpi icon="pick" tone="blue" label="Picked" value={fmtPct(o.picked.pct)} pct={o.picked.pct} note={`${fmtN(o.picked.count)} issues · median ${mins(o.medianPickMins)}`} />
               <Kpi icon="resolved" tone="green" label="Closed" value={fmtPct(o.closed.pct)} pct={o.closed.pct} note={`${fmtN(st.resolved)} resolved · ${fmtN(st.notResolved)} not resolved`} />
               <Kpi icon="feedback" tone="violet" label="Feedback given" value={fmtPct(o.coverage.feedback.pct)} pct={o.coverage.feedback.pct} note={`${fmtN(o.coverage.feedback.given)} of ${fmtN(o.coverage.eligible)} picked issues`} />
-              <Kpi icon="breach" tone="red" label="Waiting to pick" value={fmtN(st.raised)} pct={report.total ? (st.raised / report.total) * 100 : 0} note="Raised and not picked yet" alert={st.raised > 0} />
+              <Kpi icon="breach" tone="red" label="Waiting to pick" value={fmtN(st.raised)} pct={report.total ? (st.raised / report.total) * 100 : 0} note={o.detail.notDue ? `${fmtN(o.detail.notDue)} raised after 20:00, due from 10:00` : 'Raised and not picked yet'} alert={st.raised > 0} />
             </div>
 
             <section className="card rp-card">
@@ -275,9 +275,10 @@ export default function OpsKamReportPanel() {
               <summary>How this report is counted</summary>
               <dl>
                 <dt>Range</dt><dd>Dhaka days on the raised time. Source: {source === 'all' ? 'every Ops Issues sheet (HUB, IR, Central Sort, TNL)' : sourceLabel}</dd>
-                <dt>Picked</dt><dd>has a valid pick time after the raise time</dd>
-                <dt>Pick time</dt><dd>raised → picked, in minutes; target {PICK_WINDOW_MIN} min</dd>
-                <dt>Close time</dt><dd>raised → closed, in hours; target {RESOLVE_WINDOW_H} h</dd>
+                <dt>Picked</dt><dd>has a valid pick time after the raise time; share of issues due (an issue raised after 20:00 is not due until 10:00)</dd>
+                <dt>Office hours</dt><dd>pick and close times count 10:00–20:00 Dhaka only, like the Ops sheet SLA; an issue raised after 20:00 starts at 10:00 next day</dd>
+                <dt>Pick time</dt><dd>raised → picked, in office minutes; target {PICK_WINDOW_MIN} min</dd>
+                <dt>Close time</dt><dd>raised → closed, in office hours; target {RESOLVE_WINDOW_H} h</dd>
                 <dt>Median</dt><dd>{MEDIAN_DEF}</dd>
                 <dt>Closed</dt><dd>status Resolved or Not Resolved; everything else is open (a blank status counts as Raised)</dd>
                 <dt>Coverage</dt><dd>among issues with a status past Raised: share with KAM feedback, and with a validation</dd>
