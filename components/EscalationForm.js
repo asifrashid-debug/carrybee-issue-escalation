@@ -16,6 +16,7 @@ import { lockedBox, lookupModeFor, routesForCategory, zoneSlaDays, NO_ROUTES } f
 import { consignmentHubError } from '../lib/reescalationIdentity.mjs';
 
 const CM = 'CM';
+const AMBIG_NAME = ' (more than one business has this name)'; // shown when a business name matches several businesses
 
 // How many times the browser asks the server to continue a drain (each call writes up to 10 queued sheet rows).
 const DRAIN_CALLS = 5;
@@ -356,8 +357,8 @@ export default function EscalationForm({ channel }) {
                       ? <>Business <b style={{ color: 'var(--ink)' }}>{bizNow.business_name}</b> — the merchant name is filled from the business list.</>
                       : <>Business <b style={{ color: 'var(--ink)' }}>{bizNow.business_name}</b> · KAM <b style={{ color: 'var(--ink)' }}>{bizNow.kam_name}</b></>)}
                     {bizNow && !bizNow.found && (isKam
-                      ? <>No business match{bizNow.input_type === 'ambiguous' ? ' (more than one business has this name)' : ''}. Type the merchant name and it is saved as written.</>
-                      : <>No business match{bizNow.input_type === 'ambiguous' ? ' (more than one business has this name)' : ''}. The KAM will be <b style={{ color: 'var(--ink)' }}>CM</b>.</>)}
+                      ? <>No business match{AMBIG_NAME}. Type the merchant name and it is saved as written.</>
+                      : <>No business match{AMBIG_NAME}. The KAM will be <b style={{ color: 'var(--ink)' }}>CM</b>.</>)}
                   </div>
                 )}
               </div>
