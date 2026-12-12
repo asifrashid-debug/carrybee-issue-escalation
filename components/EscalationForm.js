@@ -16,6 +16,7 @@ import { lockedBox, lookupModeFor, routesForCategory, zoneSlaDays, NO_ROUTES } f
 import { consignmentHubError } from '../lib/reescalationIdentity.mjs';
 
 const CM = 'CM';
+const AMBIG_NAME = ' (more than one business has this name)'; // shown when a business name matches several businesses
 
 // How many times the browser asks the server to continue a drain (each call writes up to 10 queued sheet rows).
 const DRAIN_CALLS = 5;
@@ -45,6 +46,11 @@ export default function EscalationForm({ channel }) {
   const [me, setMe] = useState(null);
   const [form, setForm] = useState({ email: '', consignment_id: '', merchant_name: '', concern_hub: '', issue_category: '', issue_sub_category: '', issue_details: '', kam_name: '' });
   const [biz, setBiz] = useState(null); // { q, found, business_name, kam_name, input_type } for the merchant box
+  // KAM Pickup Request opens the merchant box, like the MX form: a business ID from the business
+  // list ("the funnel") auto-picks the merchant name, otherwise the KAM types the merchant by hand.
+  // The MX form always shows the box.
+  const kamPickup = isKam && form.issue_category === 'Pickup Request';
+  const merchantBox = !isKam || kamPickup;
   const [routes, setRoutes] = useState(() => startRoutes(isKam)); // where the issue goes (HUB / IR / Central Sort / TNL), KAM and MX
   const [mailSubject, setMailSubject] = useState(''); // KAM IR: optional mail subject line
   const [msg, setMsg] = useState(null);
@@ -67,10 +73,11 @@ export default function EscalationForm({ channel }) {
     });
   }, []);
 
-  // MX: resolve the business ID or name typed in the merchant box (debounced, stale responses ignored).
+  // Resolve the business ID or name typed in the merchant box (debounced, stale responses ignored).
+  // Runs on the MX form and on the KAM form while the merchant box is open (Pickup Request).
   const merchantQ = form.merchant_name.trim();
   useEffect(() => {
-    if (isKam || !merchantQ) { setBiz(null); return undefined; }
+    if (!merchantBox || !merchantQ) { setBiz(null); return undefined; }
     let cancelled = false;
     const t = setTimeout(() => {
       fetch(`/api/business/lookup?q=${encodeURIComponent(merchantQ)}`, { cache: 'no-store' })
@@ -86,7 +93,7 @@ export default function EscalationForm({ channel }) {
         .catch(() => {});
     }, 350);
     return () => { cancelled = true; clearTimeout(t); };
-  }, [merchantQ, isKam]);
+  }, [merchantQ, merchantBox]);
 
   // One list for every box: the requester list (category_master, 28 Nov Category List).
   const catRows = masters.categories.filter((c) => c.side === 'requester');
@@ -123,7 +130,10 @@ export default function EscalationForm({ channel }) {
   }
 
   function chooseCategory(v) {
-    setForm((f) => ({ ...f, issue_category: v, issue_sub_category: '' }));
+    // On the KAM form the merchant box only exists for Pickup Request, so a category change
+    // clears the merchant (and its lookup) — a value typed for another category never survives.
+    if (isKam) setBiz(null);
+    setForm((f) => ({ ...f, issue_category: v, issue_sub_category: '', ...(isKam ? { merchant_name: '' } : {}) }));
     if (lock) setRoutes(NO_ROUTES);
   }
 
@@ -230,7 +240,9 @@ export default function EscalationForm({ channel }) {
 
   const parcelOk = isValidParcelId(form.consignment_id);
   const findHint = !form.consignment_id.trim()
-    ? 'Enter a Consignment ID. The hub is found automatically.'
+    ? kamPickup
+      ? 'Enter a Consignment ID to auto-fill the hub and merchant — or give the business ID or merchant name below.'
+      : 'Enter a Consignment ID. The hub is found automatically.'
     : !parcelOk
       ? 'Use only letters, numbers, dashes and underscores (up to 80 characters).'
       : masters.hubs.length === 0 ? 'Loading hubs…' : '';
@@ -248,12 +260,13 @@ export default function EscalationForm({ channel }) {
     const identityError = consignmentHubError(form.consignment_id, form.concern_hub);
     if (identityError) { setErr(identityError); return; }
     if (!form.issue_category || !form.issue_sub_category) { setErr('Select an Issue Category and Sub Category.'); return; }
-    if (isKam && !form.consignment_id.trim()) { setErr('Consignment ID is required.'); return; }
-    if (!isKam && !form.consignment_id.trim() && !form.merchant_name.trim()) { setErr('Consignment ID and Merchant name cannot both be empty. Provide at least one.'); return; }
+    if (isKam && !kamPickup && !form.consignment_id.trim()) { setErr('Consignment ID is required.'); return; }
+    if (merchantBox && !form.consignment_id.trim() && !form.merchant_name.trim()) { setErr('Consignment ID and Merchant name cannot both be empty. Provide at least one.'); return; }
     if (form.issue_details.trim().length < 20) { setErr('Issue Details must be at least 20 characters.'); return; }
-    // Zone and KAM are set by the server. The KAM name comes from the signed-in account; MX form sends the merchant only.
+    // Zone and KAM are set by the server. The KAM name comes from the signed-in account; the MX form
+    // and the KAM Pickup Request form send the merchant (a business ID is resolved by the server).
     const body = { channel, email: form.email, consignment_id: form.consignment_id, concern_hub: form.concern_hub, issue_category: form.issue_category, issue_sub_category: form.issue_sub_category, issue_details: form.issue_details };
-    if (!isKam) body.merchant_name = form.merchant_name;
+    if (merchantBox) body.merchant_name = form.merchant_name;
     body.route_hub = routes.hub; body.route_ir = routes.ir; body.route_central_sort = routes.central_sort; body.route_tnl = routes.tnl; if (routes.ir) body.mail_subject = mailSubject;
     setBusy(true);
     const res = await fetch('/api/escalations', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -329,19 +342,23 @@ export default function EscalationForm({ channel }) {
         <Section n={1} icon="parcel" tone="amber" title="Parcel" hint={isKam ? null : 'Give a Consignment ID, a merchant, or both.'}>
           <div className="rf-grid">
             <div>
-              <label className="flabel" htmlFor="consignment-id">Consignment ID {isKam && <i className="rf-req">*</i>}</label>
+              <label className="flabel" htmlFor="consignment-id">Consignment ID {isKam && !kamPickup && <i className="rf-req">*</i>}</label>
               <div className={`fctl rf-mono${hubLookup.state === 'found' && hubAuto ? ' rf-ok' : ''}`}><input id="consignment-id" value={form.consignment_id} onChange={(e) => onConsignmentChange(e.target.value)} placeholder="e.g. CB-2026110899" aria-describedby="hub-find-hint" autoComplete="off" /></div>
               <div id="hub-find-hint" className="hint">{findHint || 'Formats: CB-2026110845 or 10948271'}</div>
             </div>
-            {!isKam && (
+            {merchantBox && (
               <div>
                 <label className="flabel" htmlFor="merchant-name">Merchant name or business ID</label>
                 <div className="fctl"><input id="merchant-name" value={form.merchant_name} onChange={(e) => set('merchant_name', e.target.value)} placeholder="Type a business ID or name" autoComplete="off" /></div>
                 {merchantQ && (
                   <div className="hint">
                     {!bizNow && 'Looking up business…'}
-                    {bizNow?.found && <>Business <b style={{ color: 'var(--ink)' }}>{bizNow.business_name}</b> · KAM <b style={{ color: 'var(--ink)' }}>{bizNow.kam_name}</b></>}
-                    {bizNow && !bizNow.found && <>No business match{bizNow.input_type === 'ambiguous' ? ' (more than one business has this name)' : ''}. The KAM will be <b style={{ color: 'var(--ink)' }}>CM</b>.</>}
+                    {bizNow?.found && (isKam
+                      ? <>Business <b style={{ color: 'var(--ink)' }}>{bizNow.business_name}</b> — the merchant name is filled from the business list.</>
+                      : <>Business <b style={{ color: 'var(--ink)' }}>{bizNow.business_name}</b> · KAM <b style={{ color: 'var(--ink)' }}>{bizNow.kam_name}</b></>)}
+                    {bizNow && !bizNow.found && (isKam
+                      ? <>No business match{AMBIG_NAME}. Type the merchant name and it is saved as written.</>
+                      : <>No business match{AMBIG_NAME}. The KAM will be <b style={{ color: 'var(--ink)' }}>CM</b>.</>)}
                   </div>
                 )}
               </div>

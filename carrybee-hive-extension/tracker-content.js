@@ -3,6 +3,9 @@
 // Fully automatic: when a Consignment ID is typed or pasted (at least 8 characters, then a short pause,
 // or at once on paste), it asks the background worker for the Hive row, then fills:
 //   MX form: Merchant name  <- Business Info (first line)
+//   KAM form: Merchant name <- same, but only while the category is Pickup Request (the box then
+//                              exists, like on the MX form). If the box appears after the lookup
+//                              ran, the merchant is filled in as soon as the box shows up.
 //   KAM + MX: Concern Hub   <- mode-aware: for a sub category locked to LMH the row's LMH hub,
 //                              for FMH the pickup hub, else the row's LMH hub (the default).
 // Mode comes from the form's own routing hint ("Set by the sub category: LMH/FMH"), so it always
@@ -92,6 +95,13 @@
 
   var attachedTo = null;
   var attachedPath = null;
+  // Merchant fill bookkeeping: the merchant box can appear after a lookup ran (KAM form: it only
+  // exists while the category is Pickup Request), so the last merchant is kept and written once
+  // the box shows up for the same Consignment ID. Filled once per box instance, so a value the
+  // user cleared by hand is never overwritten.
+  var lastMerchant = '';            // merchant name from the most recent lookup
+  var merchantForId = '';           // the Consignment ID that lastMerchant belongs to
+  var merchantFilled = new WeakSet(); // merchant input nodes this script already filled
 
   function attach() {
     if (!isFormPath()) {
@@ -102,15 +112,22 @@
       return;
     }
     var consInput = labelInput('Consignment ID');
-    if (!consInput || (consInput === attachedTo && location.pathname === attachedPath)) return;
+    if (!consInput) return;
+    // The merchant box may have appeared since the lookup ran (KAM form, Pickup Request): fill it
+    // once for this ID, without touching a value the user typed or cleared.
+    var mi = labelInput('Merchant name');
+    if (mi && mi.value.trim() === '' && !merchantFilled.has(mi) &&
+        lastMerchant && merchantForId === consInput.value.trim()) {
+      setNative(mi, lastMerchant);
+      merchantFilled.add(mi);
+    }
+    if (consInput === attachedTo && location.pathname === attachedPath) return;
     attachedTo = consInput;
     attachedPath = location.pathname;
 
     var old = document.querySelector('[' + TAG + ']');
     if (old) old.remove();
 
-    var isMX = location.pathname.indexOf('/mx/new') === 0;
-    var merchantInput = isMX ? labelInput('Merchant name') : null;
     var hubInput = labelInput('Concern Hub');
 
     var holder = consInput.closest('.fctl') || consInput.parentElement;
@@ -162,6 +179,9 @@
       lastId = id;
       busy = true;
       var mode = domLookupMode();
+      // The merchant box is resolved fresh on every run: on the KAM form it only exists while the
+      // category is Pickup Request, so it can appear or disappear after this script attached.
+      var merchantInput = labelInput('Merchant name');
       say('Searching Hive for ' + id + (mode ? ' (' + mode.toUpperCase() + ')' : '') + '…', false);
 
       var msg = { type: 'LOOKUP_HIVE', consignmentId: id };
@@ -174,10 +194,16 @@
 
         if (chrome.runtime.lastError || !res) {
           failed = true;
-          if (current === id) say('Extension could not reach Hive. Reload the extension, then retype the ID.', true);
+          if (current === id) {
+            merchantForId = id;
+            lastMerchant = '';
+            say('Extension could not reach Hive. Reload the extension, then retype the ID.', true);
+          }
         } else if (!res.ok) {
           failed = true;
           if (current === id) {
+            merchantForId = id;
+            lastMerchant = '';
             showInfo(null);
             var detail = '';
             if (res.error === 'headers-not-found' && res.labels) detail = ' Labels seen on Hive: ' + res.labels.slice(0, 15).join(' | ');
@@ -185,11 +211,14 @@
             say((MESSAGES[res.error] || 'Hive lookup failed.') + detail, true);
           }
         } else if (current === id) {
+          merchantForId = id;
+          lastMerchant = String(res.merchant || '');
           failed = false;
           showInfo(res.info);
           var done = [];
           if (merchantInput && res.merchant) {
             setNative(merchantInput, res.merchant);
+            merchantFilled.add(merchantInput);
             done.push('merchant: ' + res.merchant);
           }
           if (!res.hub) {

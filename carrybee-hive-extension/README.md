@@ -1,4 +1,4 @@
-# CarryBee Hive to Tracker (Chrome extension, v1.6.0)
+# CarryBee Hive to Tracker (Chrome extension, v1.6.1)
 
 When a Consignment ID is entered on the tracker's KAM or MX intake form, the extension:
 
@@ -10,6 +10,10 @@ When a Consignment ID is entered on the tracker's KAM or MX intake form, the ext
 The lookup is automatic. There is no button to press. The Hive tab stays open (pinned) and is reused for every lookup, so each new search is faster than the first.
 
 The extension never reads or stores your Hive login token.
+
+## What is new in 1.6.1 (KAM Pickup Request)
+
+On the KAM intake form the merchant box now opens when the Issue Category is **Pickup Request** (it works like the MX form): with a Consignment ID the merchant is filled from Hive automatically — and if the box appears only after the lookup ran (category chosen afterwards), it is filled in as soon as it shows up. Without a Consignment ID the KAM gives a business ID (auto-picked from the business list) or types the merchant name.
 
 ## What is new in 1.6.0 (LMH / FMH)
 
@@ -71,7 +75,7 @@ Each tracker issue card gets a **Status** button (left of the Open column). Clic
 
 | File | What it does |
 | --- | --- |
-| `manifest.json` | Extension manifest (MV3), version 1.6.0 |
+| `manifest.json` | Extension manifest (MV3), version 1.6.1 |
 | `background.js` | Service worker: pinned Hive tab, lookup queue, mode-aware merge, caching |
 | `mode-merge.js` | Pure helpers: combine the row search and the order record per mode (testable) |
 | `hive-content.js` | On Hive: types the ID into the filter and finds the matching row |
