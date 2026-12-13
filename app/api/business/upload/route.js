@@ -5,6 +5,7 @@ import { readSheetTab } from '../../../../lib/sheets';
 import {
   parseCsv, tableToRecords, normalizeRecords, planReplace, blockReason, sheetIdFromInput,
 } from '../../../../lib/businessUpload';
+import { loadBusinessMaster, applyBusinessPlan } from '../../../../lib/kamFunnelRefresh.mjs';
 
 export const dynamic = 'force-dynamic';
 
@@ -73,7 +74,7 @@ export async function POST(request) {
   }
   const sb = supabaseAdmin();
   try {
-    const current = await loadCurrent(sb);
+    const current = await loadBusinessMaster(sb);
     plan = planReplace(current, norm.rows);
   } catch (e) {
     return NextResponse.json({ error: `Could not read business_master: ${e.message}` }, { status: 500 });
@@ -88,48 +89,13 @@ export async function POST(request) {
     return NextResponse.json({ mode: 'preview', blocked, can_override, summary, sample, total_changes: plan.changes.length });
   }
 
-  // 3) Apply: log the run, write merchants, then write the change log.
-  const { data: log, error: logErr } = await sb.from('business_upload_log').insert({
-    uploaded_by: user.email, source, source_ref: sourceRef, status: 'running',
-    rows_in_file: norm.stats.rowsInFile, usable: norm.stats.usable,
-    duplicate_ids: norm.stats.duplicateIds, no_kam: norm.stats.noKam,
-  }).select('id').single();
-  if (logErr) return NextResponse.json({ error: `Could not start the upload log: ${logErr.message}` }, { status: 500 });
-
-  const now = new Date().toISOString();
+  // 3) Apply: log the run, write merchants, then write the change log (shared with the hourly refresh).
+  let uploadId;
   try {
-    for (let i = 0; i < plan.upserts.length; i += 500) {
-      const batch = plan.upserts.slice(i, i + 500).map((r) => ({ ...r, updated_at: now }));
-      const { error } = await sb.from('business_master').upsert(batch, { onConflict: 'business_id' });
-      if (error) throw new Error(error.message);
-    }
-    for (let i = 0; i < plan.changes.length; i += 1000) {
-      const batch = plan.changes.slice(i, i + 1000).map((c) => ({ ...c, upload_id: log.id }));
-      const { error } = await sb.from('business_master_changes').insert(batch);
-      if (error) throw new Error(error.message);
-    }
-    await sb.from('business_upload_log').update({
-      status: 'done', added: plan.counts.added, kam_changed: plan.counts.kamChanged,
-      deactivated: plan.counts.deactivated, finished_at: new Date().toISOString(),
-    }).eq('id', log.id);
+    ({ uploadId } = await applyBusinessPlan(sb, { plan, stats: norm.stats, uploadedBy: user.email, source, sourceRef }));
   } catch (e) {
-    await sb.from('business_upload_log').update({ status: 'failed', error: String(e.message || e).slice(0, 500), finished_at: new Date().toISOString() }).eq('id', log.id);
-    return NextResponse.json({ error: `Upload stopped part-way: ${e.message}. The run is logged as failed (id ${log.id}). Run it again to finish.` }, { status: 500 });
+    if (!e.uploadId) return NextResponse.json({ error: e.message }, { status: 500 });
+    return NextResponse.json({ error: `Upload stopped part-way: ${e.message}. The run is logged as failed (id ${e.uploadId}). Run it again to finish.` }, { status: 500 });
   }
-  return NextResponse.json({ mode: 'apply', upload_id: log.id, summary, sample, total_changes: plan.changes.length });
-}
-
-// business_master is read in pages, ordered by ID, so every row is seen.
-async function loadCurrent(sb) {
-  const out = [];
-  const page = 1000;
-  for (let from = 0; ; from += page) {
-    const { data, error } = await sb.from('business_master')
-      .select('business_id, business_name, kam_name, is_active')
-      .order('business_id').range(from, from + page - 1);
-    if (error) throw new Error(error.message);
-    out.push(...(data || []));
-    if (!data || data.length < page) break;
-  }
-  return out;
+  return NextResponse.json({ mode: 'apply', upload_id: uploadId, summary, sample, total_changes: plan.changes.length });
 }
