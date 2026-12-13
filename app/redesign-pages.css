@@ -660,3 +660,17 @@ html[data-theme=dark] .chips .chip.warn,html[data-theme=dark] .chips .chip.warn 
   .ok-sort select{min-width:0}
   .okam .kam-search{width:100%}
 }
+
+/* Browse the same live requester categories used by the issue form. */
+.rf-category-list-button{margin-top:4px;justify-self:start}
+.rf-category-dialog{width:min(640px,calc(100% - 32px));max-height:min(80vh,800px);padding:24px;border:1px solid var(--card-line);border-radius:16px;background:var(--card);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3);overflow:auto}
+.rf-category-dialog::backdrop{background:rgba(0,0,0,.6)}
+.rf-category-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:18px}
+.rf-category-dialog-head h2{font-size:20px;margin:0 0 4px}
+.rf-category-dialog-head p{margin:0}
+.rf-category-groups{display:grid;gap:12px;margin-top:18px}
+.rf-category-group{border:1px solid var(--card-line);border-radius:12px;overflow:hidden}
+.rf-category-group h3{margin:0;padding:12px 14px;font-size:14px;background:color-mix(in srgb,var(--ink) 5%,var(--card))}
+.rf-category-group ul{list-style:none;margin:0;padding:4px}
+.rf-category-group li button{width:100%;text-align:left;padding:9px 10px;border:0;border-radius:8px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+.rf-category-group li button:hover,.rf-category-group li button:focus-visible{background:color-mix(in srgb,#5B8CFF 15%,var(--card));outline:2px solid #5B8CFF;outline-offset:-2px}

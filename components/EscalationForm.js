@@ -50,6 +50,8 @@ export default function EscalationForm({ channel }) {
   const [msg, setMsg] = useState(null);
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [categorySearch, setCategorySearch] = useState('');
+  const categoryDialog = useRef(null);
   // "Find current hub in Hive". state: idle | loading | found | manual | error
   const [hubLookup, setHubLookup] = useState({ state: 'idle', message: '' });
   const [hubAuto, setHubAuto] = useState(null);      // { hub_name } filled from Hive; cleared if the Consignment ID changes
@@ -115,9 +117,11 @@ export default function EscalationForm({ channel }) {
 
   // Choosing a sub category sets the boxes: a locked sub category ticks its own box only.
   // Moving from a locked sub category to a free one clears the boxes so the responder ticks them.
-  function chooseSubCategory(v) {
-    set('issue_sub_category', v);
-    const row = catRows.find((c) => c.category === form.issue_category && c.sub_category === v);
+  function chooseSubCategory(v, category = form.issue_category) {
+    const dropMerchant = isKam && !kamTakesMerchant(category);
+    setForm((f) => ({ ...f, issue_category: category, issue_sub_category: v, ...(dropMerchant ? { merchant_name: '' } : {}) }));
+    if (dropMerchant) setBiz(null);
+    const row = catRows.find((c) => c.category === category && c.sub_category === v);
     const key = row ? lockedBox(row.routing_sheet) : null;
     // A locked sub category ticks its own box only. Any other sub category (Tech, Accounts, KAM)
     // leaves the boxes empty so the responder ticks them, even if the previous choice was free.
@@ -419,6 +423,27 @@ export default function EscalationForm({ channel }) {
             <SearchSelect label="Issue Sub Category *" value={form.issue_sub_category} onChange={chooseSubCategory} options={subOptions} placeholder="Choose sub-category…" required disabled={!form.issue_category} hint="Choose category first" emptyText="No sub category matches." />
           </div>
           {form.issue_category && <div className="hint">{subOptions.length} option{subOptions.length === 1 ? '' : 's'} for {form.issue_category}</div>}
+          <button type="button" className="btn sm rf-category-list-button" onClick={() => { setCategorySearch(''); categoryDialog.current?.showModal(); }}>View all categories &amp; sub-categories</button>
+          <dialog ref={categoryDialog} className="rf-category-dialog" aria-labelledby="rf-category-dialog-title">
+            <div className="rf-category-dialog-head">
+              <div><h2 id="rf-category-dialog-title">Categories &amp; sub-categories</h2><p className="hint">Select a sub-category to fill both fields.</p></div>
+              <button type="button" className="btn sm" onClick={() => categoryDialog.current?.close()} aria-label="Close category list">Close</button>
+            </div>
+            <label className="flabel" htmlFor="rf-category-search">Search categories</label>
+            <div className="fctl"><input id="rf-category-search" type="search" value={categorySearch} onChange={(e) => setCategorySearch(e.target.value)} placeholder="Search category or sub-category…" /></div>
+            <div className="rf-category-groups">
+              {categoryOptions.map(({ value: category }) => {
+                const query = categorySearch.trim().toLowerCase();
+                const rows = catRows.filter((row) => row.category === category && (!query || category.toLowerCase().includes(query) || (row.sub_category || '').toLowerCase().includes(query)));
+                if (!rows.length) return null;
+                return <section className="rf-category-group" key={category}>
+                  <h3>{category}</h3>
+                  <ul>{rows.map((row, index) => <li key={`${row.sub_category}-${index}`}><button type="button" onClick={() => { chooseSubCategory(row.sub_category, category); categoryDialog.current?.close(); }}>{row.sub_category}</button></li>)}</ul>
+                </section>;
+              })}
+              {!catRows.some((row) => `${row.category} ${row.sub_category}`.toLowerCase().includes(categorySearch.trim().toLowerCase())) && <p className="hint">No categories or sub-categories found.</p>}
+            </div>
+          </dialog>
         </Section>
 
         <Section n={4} icon="feedback" tone="green" title="Details">
