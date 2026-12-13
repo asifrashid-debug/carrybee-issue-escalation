@@ -80,7 +80,12 @@
   function fillHub(hubInput, name) {
     return new Promise(function (resolve) {
       if (!hubInput) return resolve(false);
+      // The tracker form asks the extension too and may already have chosen this hub. Typing the
+      // same text again is not a change for the page, so its list would not filter: nothing to do.
+      if (hubInput.value.trim() === name) return resolve(true);
       hubInput.focus();
+      // Empty first, so the page always sees the hub name as new text and filters its list.
+      setNative(hubInput, '');
       setNative(hubInput, name);
       var tries = 0;
       (function look() {
@@ -221,7 +226,8 @@
               done.push((mode === 'fmh' ? 'pickup hub: ' : 'hub: ') + res.hub);
               say('Filled from Hive: ' + done.join(' · '), false);
             } else {
-              say('Filled ' + done.join(' · ') + '. Hub "' + res.hub + '" is not in the hub list, choose it manually.', true);
+              say((done.length ? 'Filled ' + done.join(' · ') + '. ' : '') +
+                'Hub "' + res.hub + '" is not in the hub list, choose it manually.', true);
             }
           });
         }

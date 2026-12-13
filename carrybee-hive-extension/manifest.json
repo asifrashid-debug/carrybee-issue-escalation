@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CarryBee Hive to Tracker",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Fills Merchant and Concern Hub from Hive on the tracker intake forms, uses the Pickup hub for the Pickup Request category and FMH sub categories (Last Mile for LMH), and shows the live Hive order status when a tracker card's Status button is pressed.",
   "host_permissions": [
     "https://hive.carrybee.com/*"
