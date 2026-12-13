@@ -1,4 +1,4 @@
-# CarryBee Hive to Tracker (Chrome extension, v1.7.0)
+# CarryBee Hive to Tracker (Chrome extension, v1.7.1)
 
 When a Consignment ID is entered on the tracker's KAM or MX intake form, the extension:
 
@@ -10,6 +10,11 @@ When a Consignment ID is entered on the tracker's KAM or MX intake form, the ext
 The lookup is automatic. There is no button to press. The Hive tab stays open (pinned) and is reused for every lookup, so each new search is faster than the first.
 
 The extension never reads or stores your Hive login token.
+
+## What is new in 1.7.1 (hub fill fix)
+
+- **No false "not in the hub list" warning.** When the tracker form had already chosen the hub Hive returned, the extension typed the same name again; the form did not filter its list, so the extension could not find the hub and reported it as missing. It now leaves a hub that is already chosen alone, and clears the box before typing a new one.
+- The warning no longer starts with an empty "Filled ." when nothing else was filled.
 
 ## What is new in 1.7.0 (Pickup Request)
 
@@ -80,7 +85,7 @@ Each tracker issue card gets a **Status** button (left of the Open column). Clic
 
 | File | What it does |
 | --- | --- |
-| `manifest.json` | Extension manifest (MV3), version 1.7.0 |
+| `manifest.json` | Extension manifest (MV3), version 1.7.1 |
 | `background.js` | Service worker: pinned Hive tab, lookup queue, mode-aware merge, caching |
 | `mode-merge.js` | Pure helpers: combine the row search and the order record per mode (testable) |
 | `hive-content.js` | On Hive: types the ID into the filter and finds the matching row |
