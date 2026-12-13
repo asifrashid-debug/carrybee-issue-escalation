@@ -11,13 +11,13 @@ const RUN_KEY = 'cron:kam-funnel-refresh:last';
 async function recordRun(sb, value) {
   if (!sb) return;
   const { error } = await sb.from('app_config').upsert(
-    { key: RUN_KEY, value, description: 'Last hourly KAM funnel -> business_master refresh' },
+    { key: RUN_KEY, value, description: 'Last daily (10:00 AM Dhaka) KAM funnel -> business_master refresh' },
     { onConflict: 'key' },
   );
   if (error) console.error('kam funnel refresh heartbeat failed:', error.message);
 }
 
-// Hourly KAM funnel refresh (lib/kamFunnelRefresh.mjs). Vercel Cron sends Authorization: Bearer $CRON_SECRET.
+// Daily KAM funnel refresh at 10:00 AM Dhaka (04:00 UTC; lib/kamFunnelRefresh.mjs). Vercel Cron sends Authorization: Bearer $CRON_SECRET.
 // ?dry=1 reports the plan without writing. Every scheduled run records a heartbeat in app_config.
 export async function GET(req) {
   const secret = process.env.CRON_SECRET;

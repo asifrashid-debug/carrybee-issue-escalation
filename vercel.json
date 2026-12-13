@@ -39,7 +39,7 @@
     },
     {
       "path": "/api/cron/kam-funnel-refresh",
-      "schedule": "52 * * * *"
+      "schedule": "0 4 * * *"
     }
   ]
 }
