@@ -28,13 +28,13 @@ function fakeDb(record) {
   return { sb, upserts };
 }
 
-function fakeSheets(row) {
+function fakeSheets(row, headers = HEADERS) {
   const valueWrites = [];
   const formatWrites = [];
   const sheets = {
     spreadsheets: {
       values: {
-        get: async () => ({ data: { values: [HEADERS, row] } }),
+        get: async () => ({ data: { values: [headers, row] } }),
         batchUpdate: async ({ requestBody }) => {
           valueWrites.push(requestBody);
           return { data: {} };
@@ -142,4 +142,40 @@ test('a post-deploy Team Lead Feedback change opts a historical row into static 
   assert.equal(typeof upserts[0].sla_projection_enabled_at, 'string');
   const writes = valueWrites.flatMap((w) => w.data);
   assert.deepEqual(writes.find((w) => w.range === "'Ops Issues'!N2:P2").values, [['Responded', 'Within SLA', 'Within SLA']]);
+});
+
+test('a blank header cell no longer skips the sheet: it is written back and the row still syncs (Sylhet H1, 13 Dec 2026)', async () => {
+  process.env.SHEET_OSD_SYLHET = 'sylhet-id';
+  process.env.SHEET_OSD = 'osd-id';
+  const headers = [...HEADERS];
+  headers[7] = '';
+  const row = [
+    'CB-13-12-TEST', '13-Dec-2026 03:00 PM', 'F1', 'Bright Future/Poron', 'Return Issue', 'Product Issue',
+    '', 'Sylhet-Beanibazar', '', 'Raised', '', '', '',
+  ];
+  const { sb, upserts } = fakeDb(null);
+  const { sheets, valueWrites } = fakeSheets(row, headers);
+  const index = buildKamIndex([{ business_id: '36615', business_name: 'Bright Future/ poron', kam_name: 'Raian Islam Rudra', is_active: true }]);
+
+  const report = await syncZone('DIVISION_SYLHET', { sb, sheets, index, users: [] });
+
+  assert.deepEqual(report.headerRepaired, ['H1']);
+  assert.equal(report.kamFilled, 1);
+  const writes = valueWrites.flatMap((w) => w.data);
+  assert.deepEqual(writes.find((w) => w.range === "'Ops Issues'!H1").values, [['HUB Name']]);
+  assert.deepEqual(writes.find((w) => w.range === "'Ops Issues'!I2").values, [['Raian Islam Rudra']]);
+  assert.equal(upserts[0].kam_name, 'Raian Islam Rudra');
+});
+
+test('a renamed header still stops the sheet, and the error names the cell', async () => {
+  process.env.SHEET_OSD_SYLHET = 'sylhet-id';
+  const headers = [...HEADERS];
+  headers[8] = 'KAM';
+  const { sb } = fakeDb(null);
+  const { sheets, valueWrites } = fakeSheets(['CB-1', '', 'F1', 'Shop'], headers);
+  await assert.rejects(
+    syncZone('DIVISION_SYLHET', { sb, sheets, index: buildKamIndex([]), users: [] }),
+    /I1 is "KAM" \(expected "KAM Name"\)/,
+  );
+  assert.equal(valueWrites.length, 0);
 });
