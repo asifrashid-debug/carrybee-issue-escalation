@@ -523,6 +523,12 @@ table.tt{border-collapse:collapse;width:100%;min-width:1040px}
   .tt-act::before{position:absolute;right:16px;top:50%;transform:translateY(-50%)}
   /* The revealed buttons float over the row's end, so the hidden ones take no column width. */
   .tt-act-in{position:absolute;right:10px;top:50%;transform:translateY(-50%);padding:6px 0 6px 18px;background:inherit;border-radius:12px 0 0 12px}
+  /* Each row's buttons are their own layer, and a later row's layer would paint over an open menu.
+     The row with an open menu or toast sits above the rest, and the other rows keep their buttons
+     hidden on hover while it is open, so nothing shows through the menu. */
+  .tt-act-in:has([aria-expanded=true],.kfb-menu,.kfb-toast){z-index:6}
+  .tt:has(.kfb-menu,[aria-expanded=true]) tbody tr:not(:has(.kfb-menu,[aria-expanded=true])) .tt-act-in{opacity:0;pointer-events:none}
+  .tt:has(.kfb-menu,[aria-expanded=true]) tbody tr:not(:has(.kfb-menu,[aria-expanded=true])) .tt-act::before{display:block}
 }
 html[data-theme=dark] .tt th{background:linear-gradient(180deg,#1A1D23,#16181D)}
 html[data-theme=dark] .tt tbody tr:hover td{background:#1A1D23}
