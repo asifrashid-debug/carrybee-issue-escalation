@@ -18,6 +18,8 @@ const FILTERS = [
   ['l3', 'No answer · L3', (i) => !i.layers[2].text],
   ['none', 'No answer at any layer', (i) => !i.answeredLayers],
   ['answered', 'Answered', (i) => i.answeredLayers > 0],
+  // Matches the Hub ranking's "Not completed" count (Ops status is not Completed).
+  ['notdone', 'Not completed', (i) => i.opsStatus !== 'Completed'],
 ];
 const PAGE = 50;
 const tone = (p) => (p >= 85 ? 'good' : p >= 70 ? 'warn' : 'bad');

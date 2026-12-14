@@ -1,6 +1,7 @@
 // CSV builders and small formatters shared by the Hub Report and Ops-KAM Report panels.
 // Moved unchanged from app/admin/page.js; the CSV columns follow the reports on screen.
 import { fmtN } from '../cw/format';
+import { rankHubsBy, hubRankIndex } from '../../lib/hubReport.mjs';
 
 // "n (pct%)" cell for the report tables — one helper keeps every table in the same format.
 export const np = (s) => (!s ? '—' : `${fmtN(s.count)}${s.pct == null ? '' : ` (${s.pct}%)`}`);
@@ -69,6 +70,14 @@ export function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped 
   league.bottom.forEach((h, i) => push(i + 1, h.hub, h.zone || '', h.total, npCsv(h.responded), npCsv(h.layer1),
     h.avgResponseHours ?? '', npCsv(h.completed)));
   push('');
+  for (const metric of ['response', 'complete']) {
+    const r = rankHubsBy(hubsScoped, metric, { minVolume: league.minVolume });
+    const done = metric === 'response' ? 'Answered (any layer)' : 'Completed (Ops status)';
+    push(`Hub ranking: ${r.label} (share of the hub's issues ${r.verb}, ${r.minVolume}+ issues, ties go to more issues)`);
+    push('Rank', 'Hub', 'Zone', 'Issues', done, `${r.short} (%)`, metric === 'response' ? 'Not answered' : 'Not completed', 'Avg response (h)');
+    for (const h of r.ranked) push(h.rank, h.hub, h.zone || '', h.total, h.count, h.rate ?? '', h.gap, h.avgResponseHours ?? '');
+    push('');
+  }
   push('KAM feedback-wise data');
   push('Feedback status', 'ISD', 'CTG', 'OSD', 'All');
   for (const f of report.overall.feedback) {
@@ -86,11 +95,15 @@ export function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped 
   push('');
   push('Hub scorecard');
   push('Hub', 'Zone', 'Division', 'Issues', 'Answered (any layer)', 'Avg response (h)',
-    'Layer 1 answered', 'Avg Layer 1 response (h)', 'Open', 'Completed', 'In progress', 'Pending');
+    'Layer 1 answered', 'Avg Layer 1 response (h)', 'Open', 'Completed', 'In progress', 'Pending',
+    'Response rank', 'Complete rank');
+  const ranks = hubRankIndex(hubsScoped, { minVolume: league.minVolume });
   for (const h of hubsScoped) {
+    const rk = ranks.get(h.hub) || {};
     push(h.hub, h.zone || '', h.division || '', h.total, npCsv(h.responded),
       h.avgResponseHours ?? '', npCsv(h.layer1), h.avgLayer1Hours ?? '',
-      npCsv(h.open), npCsv(h.completed), npCsv(h.inProgress), npCsv(h.pending));
+      npCsv(h.open), npCsv(h.completed), npCsv(h.inProgress), npCsv(h.pending),
+      rk.response ?? `not ranked (<${league.minVolume} issues)`, rk.complete ?? `not ranked (<${league.minVolume} issues)`);
   }
   push('');
   push('How this report is computed');
@@ -103,6 +116,7 @@ export function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped 
   push('Ops partition', 'Completed / In progress by ops_status; Pending = everything else (Pending, Critical, blanks) — the three never overlap and always sum to the total');
   push('No response by layer', 'blank layer1/2/3_response cell — an issue resolved at Layer 1 counts as no response for Layers 2 and 3');
   push('Re-escalated', 'times_issue_escalated > 0 or a reference_issue_id (same rule as the analytics page)');
+  push('Hub ranking', `Issues vs response = share of the hub's issues answered at any layer; Issues vs complete = share with Ops status Completed. Higher share ranks higher, a tie goes to the hub with more issues; hubs need ${league.minVolume}+ issues; ranks are within the zone scope`);
   push('Percentages', 'of the scope\'s issues, rounded to one decimal');
   push('Archived', 'excluded; empty dates mean all time (Dhaka days on submitted_at)');
   return L.map((row) => row.map(csvCell).join(',')).join('\n');

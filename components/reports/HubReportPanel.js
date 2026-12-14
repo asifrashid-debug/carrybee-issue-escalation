@@ -6,7 +6,7 @@
 import { useCallback, useMemo, useState } from 'react';
 import { fmtN, fmtPct } from '../cw/format';
 import { formatDhaka } from '../../lib/time';
-import { REPORT_ZONES, filterHubsByZone, rankHubs } from '../../lib/hubReport.mjs';
+import { REPORT_ZONES, RANK_METRICS, HUB_LEAGUE_MIN, filterHubsByZone, rankHubs, rankHubsBy, hubRankIndex } from '../../lib/hubReport.mjs';
 import { buildHubReportCsv, AVG_DEF } from './reportCsv';
 import { hubReportPng, downloadBlob, rangeText } from './reportPng';
 import HubDetailDrawer from './HubDetailDrawer';
@@ -43,6 +43,84 @@ function HubLink({ hub, onOpen, filter = 'all' }) {
   return <button type="button" className="rp-hublink" onClick={() => onOpen({ hub, filter })} title={`Open ${hub}: issues and answers by layer`}>{hub}</button>;
 }
 
+// "#3 of 120" in the scorecard; a dash with a tooltip for hubs below the ranking minimum.
+function RankCell({ rank, of }) {
+  if (rank == null) return <span className="muted" title={`Not ranked: fewer than ${HUB_LEAGUE_MIN} issues`}>—</span>;
+  return <span className="rp-rankcell"><b className={rank <= 3 ? 'c-good' : rank > of - 3 && of > 6 ? 'c-bad' : ''}>#{rank}</b><small> of {fmtN(of)}</small></span>;
+}
+
+// Hub ranking: issues vs response (share answered at any layer) or issues vs complete (share with
+// Ops status Completed). Best or worst first; top 10, or every ranked hub. Maths: rankHubsBy.
+function HubRankingCard({ hubs, zone, onOpen }) {
+  const [metric, setMetric] = useState('response');
+  const [order, setOrder] = useState('best');
+  const [all, setAll] = useState(false);
+  const r = rankHubsBy(hubs, metric);
+  const list = order === 'best' ? r.ranked : [...r.ranked].reverse();
+  const shown = all ? list : list.slice(0, 10);
+  const isResp = metric === 'response';
+  const tone = (p) => (p >= 85 ? 'good' : p >= 60 ? 'warn' : 'bad');
+  return (
+    <section className="card rp-card rp-flush rp-ranking">
+      <CardHead
+        icon="target"
+        tone="green"
+        title="Hub ranking"
+        sub={`${isResp ? 'Share of each hub\'s issues answered at any layer' : 'Share of each hub\'s issues with Ops status Completed'} · ${r.minVolume}+ issues · a tie goes to the hub with more issues${zone === 'All Zones' ? '' : ` · ${zone}`}`}
+      >
+        <div className="rp-rank-tools">
+          <div className="rp-seg" role="group" aria-label="Rank by">
+            {Object.entries(RANK_METRICS).map(([k, m]) => (
+              <button key={k} type="button" className={metric === k ? 'on' : ''} aria-pressed={metric === k} onClick={() => { setMetric(k); setAll(false); }}>{m.label}</button>
+            ))}
+          </div>
+          <div className="rp-seg" role="group" aria-label="Order">
+            <button type="button" className={order === 'best' ? 'on' : ''} aria-pressed={order === 'best'} onClick={() => setOrder('best')}>Best first</button>
+            <button type="button" className={order === 'worst' ? 'on' : ''} aria-pressed={order === 'worst'} onClick={() => setOrder('worst')}>Worst first</button>
+          </div>
+        </div>
+      </CardHead>
+      <div className="rp-tablewrap">
+        <table className="rp-table">
+          <thead>
+            <tr>
+              <th className="c">Rank</th><th>Hub</th><th>Zone</th><th className="num">Issues</th>
+              <th className="num">{isResp ? 'Answered' : 'Completed'}</th>
+              <th>{isResp ? 'Issues vs response' : 'Issues vs complete'}</th>
+              <th className="num">{isResp ? 'Not answered' : 'Not completed'}</th>
+              {isResp ? <th className="num">Avg reply</th> : <th className="num">In progress · Pending</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.length === 0 && <tr><td colSpan={8}><div className="rp-empty">No hub has {r.minVolume}+ issues in this scope.</div></td></tr>}
+            {shown.map((h) => (
+              <tr key={h.hub}>
+                <td className="c"><span className={`rp-pos${h.rank <= 3 ? ' gold' : h.rank > r.qualified - 3 && r.qualified > 6 ? ' bad' : ''}`}>{h.rank}</span></td>
+                <td><b><HubLink hub={h.hub} onOpen={onOpen} /></b></td>
+                <td><ZoneTag zone={h.zone} /></td>
+                <td className="num"><b>{fmtN(h.total)}</b></td>
+                <td className="num">{fmtN(h.count)}</td>
+                <td><span className="rp-inline"><span className={`rp-bar mini ${tone(h.rate)}`}><i style={{ width: barW(h.rate) }} /></span><b>{fmtPct(h.rate)}</b></span></td>
+                <td className="num">{h.gap ? <button type="button" className="rp-hublink" onClick={() => onOpen({ hub: h.hub, filter: isResp ? 'none' : 'notdone' })} title={`${h.hub}: issues ${isResp ? 'with no answer at any layer' : 'not completed'}`}>{fmtN(h.gap)}</button> : '0'}</td>
+                {isResp
+                  ? <td className="num"><b className={h.avgResponseHours == null ? '' : h.avgResponseHours <= 2 ? 'c-good' : h.avgResponseHours >= 5 ? 'c-bad' : ''}>{hrs(h.avgResponseHours)}</b></td>
+                  : <td className="num">{fmtN(h.inProgress.count)} · {fmtN(h.pending.count)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="rp-pager">
+        <span>
+          {all || list.length <= 10 ? `All ${fmtN(r.qualified)} ranked hubs` : `${order === 'best' ? 'Top' : 'Bottom'} 10 of ${fmtN(r.qualified)} ranked hubs`}
+          {r.unranked > 0 && ` · ${fmtN(r.unranked)} with fewer than ${r.minVolume} issues not ranked`}
+        </span>
+        {list.length > 10 && <button type="button" className="btn sm" onClick={() => setAll((v) => !v)}>{all ? 'Show 10' : 'Show all'}</button>}
+      </div>
+    </section>
+  );
+}
+
 // "OSD is slowest at 3.9 h" and similar lines, from the zone rows.
 function summaryOf(report) {
   const o = report.overall;
@@ -77,6 +155,8 @@ export default function HubReportPanel() {
   const layerScoped = report ? filterHubsByZone(report.layerNoResponse || [], zone) : [];
   const rescScoped = report ? filterHubsByZone(report.reescalated || [], zone) : [];
   const league = report ? rankHubs(hubsScoped) : null;
+  // Response and complete rank per hub, within the zone scope (scorecard columns).
+  const ranks = hubRankIndex(hubsScoped);
   const zoneCards = report ? [...report.zones, { zone: 'All', ...report.overall }] : [];
 
   function exportCsv() {
@@ -271,6 +351,8 @@ export default function HubReportPanel() {
               </section>
             </div>
 
+            <HubRankingCard hubs={hubsScoped} zone={zone} onOpen={setDrill} />
+
             <section className="card rp-card rp-flush">
               <CardHead icon="layers" tone="red" title="Where answers stop" sub="Issues with no answer at each layer · darker = larger share of the hub's issues · click a hub or a cell for its issues">
                 <span className="rp-heat-key" aria-hidden="true">Less<i className="h0" /><i className="h1" /><i className="h2" /><i className="h3" />More</span>
@@ -303,7 +385,7 @@ export default function HubReportPanel() {
             </section>
 
             <section className="card rp-card rp-flush">
-              <CardHead icon="hub" tone="blue" title="Hub scorecard" sub={`${fmtN(hubsScoped.length)} hubs with issues · most issues first · click a column to sort · click a hub for its issues`} />
+              <CardHead icon="hub" tone="blue" title="Hub scorecard" sub={`${fmtN(hubsScoped.length)} hubs with issues · most issues first · click a column to sort (Response rank / Complete rank to rank) · click a hub for its issues`} />
               <ScoreTable
                 rows={hubsScoped}
                 rowKey={(h) => h.hub}
@@ -317,6 +399,9 @@ export default function HubReportPanel() {
                   { key: 'resp', label: 'Answered (any layer)', sort: (h) => h.responded.pct, render: (h) => <span className="rp-inline"><span className={`rp-bar mini ${h.responded.pct >= 85 ? 'good' : h.responded.pct >= 70 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.responded.pct) }} /></span>{fmtPct(h.responded.pct)}</span> },
                   { key: 'l1', label: 'Layer 1', sort: (h) => h.layer1.pct, render: (h) => <span className="rp-inline" title={`Hub in-charge avg reply ${hrs(h.avgLayer1Hours)}`}><span className={`rp-bar mini ${h.layer1.pct >= 85 ? 'good' : h.layer1.pct >= 70 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.layer1.pct) }} /></span>{fmtPct(h.layer1.pct)}</span> },
                   { key: 'avg', label: 'Avg reply', num: true, sort: (h) => h.avgResponseHours, render: (h) => <b className={h.avgResponseHours == null ? '' : h.avgResponseHours <= 2 ? 'c-good' : h.avgResponseHours >= 5 ? 'c-bad' : ''}>{hrs(h.avgResponseHours)}</b> },
+                  { key: 'done', label: 'Completed', sort: (h) => h.completed.pct, render: (h) => <span className="rp-inline" title={`${fmtN(h.completed.count)} of ${fmtN(h.total)} issues with Ops status Completed`}><span className={`rp-bar mini ${h.completed.pct >= 85 ? 'good' : h.completed.pct >= 60 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.completed.pct) }} /></span>{fmtPct(h.completed.pct)}</span> },
+                  { key: 'rresp', label: 'Response rank', num: true, sort: (h) => (ranks.get(h.hub)?.response == null ? null : -ranks.get(h.hub).response), render: (h) => <RankCell rank={ranks.get(h.hub)?.response} of={ranks.get(h.hub)?.of} /> },
+                  { key: 'rdone', label: 'Complete rank', num: true, sort: (h) => (ranks.get(h.hub)?.complete == null ? null : -ranks.get(h.hub).complete), render: (h) => <RankCell rank={ranks.get(h.hub)?.complete} of={ranks.get(h.hub)?.of} /> },
                   { key: 'open', label: 'Open', num: true, sort: (h) => h.open.count, render: (h) => fmtN(h.open.count) },
                   { key: 'ops', label: 'Ops status', render: (h) => <span className="rp-mini-stack"><StackBar total={h.total} parts={OPS_PARTS.map((p) => ({ label: p.label, count: h[p.key].count, color: p.color }))} /></span> },
                 ]}
@@ -334,7 +419,8 @@ export default function HubReportPanel() {
                 <dt>Ops status</dt><dd>Completed and In progress from the Ops status; everything else (Pending, Critical, blank) is Pending, so the three always add up to the total</dd>
                 <dt>No answer at a layer</dt><dd>a blank layer answer cell; an issue resolved at Layer 1 counts as no answer for Layers 2 and 3</dd>
                 <dt>Re-escalated</dt><dd>raised again, or linked to an earlier issue (same rule as Analytics)</dd>
-                <dt>Ranking</dt><dd>hubs need {league.minVolume}+ issues with an answer</dd>
+                <dt>Fastest / slowest</dt><dd>by avg first reply; hubs need {league.minVolume}+ issues with an answer</dd>
+                <dt>Hub ranking</dt><dd>Issues vs response = share of the hub&apos;s issues answered at any layer; Issues vs complete = share with Ops status Completed. Higher share ranks higher; a tie goes to the hub with more issues. Hubs need {league.minVolume}+ issues to be ranked, and ranks are within the zone chip&apos;s scope</dd>
                 <dt>Range</dt><dd>Dhaka days on the raised time; archived issues are left out</dd>
               </dl>
             </details>
