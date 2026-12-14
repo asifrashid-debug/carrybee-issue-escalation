@@ -3,12 +3,13 @@
 // Data: GET /api/admin/hub-report?from&to (Dhaka days, empty = all time); maths in lib/hubReport.mjs.
 // The zone chips scope the hub lists and tables (the zone cards always show every zone), as before.
 // The CSV holds the same sections as the screen (components/reports/reportCsv.js).
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { fmtN, fmtPct } from '../cw/format';
 import { formatDhaka } from '../../lib/time';
 import { REPORT_ZONES, filterHubsByZone, rankHubs } from '../../lib/hubReport.mjs';
 import { buildHubReportCsv, MEDIAN_DEF } from './reportCsv';
 import { hubReportPng, downloadBlob, rangeText } from './reportPng';
+import HubDetailDrawer from './HubDetailDrawer';
 import {
   ReportHeader, RangeBar, ChipGroup, Kpi, CardHead, Ring, StackBar, Legend, ScoreTable,
   ZONE_LOOK, rangeFor, barW, downloadCsv, useReport,
@@ -37,6 +38,11 @@ function ZoneTag({ zone }) {
   return <span className={`rp-zone ${ZONE_LOOK[zone]?.cls || 'z-all'}`}>{zone || '—'}</span>;
 }
 
+// A hub name that opens the hub's drill-down (HubDetailDrawer).
+function HubLink({ hub, onOpen, filter = 'all' }) {
+  return <button type="button" className="rp-hublink" onClick={() => onOpen({ hub, filter })} title={`Open ${hub}: issues and answers by layer`}>{hub}</button>;
+}
+
 // "OSD is slowest at 3.9 h" and similar lines, from the zone rows.
 function summaryOf(report) {
   const o = report.overall;
@@ -51,6 +57,9 @@ export default function HubReportPanel() {
   const [custom, setCustom] = useState({ from: '', to: '' });
   const [zone, setZone] = useState('All Zones');
   const [allLayers, setAllLayers] = useState(false);
+  // { hub, filter } while a hub's drill-down is open.
+  const [drill, setDrill] = useState(null);
+  const closeDrill = useCallback(() => setDrill(null), []);
 
   // Custom ranges wait until both dates are set.
   const url = useMemo(() => {
@@ -195,7 +204,7 @@ export default function HubReportPanel() {
                         {g.list.map((h, i) => (
                           <li key={h.hub}>
                             <span className={`rp-pos ${g.bar}${i < 3 && g.key === 'fast' ? ' gold' : ''}`}>{i + 1}</span>
-                            <span className="rp-who"><b>{h.hub}</b><small>{h.zone || '—'} · {fmtN(h.total)} issues · {fmtPct(h.responded.pct)} answered · Layer 1 {fmtPct(h.layer1.pct)}</small></span>
+                            <span className="rp-who"><b><HubLink hub={h.hub} onOpen={setDrill} /></b><small>{h.zone || '—'} · {fmtN(h.total)} issues · {fmtPct(h.responded.pct)} answered · Layer 1 {fmtPct(h.layer1.pct)}</small></span>
                             <span className={`rp-bar ${g.bar}`}><i style={{ width: barW(((h.medianResponseHours || 0) / max) * 100) }} /></span>
                             <b className={`num ${g.bar === 'bad' ? 'c-bad' : ''}`}>{hrs(h.medianResponseHours)}</b>
                           </li>
@@ -228,7 +237,7 @@ export default function HubReportPanel() {
                     <ul className="rp-bars">
                       {list.map((h) => (
                         <li key={h.hub}>
-                          <span className="rp-who"><b>{h.hub}</b><small>{h.zone || '—'} · {fmtN(h.total)} issues</small></span>
+                          <span className="rp-who"><b><HubLink hub={h.hub} onOpen={setDrill} /></b><small>{h.zone || '—'} · {fmtN(h.total)} issues</small></span>
                           <span className="rp-bar warn"><i style={{ width: barW((h.reescalated.count / max) * 100) }} /></span>
                           <span className="num"><b>{fmtN(h.reescalated.count)}</b> <small>· {fmtPct(h.reescalated.pct)}</small></span>
                         </li>
@@ -240,7 +249,7 @@ export default function HubReportPanel() {
             </div>
 
             <section className="card rp-card rp-flush">
-              <CardHead icon="layers" tone="red" title="Where answers stop" sub="Issues with no answer at each layer · darker = larger share of the hub's issues">
+              <CardHead icon="layers" tone="red" title="Where answers stop" sub="Issues with no answer at each layer · darker = larger share of the hub's issues · click a hub or a cell for its issues">
                 <span className="rp-heat-key" aria-hidden="true">Less<i className="h0" /><i className="h1" /><i className="h2" /><i className="h3" />More</span>
               </CardHead>
               <div className="rp-tablewrap">
@@ -250,11 +259,15 @@ export default function HubReportPanel() {
                     {layerScoped.length === 0 && <tr><td colSpan={6}><div className="rp-empty">No hubs in this zone scope.</div></td></tr>}
                     {(allLayers ? layerScoped : layerScoped.slice(0, 10)).map((h) => (
                       <tr key={h.hub}>
-                        <td><b>{h.hub}</b></td>
+                        <td><b><HubLink hub={h.hub} onOpen={setDrill} /></b></td>
                         <td><ZoneTag zone={h.zone} /></td>
                         <td className="num">{fmtN(h.total)}</td>
-                        {['layer1', 'layer2', 'layer3'].map((k) => (
-                          <td key={k} className="rp-heat-td"><span className={`rp-heat ${heat(h[k].pct)}`}>{fmtN(h[k].count)} · {fmtPct(h[k].pct)}</span></td>
+                        {['layer1', 'layer2', 'layer3'].map((k, n) => (
+                          <td key={k} className="rp-heat-td">
+                            <button type="button" className={`rp-heat ${heat(h[k].pct)}`} onClick={() => setDrill({ hub: h.hub, filter: `l${n + 1}` })} title={`${h.hub}: issues with no Layer ${n + 1} answer`}>
+                              {fmtN(h[k].count)} · {fmtPct(h[k].pct)}
+                            </button>
+                          </td>
                         ))}
                       </tr>
                     ))}
@@ -267,7 +280,7 @@ export default function HubReportPanel() {
             </section>
 
             <section className="card rp-card rp-flush">
-              <CardHead icon="hub" tone="blue" title="Hub scorecard" sub={`${fmtN(hubsScoped.length)} hubs with issues · most issues first · click a column to sort`} />
+              <CardHead icon="hub" tone="blue" title="Hub scorecard" sub={`${fmtN(hubsScoped.length)} hubs with issues · most issues first · click a column to sort · click a hub for its issues`} />
               <ScoreTable
                 rows={hubsScoped}
                 rowKey={(h) => h.hub}
@@ -275,7 +288,7 @@ export default function HubReportPanel() {
                 searchLabel="Search hubs"
                 empty="No hubs in this zone scope."
                 columns={[
-                  { key: 'hub', label: 'Hub', sort: (h) => h.hub, render: (h) => <span className="rp-who"><b>{h.hub}</b><small>{[h.division && `${h.division} division`, h.regionalLead].filter(Boolean).join(' · ') || '—'}</small></span> },
+                  { key: 'hub', label: 'Hub', sort: (h) => h.hub, render: (h) => <span className="rp-who"><b><HubLink hub={h.hub} onOpen={setDrill} /></b><small>{[h.division && `${h.division} division`, h.regionalLead].filter(Boolean).join(' · ') || '—'}</small></span> },
                   { key: 'zone', label: 'Zone', sort: (h) => h.zone || '', render: (h) => <ZoneTag zone={h.zone} /> },
                   { key: 'total', label: 'Issues', num: true, sort: (h) => h.total, render: (h) => <b>{fmtN(h.total)}</b> },
                   { key: 'resp', label: 'Answered (any layer)', sort: (h) => h.responded.pct, render: (h) => <span className="rp-inline"><span className={`rp-bar mini ${h.responded.pct >= 85 ? 'good' : h.responded.pct >= 70 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.responded.pct) }} /></span>{fmtPct(h.responded.pct)}</span> },
@@ -306,6 +319,16 @@ export default function HubReportPanel() {
           </div>
         );
       })()}
+
+      {drill && (
+        <HubDetailDrawer
+          key={`${drill.hub}|${drill.filter}|${range.from || ''}|${range.to || ''}`}
+          drill={drill}
+          range={range}
+          rangeLabel={rangeText(range)}
+          onClose={closeDrill}
+        />
+      )}
     </div>
   );
 }
