@@ -101,9 +101,10 @@ test('with no sheet configured and no earlier sheet upload, the refresh skips', 
   assert.equal(r.status, 'skipped');
 });
 
-test('vercel.json runs the refresh hourly through the top-level crons array', () => {
+test('vercel.json runs the refresh once a day at 10:00 AM Dhaka (04:00 UTC) through the top-level crons array', () => {
   const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  const entry = config.crons.find((c) => c.path === '/api/cron/kam-funnel-refresh');
-  assert.ok(entry);
-  assert.match(entry.schedule, /^\d{1,2} \* \* \* \*$/);
+  const entries = config.crons.filter((c) => c.path === '/api/cron/kam-funnel-refresh');
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].schedule, '0 4 * * *');
+  assert.equal(Object.values(config.schedules || {}).some((s) => s.path === '/api/cron/kam-funnel-refresh'), false);
 });
