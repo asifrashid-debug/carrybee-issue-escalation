@@ -608,6 +608,21 @@ html[data-theme=dark] .chips .chip.warn,html[data-theme=dark] .chips .chip.warn 
 .ok-aside .kam-insights{grid-template-columns:1fr;margin-top:0}
 .ok-more{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px}
 .okam .kam-search{min-width:0;width:300px;max-width:100%}
+/* Ops-KAM bulk actions (components/OpsKamBulkBar.js) */
+.ok-selall{display:inline-flex;align-items:center;gap:6px;font:600 12.5px var(--font);color:var(--mut);cursor:pointer;white-space:nowrap}
+.okb .btn.y.sm:disabled,.okb .btn.bee.sm:disabled{opacity:.45}
+.okb .trk-bulk-n+b{white-space:nowrap}
+.okb-msg{flex-basis:100%;margin:2px 0 0;font:500 12.5px/1.45 var(--font);color:#D7DAE2;max-width:640px}
+.okb-msg.ok{color:#4DF5BC}
+.okb-msg.warn{color:#FFE27A}
+.okb-msg.bad{color:#FF8DA0}
+.okb-back{position:fixed;inset:0;z-index:1000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.55)}
+.okb-dlg{width:100%;max-width:480px;padding:22px;border-radius:14px;display:flex;flex-direction:column;gap:8px;box-shadow:0 20px 50px rgba(15,23,42,.25)}
+.okb-dlg h3{margin:0;font:700 16px var(--font)}
+.okb-dlg p{margin:0 0 6px}
+.okb-dlg label{font:600 12.5px var(--font);color:var(--mut);margin-top:4px}
+.okb-dlg .inp{width:100%;box-sizing:border-box}
+.okb-do{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
 
 /* ---- Wide-to-narrow ---- */
 @media (max-width:1180px){

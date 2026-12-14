@@ -4,6 +4,8 @@ import CopyButton from './CopyButton';
 import IssueCard from './IssueCard';
 import IssueCardViewToggle, { useListLayout } from './IssueCardViewToggle';
 import OpsKamTable from './OpsKamTable';
+import OpsKamBulkBar from './OpsKamBulkBar';
+import { OPS_BULK_MAX, bulkEligible, bulkSelectable, bulkSummary, reasonSummary } from '../lib/opsBulk.mjs';
 import DateRangeFilter from './cw/DateRangeFilter';
 import { useDateRange } from './cw/useDateRange';
 import { fmtN } from './cw/format';
@@ -534,6 +536,10 @@ export default function KamIssues() {
   const [cardBusy, setCardBusy] = useState(null);
   const [cardError, setCardError] = useState('');
   const [exporting, setExporting] = useState(false);
+  // Bulk actions: the selected issue IDs (only rows a bulk action could apply to), and the last result line.
+  const [selected, setSelected] = useState(() => new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMsg, setBulkMsg] = useState(null);
   const loadSeq = useRef(0);
   const mutationRef = useRef(false);
   const cardBusyRef = useRef(false);
@@ -579,6 +585,8 @@ export default function KamIssues() {
   }, [queryString]);
 
   useEffect(() => { load(); }, [load]);
+  // A new source, filter, sort, search or date range starts a new selection.
+  useEffect(() => { setSelected(new Set()); }, [source, filter, sortOrder, qd, range.from, range.to]);
   // Counts, overdue and badges move with time, so the list refreshes every minute while the tab is visible.
   useVisibleInterval(() => { load(); }, 60000);
 
@@ -661,6 +669,57 @@ export default function KamIssues() {
     } finally {
       cardBusyRef.current = false;
       setCardBusy(null);
+    }
+  }
+
+  // Bulk selection. Only rows a bulk action could apply to get a checkbox, up to OPS_BULK_MAX at a time.
+  const pageRows = view?.issues || [];
+  const selectableIds = pageRows.filter(bulkSelectable).map((i) => i.issue_id);
+  const selectedRows = pageRows.filter((i) => selected.has(i.issue_id));
+  const pageAllSelected = selectableIds.length > 0 && selectableIds.slice(0, OPS_BULK_MAX).every((id) => selected.has(id));
+  function toggleSel(id) {
+    if (!selected.has(id) && selected.size >= OPS_BULK_MAX) {
+      setBulkMsg({ tone: 'bad', text: `Select up to ${OPS_BULK_MAX} issues at a time.` });
+      return;
+    }
+    setBulkMsg(null);
+    setSelected((cur) => { const n = new Set(cur); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  }
+  function togglePage() {
+    setBulkMsg(null);
+    setSelected(pageAllSelected ? new Set() : new Set(selectableIds.slice(0, OPS_BULK_MAX)));
+    if (!pageAllSelected && selectableIds.length > OPS_BULK_MAX) setBulkMsg({ tone: 'warn', text: `Selected the first ${OPS_BULK_MAX} issues. Bulk actions work on up to ${OPS_BULK_MAX} at a time.` });
+  }
+
+  // Runs one bulk action on the selected issues it applies to. Returns true when the server answered.
+  async function runBulk(kind, value) {
+    const ids = selectedRows.filter((i) => bulkEligible(i, kind)).map((i) => i.issue_id);
+    if (!ids.length || bulkBusy) return false;
+    const body = kind === 'pick' || kind === 'resolve' ? { issue_ids: ids, action: kind } : { issue_ids: ids, [kind]: value };
+    setBulkBusy(true);
+    setBulkMsg(null);
+    mutationRef.current = true;
+    loadSeq.current += 1;
+    setLoading(false);
+    try {
+      const r = await fetch('/api/ops-issues/bulk', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || `Bulk action failed (${r.status})`);
+      const patches = new Map((j.updated || []).map((u) => [u.issue_id, u.patch]));
+      setView((v) => (v ? { ...v, issues: v.issues.map((i) => (patches.has(i.issue_id) ? { ...i, ...patches.get(i.issue_id) } : i)) } : v));
+      const lines = [`${bulkSummary(kind, j)}.`];
+      if (j.skipped?.length) lines.push(`Skipped: ${reasonSummary(j.skipped)}.`);
+      if (j.failed?.length) lines.push(`Failed: ${reasonSummary(j.failed)}.`);
+      setBulkMsg({ tone: j.failed?.length ? 'bad' : j.skipped?.length ? 'warn' : 'ok', text: lines.join(' ') });
+      // The selection stays, so the same issues can go straight on to the next step (Pick -> feedback -> Resolve).
+      return true;
+    } catch (e) {
+      setBulkMsg({ tone: 'bad', text: e.message });
+      return false;
+    } finally {
+      mutationRef.current = false;
+      setBulkBusy(false);
+      load({ fresh: true });
     }
   }
 
@@ -756,6 +815,12 @@ export default function KamIssues() {
                   ))}
                 </div>
                 <div className="ok-bar-r">
+                  {selectableIds.length > 0 && (
+                    <label className="ok-selall">
+                      <input type="checkbox" checked={pageAllSelected} onChange={togglePage} disabled={bulkBusy} />
+                      Select all
+                    </label>
+                  )}
                   <IssueCardViewToggle value={cardView} onChange={setCardView} withTable />
                   <label className="ok-sort">
                     Sort
@@ -782,6 +847,9 @@ export default function KamIssues() {
                   statusPill={STATUS_PILL}
                   cardBusy={cardBusy}
                   onPick={pickFromCard}
+                  selected={selected}
+                  onToggle={toggleSel}
+                  canSelect={bulkSelectable}
                 />
               ) : (
               <div className="icard-list">
@@ -826,6 +894,7 @@ export default function KamIssues() {
                       ageLabel={i.raised_at ? spanText(hoursSince(i.raised_at)) : ''}
                       compact={cardView === 'compact'}
                       onOpen={() => openIssue(i)}
+                      leading={bulkSelectable(i) ? <input type="checkbox" aria-label={`Select ${i.issue_id}`} checked={selected.has(i.issue_id)} onChange={() => toggleSel(i.issue_id)} disabled={bulkBusy} /> : null}
                       cardAction={i.can_manage && i.issue_status === 'Raised' ? (
                         <button
                           type="button"
@@ -847,6 +916,14 @@ export default function KamIssues() {
                   <button type="button" className="btn" onClick={() => setPages((p) => p + 1)}>Show {Math.min(OPS_PAGE_SIZE, view.total - view.issues.length).toLocaleString()} more</button>
                 </div>
               )}
+              <OpsKamBulkBar
+                selectedRows={selectedRows}
+                selectedCount={selectedRows.length}
+                busy={bulkBusy}
+                msg={bulkMsg}
+                onRun={runBulk}
+                onClear={() => { setSelected(new Set()); setBulkMsg(null); }}
+              />
             </section>
 
             <aside className="ok-aside" aria-label="Ops-KAM insights">
