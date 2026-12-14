@@ -10,9 +10,9 @@ const admin = { email: 'boss@example.com', role: 'admin', display_name: 'Rahim U
 const NOW = new Date('2026-12-14T08:00:00Z');
 const issue = (over = {}) => ({ issue_id: 'OPS-1', kam_name: 'Rahim Uddin', issue_status: 'Raised', validation: null, kam_feedback: null, raised_at: '2026-12-14T06:00:00Z', ...over });
 
-test('the bulk bar offers exactly Pick, Validation, KAM feedback and Resolve, 50 at a time', () => {
+test('the bulk bar offers exactly Pick, Validation, KAM feedback and Resolve, one full page (100) at a time', () => {
   assert.deepEqual(Object.keys(OPS_BULK_KINDS), ['pick', 'validation', 'kam_feedback', 'resolve']);
-  assert.equal(OPS_BULK_MAX, 50);
+  assert.equal(OPS_BULK_MAX, 100);
 });
 
 test('eligibility follows the list flags and the lifecycle step', () => {
@@ -36,8 +36,9 @@ test('eligibility follows the list flags and the lifecycle step', () => {
 test('the request body is checked before anything is read', () => {
   assert.match(parseBulkBody(null).error, /JSON/);
   assert.match(parseBulkBody({ issue_ids: [], action: 'pick' }).error, /at least one/);
-  const many = Array.from({ length: 51 }, (_, i) => `OPS-${i}`);
-  assert.match(parseBulkBody({ issue_ids: many, action: 'pick' }).error, /up to 50/);
+  const many = Array.from({ length: 101 }, (_, i) => `OPS-${i}`);
+  assert.match(parseBulkBody({ issue_ids: many, action: 'pick' }).error, /up to 100/);
+  assert.equal(parseBulkBody({ issue_ids: many.slice(0, 100), action: 'pick' }).ids.length, 100);
   assert.match(parseBulkBody({ issue_ids: ['A'], action: 'start' }).error, /pick or resolve/);
   assert.match(parseBulkBody({ issue_ids: ['A'], action: 'pick', validation: 'Valid' }).error, /one of/);
   assert.match(parseBulkBody({ issue_ids: ['A'], validation: 'Maybe' }).error, /Validation must be/);
@@ -143,4 +144,21 @@ test('the Ops-KAM list wires checkboxes, Select all and the bulk bar', () => {
   assert.match(bar, /window\.confirm\(/);
   assert.match(bar, /KAM_FEEDBACK_QUICK_REPLIES\.map/);
   assert.match(bar, /VALIDATIONS\.map/);
+});
+
+test('Select all is easy to find: a row above the list, the table header and the bulk bar', () => {
+  const list = read('components/KamIssues.js');
+  assert.match(list, /className=\{`ok-selrow/);
+  assert.match(list, /Select all \$\{fmtN\(Math\.min\(selectableIds\.length, OPS_BULK_MAX\)\)\}/);
+  assert.match(list, /el\.indeterminate = selectedRows\.length > 0 && !pageAllSelected/);
+  assert.match(list, /onTogglePage=\{togglePage\}/);
+  assert.match(list, /onSelectAll=\{pageAllSelected \? null : togglePage\}/);
+  assert.doesNotMatch(list.slice(list.indexOf('className="ok-bar-r"'), list.indexOf('className="ok-bar-r"') + 300), /ok-selall/, 'no longer hidden beside the view switch');
+
+  const table = read('components/OpsKamTable.js');
+  assert.match(table, /aria-label="Select every issue on this page"/);
+  assert.match(table, /el\.indeterminate = someSelected/);
+
+  const bar = read('components/OpsKamBulkBar.js');
+  assert.match(bar, /Select all \{selectableCount\}/);
 });

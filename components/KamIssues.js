@@ -815,12 +815,6 @@ export default function KamIssues() {
                   ))}
                 </div>
                 <div className="ok-bar-r">
-                  {selectableIds.length > 0 && (
-                    <label className="ok-selall">
-                      <input type="checkbox" checked={pageAllSelected} onChange={togglePage} disabled={bulkBusy} />
-                      Select all
-                    </label>
-                  )}
                   <IssueCardViewToggle value={cardView} onChange={setCardView} withTable />
                   <label className="ok-sort">
                     Sort
@@ -833,6 +827,33 @@ export default function KamIssues() {
 
               {view && view.total === 0 && (
                 <div className="card muted">{allNamed === 0 ? 'No Ops Issues are named to you.' : counts.named === 0 ? 'No issues from this source are named to you.' : 'Nothing matches this view.'}</div>
+              )}
+
+              {/* Select all: one click ticks every issue on this page that a bulk action can apply to.
+                  Pick a filter first (e.g. "To pick") to select just those. */}
+              {selectableIds.length > 0 && (
+                <div className={`ok-selrow${selectedRows.length ? ' on' : ''}`}>
+                  <label className="ok-selall">
+                    <input
+                      type="checkbox"
+                      checked={pageAllSelected}
+                      ref={(el) => { if (el) el.indeterminate = selectedRows.length > 0 && !pageAllSelected; }}
+                      onChange={togglePage}
+                      disabled={bulkBusy}
+                    />
+                    {pageAllSelected
+                      ? `All ${fmtN(selectedRows.length)} selected`
+                      : `Select all ${fmtN(Math.min(selectableIds.length, OPS_BULK_MAX))}${selectableIds.length > OPS_BULK_MAX ? ` (first ${OPS_BULK_MAX})` : ''}`}
+                  </label>
+                  <span className="ok-selrow-note">
+                    {selectedRows.length && !pageAllSelected
+                      ? `${fmtN(selectedRows.length)} selected`
+                      : filter === 'all' ? 'Tip: choose "To pick" or "Picked / in progress" first to select just those.' : 'Selects the issues in this view.'}
+                  </span>
+                  {selectedRows.length > 0 && (
+                    <button type="button" className="btn sm" onClick={() => { setSelected(new Set()); setBulkMsg(null); }} disabled={bulkBusy}>Clear</button>
+                  )}
+                </div>
               )}
 
               {cardView === 'table' ? (
@@ -850,6 +871,9 @@ export default function KamIssues() {
                   selected={selected}
                   onToggle={toggleSel}
                   canSelect={bulkSelectable}
+                  allSelected={pageAllSelected}
+                  someSelected={selectedRows.length > 0 && !pageAllSelected}
+                  onTogglePage={togglePage}
                 />
               ) : (
               <div className="icard-list">
@@ -921,6 +945,8 @@ export default function KamIssues() {
                 selectedCount={selectedRows.length}
                 busy={bulkBusy}
                 msg={bulkMsg}
+                selectableCount={Math.min(selectableIds.length, OPS_BULK_MAX)}
+                onSelectAll={pageAllSelected ? null : togglePage}
                 onRun={runBulk}
                 onClear={() => { setSelected(new Set()); setBulkMsg(null); }}
               />
