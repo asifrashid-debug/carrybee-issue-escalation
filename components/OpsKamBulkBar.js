@@ -65,7 +65,7 @@ function BulkForm({ kind, n, busy, onCancel, onSave }) {
   );
 }
 
-export default function OpsKamBulkBar({ selectedRows, selectedCount, busy, msg, onRun, onClear }) {
+export default function OpsKamBulkBar({ selectedRows, selectedCount, busy, msg, onRun, onClear, selectableCount = 0, onSelectAll = null }) {
   const [form, setForm] = useState(null); // 'validation' | 'kam_feedback' | null
   const n = (kind) => selectedRows.filter((i) => bulkEligible(i, kind)).length;
   const counts = Object.fromEntries(Object.keys(OPS_BULK_KINDS).map((k) => [k, n(k)]));
@@ -88,6 +88,9 @@ export default function OpsKamBulkBar({ selectedRows, selectedCount, busy, msg, 
     <>
       <div className="bulk-bar trk-bulk okb" role="region" aria-label="Bulk actions">
         <span className="trk-bulk-n">{selectedCount}</span><b>selected</b>
+        {onSelectAll && selectableCount > selectedCount && (
+          <button type="button" className="btn sm okb-all" disabled={busy} onClick={onSelectAll}>Select all {selectableCount}</button>
+        )}
         <span className="trk-bulk-sep" aria-hidden="true" />
         <button type="button" className="btn y sm" disabled={busy || !counts.pick} title={HINT.pick} onClick={() => lifecycle('pick')}>{busy ? 'Working…' : `Pick (${counts.pick})`}</button>
         <button type="button" className="btn sm" disabled={busy || !counts.validation} title={HINT.validation} onClick={() => setForm('validation')}>Validation ({counts.validation})</button>

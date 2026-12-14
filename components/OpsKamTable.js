@@ -13,7 +13,7 @@ function SlaCell({ fact }) {
   return <span className={`tt-sla ${TONE[fact.tone] || 'ok'}`}>{fact.value}</span>;
 }
 
-export default function OpsKamTable({ rows, onOpen, statusPill, cardBusy, onPick, selected, onToggle, canSelect }) {
+export default function OpsKamTable({ rows, onOpen, statusPill, cardBusy, onPick, selected, onToggle, canSelect, allSelected = false, someSelected = false, onTogglePage }) {
   const selectable = Boolean(onToggle && canSelect);
   return (
     <div className="card tt-card">
@@ -21,7 +21,13 @@ export default function OpsKamTable({ rows, onOpen, statusPill, cardBusy, onPick
         <table className="tt" aria-label="Ops issues">
           <thead>
             <tr>
-              {selectable && <th className="tt-sel"><span className="sr-only">Select</span></th>}
+              {selectable && (
+                <th className="tt-sel">
+                  {onTogglePage
+                    ? <input type="checkbox" aria-label="Select every issue on this page" title="Select all" checked={allSelected} ref={(el) => { if (el) el.indeterminate = someSelected; }} onChange={onTogglePage} />
+                    : <span className="sr-only">Select</span>}
+                </th>
+              )}
               <th>Issue · merchant</th>
               <th>Category</th>
               <th>Hub</th>

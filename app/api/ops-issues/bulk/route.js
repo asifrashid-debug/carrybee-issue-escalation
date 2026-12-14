@@ -14,7 +14,7 @@ const ISSUE_COLS = 'issue_id,kam_name,issue_status,validation,kam_feedback,valid
 
 const fail = (status, error) => NextResponse.json({ error }, { status });
 
-// POST /api/ops-issues/bulk — Ops-KAM bulk actions, up to 50 issues at a time:
+// POST /api/ops-issues/bulk — Ops-KAM bulk actions, up to OPS_BULK_MAX (100) issues at a time:
 //   { issue_ids, action: 'pick' }        Raised -> Picked
 //   { issue_ids, action: 'resolve' }     In Progress -> Resolved
 //   { issue_ids, validation: 'Valid' }   one validation for all (after the pick)

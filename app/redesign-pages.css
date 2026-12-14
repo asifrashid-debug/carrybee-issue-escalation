@@ -609,7 +609,13 @@ html[data-theme=dark] .chips .chip.warn,html[data-theme=dark] .chips .chip.warn 
 .ok-more{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px}
 .okam .kam-search{min-width:0;width:300px;max-width:100%}
 /* Ops-KAM bulk actions (components/OpsKamBulkBar.js) */
-.ok-selall{display:inline-flex;align-items:center;gap:6px;font:600 12.5px var(--font);color:var(--mut);cursor:pointer;white-space:nowrap}
+.ok-selrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px;padding:8px 12px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.ok-selrow.on{border-color:#F5B800;background:#FFFAE6}
+html[data-theme=dark] .ok-selrow.on{background:rgba(245,184,0,.1)}
+.ok-selall{display:inline-flex;align-items:center;gap:8px;font:700 13px var(--font);color:var(--text);cursor:pointer;white-space:nowrap}
+.ok-selall input{width:16px;height:16px;cursor:pointer}
+.ok-selrow-note{font:500 12.5px var(--font);color:var(--mut);flex:1;min-width:0}
+.okb .okb-all{color:#2B2000!important;background:linear-gradient(160deg,#FFE27A,#F5B800)!important;border-color:transparent!important}
 .okb .btn.y.sm:disabled,.okb .btn.bee.sm:disabled{opacity:.45}
 .okb .trk-bulk-n+b{white-space:nowrap}
 .okb-msg{flex-basis:100%;margin:2px 0 0;font:500 12.5px/1.45 var(--font);color:#D7DAE2;max-width:640px}
