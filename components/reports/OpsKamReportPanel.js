@@ -7,7 +7,7 @@ import { fmtN, fmtPct } from '../cw/format';
 import { formatDhaka } from '../../lib/time';
 import { REPORT_ZONES, rankKams } from '../../lib/opsKamReport.mjs';
 import { PICK_WINDOW_MIN, RESOLVE_WINDOW_H } from '../../lib/opsLifecycle.mjs';
-import { buildOpsKamReportCsv, MEDIAN_DEF } from './reportCsv';
+import { buildOpsKamReportCsv, AVG_DEF } from './reportCsv';
 import { opsKamReportPng, downloadBlob, rangeText } from './reportPng';
 import {
   ReportHeader, RangeBar, ChipGroup, Kpi, CardHead, StackBar, Legend, ScoreTable,
@@ -129,7 +129,7 @@ export default function OpsKamReportPanel() {
       {report && (() => {
         const o = report.overall;
         const st = stageCounts(o);
-        const slowZone = [...report.zones].filter((z) => z.medianPickMins != null).sort((a, b) => b.medianPickMins - a.medianPickMins)[0];
+        const slowZone = [...report.zones].filter((z) => z.avgPickMins != null).sort((a, b) => b.avgPickMins - a.avgPickMins)[0];
         return (
           <div className={`rp-body${busy ? ' is-busy' : ''}`}>
             <section className="card rp-summary">
@@ -137,10 +137,10 @@ export default function OpsKamReportPanel() {
               <p>
                 {report.total === 0 ? `No ops issues in this range${source === 'all' ? '' : ` for ${sourceLabel}`}.` : (
                   <>
-                    KAMs picked <b>{fmtPct(o.picked.pct)}</b> of {fmtN(o.due)} {source === 'all' ? '' : `${sourceLabel} `}issues due, with a median pick of <b>{mins(o.medianPickMins)}</b>
-                    {o.medianPickMins != null && (o.medianPickMins <= PICK_WINDOW_MIN ? <> (inside the {PICK_WINDOW_MIN}-minute target)</> : <> (<b className="rp-bad">over the {PICK_WINDOW_MIN}-minute target</b>)</>)}.
+                    KAMs picked <b>{fmtPct(o.picked.pct)}</b> of {fmtN(o.due)} {source === 'all' ? '' : `${sourceLabel} `}issues due, with an avg pick of <b>{mins(o.avgPickMins)}</b>
+                    {o.avgPickMins != null && (o.avgPickMins <= PICK_WINDOW_MIN ? <> (inside the {PICK_WINDOW_MIN}-minute target)</> : <> (<b className="rp-bad">over the {PICK_WINDOW_MIN}-minute target</b>)</>)}.
                     {' '}<b>{fmtPct(o.closed.pct)}</b> are closed.
-                    {st.raised > 0 && <> <b className="rp-bad">{fmtN(st.raised)} still wait to be picked</b>{slowZone && report.zones.length > 1 ? `; ${slowZone.zone} picks slowest at ${mins(slowZone.medianPickMins)}` : ''}.</>}
+                    {st.raised > 0 && <> <b className="rp-bad">{fmtN(st.raised)} still wait to be picked</b>{slowZone && report.zones.length > 1 ? `; ${slowZone.zone} picks slowest at ${mins(slowZone.avgPickMins)}` : ''}.</>}
                   </>
                 )}
                 {report.noKam > 0 && <> {fmtN(report.noKam)} {report.noKam === 1 ? 'issue' : 'issues'} with no KAM {report.noKam === 1 ? 'is' : 'are'} left out.</>}
@@ -149,7 +149,7 @@ export default function OpsKamReportPanel() {
 
             <div className="rp-kpis">
               <Kpi icon="escalation" tone="amber" label="Issues raised" value={fmtN(report.total)} pct={100} note={report.zones.map((z) => `${z.zone} ${fmtN(z.total)}`).join(' · ')} />
-              <Kpi icon="pick" tone="blue" label="Picked" value={fmtPct(o.picked.pct)} pct={o.picked.pct} note={`${fmtN(o.picked.count)} issues · median ${mins(o.medianPickMins)}`} />
+              <Kpi icon="pick" tone="blue" label="Picked" value={fmtPct(o.picked.pct)} pct={o.picked.pct} note={`${fmtN(o.picked.count)} issues · avg ${mins(o.avgPickMins)}`} />
               <Kpi icon="resolved" tone="green" label="Closed" value={fmtPct(o.closed.pct)} pct={o.closed.pct} note={`${fmtN(st.resolved)} resolved · ${fmtN(st.notResolved)} not resolved`} />
               <Kpi icon="feedback" tone="violet" label="Feedback given" value={fmtPct(o.coverage.feedback.pct)} pct={o.coverage.feedback.pct} note={`${fmtN(o.coverage.feedback.given)} of ${fmtN(o.coverage.eligible)} picked issues`} />
               <Kpi icon="breach" tone="red" label="Waiting to pick" value={fmtN(st.raised)} pct={report.total ? (st.raised / report.total) * 100 : 0} note={o.detail.notDue ? `${o.detail.notDue} after 20:00, due 12:00` : 'Raised and not picked yet'} alert={st.raised > 0} />
@@ -171,16 +171,16 @@ export default function OpsKamReportPanel() {
                       <span className="rp-rank all">{fmtPct(z.picked.pct)} picked</span>
                     </div>
                     <div className="rp-target">
-                      <span>Median pick <small>target {PICK_WINDOW_MIN} min</small></span>
-                      <b className={z.medianPickMins == null ? '' : z.medianPickMins <= PICK_WINDOW_MIN ? 'c-good' : 'c-bad'}>{mins(z.medianPickMins)}</b>
+                      <span>Avg pick <small>target {PICK_WINDOW_MIN} min</small></span>
+                      <b className={z.avgPickMins == null ? '' : z.avgPickMins <= PICK_WINDOW_MIN ? 'c-good' : 'c-bad'}>{mins(z.avgPickMins)}</b>
                       <span className={`rp-bar ${z.pickOnTime?.pct >= 80 ? 'good' : z.pickOnTime?.pct >= 50 ? 'warn' : 'bad'}`}><i style={{ width: barW(z.pickOnTime?.pct) }} /></span>
-                      <small>{fmtPct(z.pickOnTime?.pct)} picked inside {PICK_WINDOW_MIN} min · avg {mins(z.avgPickMins)}</small>
+                      <small>{fmtPct(z.pickOnTime?.pct)} picked inside {PICK_WINDOW_MIN} min</small>
                     </div>
                     <div className="rp-target">
-                      <span>Median close <small>target {RESOLVE_WINDOW_H} h</small></span>
-                      <b className={z.medianCloseHours == null ? '' : z.medianCloseHours <= RESOLVE_WINDOW_H ? 'c-good' : 'c-bad'}>{hrs(z.medianCloseHours)}</b>
+                      <span>Avg close <small>target {RESOLVE_WINDOW_H} h</small></span>
+                      <b className={z.avgCloseHours == null ? '' : z.avgCloseHours <= RESOLVE_WINDOW_H ? 'c-good' : 'c-bad'}>{hrs(z.avgCloseHours)}</b>
                       <span className={`rp-bar ${z.closeOnTime?.pct >= 80 ? 'good' : z.closeOnTime?.pct >= 50 ? 'warn' : 'bad'}`}><i style={{ width: barW(z.closeOnTime?.pct) }} /></span>
-                      <small>{fmtPct(z.closeOnTime?.pct)} closed inside {RESOLVE_WINDOW_H} h · avg {hrs(z.avgCloseHours)}</small>
+                      <small>{fmtPct(z.closeOnTime?.pct)} closed inside {RESOLVE_WINDOW_H} h</small>
                     </div>
                     <small className="rp-ops-line">Still open <b>{fmtN(z.open.count)}</b>: <b className="c-warn">{fmtN(zs.raised)}</b> to pick · <b className="c-blue">{fmtN(zs.picked)}</b> picked · {fmtN(zs.inProgress)} in progress</small>
                   </section>
@@ -226,20 +226,20 @@ export default function OpsKamReportPanel() {
                 { key: 'slow', title: 'Slowest KAMs', icon: 'sla', tone: 'red', list: league.bottom, bar: 'bad' },
               ].map((g) => {
                 // One scale for both lists (and room for the target line), so bars compare across them.
-                const max = Math.max(PICK_WINDOW_MIN * 1.25, ...league.top.map((k) => k.medianPickMins || 0), ...league.bottom.map((k) => k.medianPickMins || 0));
+                const max = Math.max(PICK_WINDOW_MIN * 1.25, ...league.top.map((k) => k.avgPickMins || 0), ...league.bottom.map((k) => k.avgPickMins || 0));
                 return (
                   <section key={g.key} className="card rp-card">
-                    <CardHead icon={g.icon} tone={g.tone} title={g.title} sub={`Median time to pick · ${league.minVolume}+ issues · line = ${PICK_WINDOW_MIN} min target`} />
+                    <CardHead icon={g.icon} tone={g.tone} title={g.title} sub={`Avg time to pick · ${league.minVolume}+ issues · line = ${PICK_WINDOW_MIN} min target`} />
                     {g.list.length === 0 ? <div className="rp-empty">No KAM has {league.minVolume}+ picked issues here.</div> : (
                       <ol className="rp-rank-list">
                         {g.list.map((k) => (
                           <li key={k.kam}>
                             <span className="rp-avatar" aria-hidden="true">{initials(k.kam)}</span>
                             <span className="rp-who"><b>{k.kam}</b><small>{fmtN(k.total)} issues · {fmtPct(k.picked.pct)} picked</small></span>
-                            <span className={`rp-bar ${k.medianPickMins <= PICK_WINDOW_MIN ? 'good' : 'bad'}`} style={{ '--mark': barW((PICK_WINDOW_MIN / max) * 100) }}>
-                              <i style={{ width: barW(((k.medianPickMins || 0) / max) * 100) }} /><em className="rp-mark" aria-hidden="true" />
+                            <span className={`rp-bar ${k.avgPickMins <= PICK_WINDOW_MIN ? 'good' : 'bad'}`} style={{ '--mark': barW((PICK_WINDOW_MIN / max) * 100) }}>
+                              <i style={{ width: barW(((k.avgPickMins || 0) / max) * 100) }} /><em className="rp-mark" aria-hidden="true" />
                             </span>
-                            <b className={`num ${k.medianPickMins > PICK_WINDOW_MIN ? 'c-bad' : 'c-good'}`}>{mins(k.medianPickMins)}</b>
+                            <b className={`num ${k.avgPickMins > PICK_WINDOW_MIN ? 'c-bad' : 'c-good'}`}>{mins(k.avgPickMins)}</b>
                           </li>
                         ))}
                       </ol>
@@ -261,9 +261,9 @@ export default function OpsKamReportPanel() {
                   { key: 'kam', label: 'KAM', sort: (k) => k.kam, render: (k) => <span className="rp-kam"><span className="rp-avatar sm" aria-hidden="true">{initials(k.kam)}</span><b>{k.kam}</b></span> },
                   { key: 'total', label: 'Issues', num: true, sort: (k) => k.total, render: (k) => <b>{fmtN(k.total)}</b> },
                   { key: 'picked', label: 'Picked', num: true, sort: (k) => k.picked.pct, render: (k) => fmtPct(k.picked.pct) },
-                  { key: 'pick', label: 'Median pick', sort: (k) => k.medianPickMins, render: (k) => <PickPill v={k.medianPickMins} /> },
+                  { key: 'pick', label: 'Avg pick', sort: (k) => k.avgPickMins, render: (k) => <PickPill v={k.avgPickMins} /> },
                   { key: 'closed', label: 'Closed', num: true, sort: (k) => k.closed.pct, render: (k) => fmtPct(k.closed.pct) },
-                  { key: 'close', label: 'Median close', num: true, sort: (k) => k.medianCloseHours, render: (k) => <span className={k.medianCloseHours > RESOLVE_WINDOW_H ? 'c-bad' : ''}>{hrs(k.medianCloseHours)}</span> },
+                  { key: 'close', label: 'Avg close', num: true, sort: (k) => k.avgCloseHours, render: (k) => <span className={k.avgCloseHours > RESOLVE_WINDOW_H ? 'c-bad' : ''}>{hrs(k.avgCloseHours)}</span> },
                   { key: 'open', label: 'Open', num: true, sort: (k) => k.open.count, render: (k) => fmtN(k.open.count) },
                   { key: 'fb', label: 'Feedback', sort: (k) => k.coverage.feedback.pct, render: (k) => <Meter pct={k.coverage.feedback.pct} label="Feedback" /> },
                   { key: 'val', label: 'Validation', sort: (k) => k.coverage.validation.pct, render: (k) => <Meter pct={k.coverage.validation.pct} label="Validation" /> },
@@ -278,7 +278,7 @@ export default function OpsKamReportPanel() {
                 <dt>Picked</dt><dd>has a valid pick time; share of issues due</dd>
                 <dt>Pick time</dt><dd>raised → picked, office minutes (12:00–20:00 Dhaka); target {PICK_WINDOW_MIN} min</dd>
                 <dt>Close time</dt><dd>raised → closed, office hours; target {RESOLVE_WINDOW_H} h</dd>
-                <dt>Median</dt><dd>{MEDIAN_DEF}</dd>
+                <dt>Avg</dt><dd>{AVG_DEF}</dd>
                 <dt>Closed</dt><dd>Resolved or Not Resolved; the rest is open (blank = Raised)</dd>
                 <dt>Coverage</dt><dd>issues past Raised with KAM feedback, and with a validation</dd>
                 <dt>No KAM</dt><dd>no KAM name, so no KAM can see them; left out of every number{report.noKam ? ` — ${report.noKam} in this range` : ''}</dd>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeAnalytics, median, dhakaDay } from '../lib/analytics.js';
+import { computeAnalytics, average, dhakaDay } from '../lib/analytics.js';
 import { sampleData } from '../lib/sample.js';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -10,10 +10,11 @@ const categoriesJson = require('../data/categories.json');
 const now = new Date('2026-11-14T06:00:00Z');
 const base = { submitted_at: '2026-11-14T00:00:00Z', email: 'a@x', zone: 'ISD', concern_hub: 'Uttara', issue_status: 'Open', priority_scale: 'P3', ops_issue_status: 'New', channel: 'KAM', cm_assigned: true };
 
-test('median handles odd, even and empty', () => {
-  assert.equal(median([]), null);
-  assert.equal(median([3, 1, 2]), 2);
-  assert.equal(median([1, 2, 3, 4]), 2.5);
+test('average handles values, gaps and empty', () => {
+  assert.equal(average([]), null);
+  assert.equal(average([3, 1, 2]), 2);
+  assert.equal(average([1, 2, 3, 10]), 4);
+  assert.equal(average([4, null, NaN, 'x', 2]), 3);
 });
 
 test('dhakaDay uses Asia/Dhaka calendar date', () => {

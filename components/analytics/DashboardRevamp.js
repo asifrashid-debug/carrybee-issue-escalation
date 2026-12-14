@@ -77,13 +77,13 @@ export function MetricCards({ data }) {
 function LeagueTable({ rows, tone }) {
   return (
     <table>
-      <thead><tr><th>Hub</th><th>Issues</th><th>Median response</th><th>Avg completion</th><th>Response SLA</th></tr></thead>
+      <thead><tr><th>Hub</th><th>Issues</th><th>Avg response</th><th>Avg completion</th><th>Response SLA</th></tr></thead>
       <tbody>
         {rows.map((h) => (
           <tr key={h.hub}>
             <td><b>{h.hub}</b><div className="small muted">{h.zone || '—'}</div></td>
             <td className="mono">{fmtN(h.total)}</td>
-            <td className={`mono ${tone === 'bad' ? 'bad' : ''}`}>{fmtH(h.medianResponseHours)}</td>
+            <td className={`mono ${tone === 'bad' ? 'bad' : ''}`}>{fmtH(h.avgResponseHours)}</td>
             <td className="mono">{fmtH(h.avgCompletionHours)}</td>
             <td className="mono">{fmtPct(h.responseSlaPct)}</td>
           </tr>
@@ -94,15 +94,15 @@ function LeagueTable({ rows, tone }) {
 }
 
 // Metrics #5 and #6: qualified hubs (volume floor + at least one response)
-// ranked by median first-comment response time.
+// ranked by avg first-comment response time.
 export function HubLeague({ league }) {
   const empty = !league || league.qualified === 0;
   return (
     <div className="grid g2 mt">
-      <Panel icon="resolved" tone="green" title="Top 10 hubs · issues vs response" subtitle={`Fastest median response · ${league?.minVolume ?? 5}+ issues required`} action={null} bodyClassName="an-table-wrap">
+      <Panel icon="resolved" tone="green" title="Top 10 hubs · issues vs response" subtitle={`Fastest avg response · ${league?.minVolume ?? 5}+ issues required`} action={null} bodyClassName="an-table-wrap">
         {empty ? <div className="muted">No hub meets the volume floor with a response in this range.</div> : <LeagueTable rows={league.top} />}
       </Panel>
-      <Panel icon="breach" tone="red" title="Worst 10 hubs · issues vs response" subtitle={`Slowest median response · ${league?.minVolume ?? 5}+ issues required`} action={null} bodyClassName="an-table-wrap">
+      <Panel icon="breach" tone="red" title="Worst 10 hubs · issues vs response" subtitle={`Slowest avg response · ${league?.minVolume ?? 5}+ issues required`} action={null} bodyClassName="an-table-wrap">
         {empty ? <div className="muted">No hub meets the volume floor with a response in this range.</div> : <LeagueTable rows={league.bottom} tone="bad" />}
       </Panel>
     </div>
@@ -128,7 +128,7 @@ export function Leaderboard({ data, segment }) {
           <thead>
             <tr>
               <th>{isCm ? 'CM' : 'Person'}</th><th>Issues</th><th>Open</th><th>Resolved</th>
-              <th>{isCm ? 'Avg completion' : 'Avg resolve'}</th><th>Median response</th><th>Breaches</th>
+              <th>{isCm ? 'Avg completion' : 'Avg resolve'}</th><th>Avg response</th><th>Breaches</th>
             </tr>
           </thead>
           <tbody>
@@ -139,7 +139,7 @@ export function Leaderboard({ data, segment }) {
                 <td className="mono">{fmtN(r.open)}</td>
                 <td className="mono">{fmtN(r.resolved)}{r.resolvedPct != null ? <span className="muted"> · {fmtPct(r.resolvedPct)}</span> : null}</td>
                 <td className="mono">{fmtH(isCm ? r.avgCompletionHours : r.avgResolveHours)}</td>
-                <td className="mono">{fmtH(r.medianResponseHours)}</td>
+                <td className="mono">{fmtH(r.avgResponseHours)}</td>
                 <td className={`mono ${r.breaches ? 'bad' : ''}`}>{fmtN(r.breaches)}</td>
               </tr>
             ))}

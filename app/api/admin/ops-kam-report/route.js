@@ -14,7 +14,7 @@ export const maxDuration = 60;
 // Reads every ops_issue (optionally a raised_at Dhaka-day range), attaches the zone from
 // hub_master and returns the count/percentage report: zone-wise pick/close, closed-vs-open
 // buckets, validation split, feedback/validation coverage and per-KAM rows with the
-// top/bottom 10 by median time-to-pick. Pure maths: lib/opsKamReport.mjs.
+// top/bottom 10 by avg time-to-pick. Pure maths: lib/opsKamReport.mjs.
 // sheet_spreadsheet_id (the source sheet) decides the HUB / IR / Sort / TNL tab. In this database the
 // column is sheet_spreadsheet_id; source_spreadsheet_id exists only in the separate OSD project.
 const COLS = 'issue_id,raised_at,picked_at,closed_at,issue_status,validation,kam_feedback,kam_name,hub_name,sheet_spreadsheet_id';

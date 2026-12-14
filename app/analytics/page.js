@@ -120,7 +120,7 @@ export default function Analytics() {
             { key: 'comment', label: 'First comment', render: (z) => <Rate rule={z.rules.firstComment} /> },
             { key: 'resolution', label: 'Resolution', render: (z) => <Rate rule={z.rules.resolution} /> },
             { key: 'feedback', label: 'Feedback', render: (z) => <Rate rule={z.rules.feedback} /> },
-            { key: 'median', label: 'Median comment', render: (z) => fmtH(z.medianResponseHours) },
+            { key: 'avg', label: 'Avg comment', render: (z) => fmtH(z.avgResponseHours) },
           ]}
           rows={data.zones}
         /></div>

@@ -7,12 +7,12 @@ import { useCallback, useMemo, useState } from 'react';
 import { fmtN, fmtPct } from '../cw/format';
 import { formatDhaka } from '../../lib/time';
 import { REPORT_ZONES, filterHubsByZone, rankHubs } from '../../lib/hubReport.mjs';
-import { buildHubReportCsv, MEDIAN_DEF } from './reportCsv';
+import { buildHubReportCsv, AVG_DEF } from './reportCsv';
 import { hubReportPng, downloadBlob, rangeText } from './reportPng';
 import HubDetailDrawer from './HubDetailDrawer';
 import {
   ReportHeader, RangeBar, ChipGroup, Kpi, CardHead, Ring, StackBar, Legend, ScoreTable,
-  ZONE_LOOK, rangeFor, barW, downloadCsv, useReport,
+  ZONE_LOOK, rangeFor, barW, downloadCsv, downloadFrom, useReport,
 } from './ReportKit';
 
 const hrs = (v) => (v == null ? '—' : `${v} h`);
@@ -46,8 +46,8 @@ function HubLink({ hub, onOpen, filter = 'all' }) {
 // "OSD is slowest at 3.9 h" and similar lines, from the zone rows.
 function summaryOf(report) {
   const o = report.overall;
-  const timed = report.zones.filter((z) => z.medianResponseHours != null && z.total > 0);
-  const slowest = timed.length > 1 ? [...timed].sort((a, b) => b.medianResponseHours - a.medianResponseHours)[0] : null;
+  const timed = report.zones.filter((z) => z.avgResponseHours != null && z.total > 0);
+  const slowest = timed.length > 1 ? [...timed].sort((a, b) => b.avgResponseHours - a.avgResponseHours)[0] : null;
   const mostPending = [...report.zones].sort((a, b) => b.pending.count - a.pending.count)[0];
   return { o, slowest, mostPending };
 }
@@ -85,6 +85,25 @@ export default function HubReportPanel() {
     downloadCsv(`hub-report_${range.from || 'all'}_${range.to || 'all'}_${zone.replace(/\s+/g, '-').toLowerCase()}.csv`, csv);
   }
 
+  // Hub-wise issue list (one row per issue) for the Operations team, built on the server
+  // with the same range and zone chip as the screen.
+  const [issuesBusy, setIssuesBusy] = useState(false);
+  const [issuesError, setIssuesError] = useState('');
+  async function exportIssues() {
+    if (!url || issuesBusy) return;
+    setIssuesBusy(true);
+    setIssuesError('');
+    try {
+      const qs = new URLSearchParams({ zone });
+      if (range.from && range.to) { qs.set('from', range.from); qs.set('to', range.to); }
+      await downloadFrom(`/api/admin/hub-report/issues?${qs}`, 'hub-issues.csv');
+    } catch (e) {
+      setIssuesError(String(e.message || e));
+    } finally {
+      setIssuesBusy(false);
+    }
+  }
+
   // One-page PNG of the same report and zone scope, for WhatsApp or slides.
   const [pngBusy, setPngBusy] = useState(false);
   const [pngError, setPngError] = useState('');
@@ -114,7 +133,11 @@ export default function HubReportPanel() {
         <button type="button" className="btn" onClick={reload} disabled={busy || !url}>Refresh</button>
         <button type="button" className="btn" onClick={exportCsv} disabled={!report}>
           <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg>
-          Download CSV
+          Summary CSV
+        </button>
+        <button type="button" className="btn" onClick={exportIssues} disabled={!url || issuesBusy} title="Every issue in this range and zone, one row each, grouped hub-wise: ID, details and each layer's answer. For the Operations team.">
+          <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg>
+          {issuesBusy ? 'Preparing…' : 'Hub-wise issues CSV'}
         </button>
         <button type="button" className="btn" onClick={exportPng} disabled={!report || pngBusy} title="One-page picture of this report">
           <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="2" /><path d="m21 16-5-5-9 9" /></svg>
@@ -122,6 +145,7 @@ export default function HubReportPanel() {
         </button>
       </ReportHeader>
       {pngError && <div className="box box-bad" role="alert">{pngError}</div>}
+      {issuesError && <div className="box box-bad" role="alert">{issuesError}</div>}
 
       <RangeBar range={range} onRange={pickRange} custom={custom} onCustom={changeCustom} status={status}>
         <ChipGroup
@@ -144,8 +168,8 @@ export default function HubReportPanel() {
               <p>
                 {report.total === 0 ? 'No issues in this range.' : (
                   <>
-                    Hubs answered <b>{fmtPct(o.responded.pct)}</b> of {fmtN(report.total)} issues at some layer, with a median first reply of <b>{hrs(o.medianResponseHours)}</b>. Hub in-charges answered <b>{fmtPct(o.layer1.pct)}</b> at Layer 1.
-                    {slowest && <> <b className="rp-em">{slowest.zone} is slowest</b> at {hrs(slowest.medianResponseHours)}.</>}
+                    Hubs answered <b>{fmtPct(o.responded.pct)}</b> of {fmtN(report.total)} issues at some layer, with an avg first reply of <b>{hrs(o.avgResponseHours)}</b>. Hub in-charges answered <b>{fmtPct(o.layer1.pct)}</b> at Layer 1.
+                    {slowest && <> <b className="rp-em">{slowest.zone} is slowest</b> at {hrs(slowest.avgResponseHours)}.</>}
                     {o.pending.count > 0 && <> <b className="rp-bad">{fmtN(o.pending.count)} issues are still pending</b>{mostPending?.pending.count ? `, ${fmtN(mostPending.pending.count)} of them in ${mostPending.zone}` : ''}.</>}
                   </>
                 )}
@@ -154,8 +178,8 @@ export default function HubReportPanel() {
 
             <div className="rp-kpis six">
               <Kpi icon="escalation" tone="blue" label="Issues in range" value={fmtN(report.total)} pct={100} note={report.zones.map((z) => `${z.zone} ${fmtN(z.total)}`).join(' · ')} />
-              <Kpi icon="resolved" tone="green" label="Answered (any layer)" value={fmtPct(o.responded.pct)} pct={o.responded.pct} note={`${fmtN(o.responded.count)} issues · median ${hrs(o.medianResponseHours)} · avg ${hrs(o.avgResponseHours)}`} />
-              <Kpi icon="hub" tone="blue" label="Hub in-charge (Layer 1)" value={fmtPct(o.layer1.pct)} pct={o.layer1.pct} note={`${fmtN(o.layer1.count)} issues · median ${hrs(o.medianLayer1Hours)} · avg ${hrs(o.avgLayer1Hours)}`} />
+              <Kpi icon="resolved" tone="green" label="Answered (any layer)" value={fmtPct(o.responded.pct)} pct={o.responded.pct} note={`${fmtN(o.responded.count)} issues · avg ${hrs(o.avgResponseHours)}`} />
+              <Kpi icon="hub" tone="blue" label="Hub in-charge (Layer 1)" value={fmtPct(o.layer1.pct)} pct={o.layer1.pct} note={`${fmtN(o.layer1.count)} issues · avg ${hrs(o.avgLayer1Hours)}`} />
               <Kpi icon="target" tone="green" label="Completed" value={fmtN(o.completed.count)} pct={o.completed.pct} note={`${fmtPct(o.completed.pct)} · Ops status Completed`} />
               <Kpi icon="sla" tone="violet" label="Open" value={fmtN(o.open.count)} pct={o.open.pct} note={`${fmtPct(o.open.pct)} · not Closed yet`} />
               <Kpi icon="breach" tone="red" label="Pending" value={fmtN(o.pending.count)} pct={o.pending.pct} note={`${fmtPct(o.pending.pct)} · Pending + Critical`} alert={o.pending.count > 0} />
@@ -163,7 +187,7 @@ export default function HubReportPanel() {
 
             <div className="rp-zones">
               {zoneCards.map((z) => {
-                const timed = report.zones.filter((x) => x.medianResponseHours != null && x.total > 0).sort((a, b) => a.medianResponseHours - b.medianResponseHours);
+                const timed = report.zones.filter((x) => x.avgResponseHours != null && x.total > 0).sort((a, b) => a.avgResponseHours - b.avgResponseHours);
                 const rank = z.zone === 'All' ? 'All zones' : timed.length > 1 && timed[0].zone === z.zone ? 'Fastest' : timed.length > 1 && timed[timed.length - 1].zone === z.zone ? 'Slowest' : '';
                 return (
                   <section key={z.zone} className="card rp-zone-card">
@@ -175,10 +199,9 @@ export default function HubReportPanel() {
                       <Ring pct={z.responded.pct} color={ZONE_LOOK[z.zone]?.color} label={`${z.zone} answered`} />
                       <dl>
                         <dt>Answered (any layer)</dt><dd>{fmtN(z.responded.count)}</dd>
-                        <dt>Median reply</dt><dd>{hrs(z.medianResponseHours)}</dd>
-                        <dt>Average reply</dt><dd>{hrs(z.avgResponseHours)}</dd>
+                        <dt>Avg reply</dt><dd>{hrs(z.avgResponseHours)}</dd>
                         <dt>Layer 1 answered</dt><dd>{fmtN(z.layer1.count)} · {fmtPct(z.layer1.pct)}</dd>
-                        <dt>Layer 1 median</dt><dd>{hrs(z.medianLayer1Hours)}</dd>
+                        <dt>Layer 1 avg</dt><dd>{hrs(z.avgLayer1Hours)}</dd>
                         <dt>Open</dt><dd>{fmtN(z.open.count)}</dd>
                       </dl>
                     </div>
@@ -195,18 +218,18 @@ export default function HubReportPanel() {
                 { key: 'slow', title: 'Slowest hubs', icon: 'sla', tone: 'red', list: league.bottom, bar: 'bad' },
               ].map((g) => {
                 // One scale for both lists, so a bar means the same hours on either side.
-                const max = Math.max(...league.top.map((h) => h.medianResponseHours || 0), ...league.bottom.map((h) => h.medianResponseHours || 0), 0.1);
+                const max = Math.max(...league.top.map((h) => h.avgResponseHours || 0), ...league.bottom.map((h) => h.avgResponseHours || 0), 0.1);
                 return (
                   <section key={g.key} className="card rp-card">
-                    <CardHead icon={g.icon} tone={g.tone} title={g.title} sub={`Median first reply · ${league.minVolume}+ issues${zone === 'All Zones' ? '' : ` · ${zone}`}`} />
+                    <CardHead icon={g.icon} tone={g.tone} title={g.title} sub={`Avg first reply ·${league.minVolume}+ issues${zone === 'All Zones' ? '' : ` · ${zone}`}`} />
                     {g.list.length === 0 ? <div className="rp-empty">No hub has {league.minVolume}+ issues with an answer here.</div> : (
                       <ol className="rp-rank-list">
                         {g.list.map((h, i) => (
                           <li key={h.hub}>
                             <span className={`rp-pos ${g.bar}${i < 3 && g.key === 'fast' ? ' gold' : ''}`}>{i + 1}</span>
                             <span className="rp-who"><b><HubLink hub={h.hub} onOpen={setDrill} /></b><small>{h.zone || '—'} · {fmtN(h.total)} issues · {fmtPct(h.responded.pct)} answered · Layer 1 {fmtPct(h.layer1.pct)}</small></span>
-                            <span className={`rp-bar ${g.bar}`}><i style={{ width: barW(((h.medianResponseHours || 0) / max) * 100) }} /></span>
-                            <b className={`num ${g.bar === 'bad' ? 'c-bad' : ''}`}>{hrs(h.medianResponseHours)}</b>
+                            <span className={`rp-bar ${g.bar}`}><i style={{ width: barW(((h.avgResponseHours || 0) / max) * 100) }} /></span>
+                            <b className={`num ${g.bar === 'bad' ? 'c-bad' : ''}`}>{hrs(h.avgResponseHours)}</b>
                           </li>
                         ))}
                       </ol>
@@ -292,9 +315,8 @@ export default function HubReportPanel() {
                   { key: 'zone', label: 'Zone', sort: (h) => h.zone || '', render: (h) => <ZoneTag zone={h.zone} /> },
                   { key: 'total', label: 'Issues', num: true, sort: (h) => h.total, render: (h) => <b>{fmtN(h.total)}</b> },
                   { key: 'resp', label: 'Answered (any layer)', sort: (h) => h.responded.pct, render: (h) => <span className="rp-inline"><span className={`rp-bar mini ${h.responded.pct >= 85 ? 'good' : h.responded.pct >= 70 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.responded.pct) }} /></span>{fmtPct(h.responded.pct)}</span> },
-                  { key: 'l1', label: 'Layer 1', sort: (h) => h.layer1.pct, render: (h) => <span className="rp-inline" title={`Hub in-charge median reply ${hrs(h.medianLayer1Hours)}`}><span className={`rp-bar mini ${h.layer1.pct >= 85 ? 'good' : h.layer1.pct >= 70 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.layer1.pct) }} /></span>{fmtPct(h.layer1.pct)}</span> },
-                  { key: 'med', label: 'Median reply', num: true, sort: (h) => h.medianResponseHours, render: (h) => <b className={h.medianResponseHours == null ? '' : h.medianResponseHours <= 2 ? 'c-good' : h.medianResponseHours >= 5 ? 'c-bad' : ''}>{hrs(h.medianResponseHours)}</b> },
-                  { key: 'avg', label: 'Avg reply', num: true, sort: (h) => h.avgResponseHours, render: (h) => hrs(h.avgResponseHours) },
+                  { key: 'l1', label: 'Layer 1', sort: (h) => h.layer1.pct, render: (h) => <span className="rp-inline" title={`Hub in-charge avg reply ${hrs(h.avgLayer1Hours)}`}><span className={`rp-bar mini ${h.layer1.pct >= 85 ? 'good' : h.layer1.pct >= 70 ? 'warn' : 'bad'}`}><i style={{ width: barW(h.layer1.pct) }} /></span>{fmtPct(h.layer1.pct)}</span> },
+                  { key: 'avg', label: 'Avg reply', num: true, sort: (h) => h.avgResponseHours, render: (h) => <b className={h.avgResponseHours == null ? '' : h.avgResponseHours <= 2 ? 'c-good' : h.avgResponseHours >= 5 ? 'c-bad' : ''}>{hrs(h.avgResponseHours)}</b> },
                   { key: 'open', label: 'Open', num: true, sort: (h) => h.open.count, render: (h) => fmtN(h.open.count) },
                   { key: 'ops', label: 'Ops status', render: (h) => <span className="rp-mini-stack"><StackBar total={h.total} parts={OPS_PARTS.map((p) => ({ label: p.label, count: h[p.key].count, color: p.color }))} /></span> },
                 ]}
@@ -305,7 +327,7 @@ export default function HubReportPanel() {
               <summary>How this report is counted</summary>
               <dl>
                 <dt>First reply</dt><dd>time from raising to the first answer at any layer (hub in-charge, cluster lead or regional lead)</dd>
-                <dt>Median</dt><dd>{MEDIAN_DEF}</dd>
+                <dt>Avg</dt><dd>{AVG_DEF}</dd>
                 <dt>Answered (any layer)</dt><dd>has a first-reply time and a saved answer in Layer 1, 2 or 3; a reply typed and then deleted does not count</dd>
                 <dt>Layer 1</dt><dd>the hub in-charge answered: the Layer 1 cell holds text. Layer 1 reply time runs from raising to the first Layer 1 answer</dd>
                 <dt>Open</dt><dd>issue status is not Closed (Reopened counts as open)</dd>

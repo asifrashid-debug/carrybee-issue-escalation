@@ -366,7 +366,7 @@ export function hubReportPng({ report, zone, league, layerScoped = [], rescScope
   return render((ctx) => {
     const o = report.overall;
     const zoneCards = [...report.zones, { zone: 'All', ...report.overall }];
-    const timed = report.zones.filter((z) => z.medianResponseHours != null && z.total > 0).sort((a, b) => a.medianResponseHours - b.medianResponseHours);
+    const timed = report.zones.filter((z) => z.avgResponseHours != null && z.total > 0).sort((a, b) => a.avgResponseHours - b.avgResponseHours);
     const slowest = timed.length > 1 ? timed[timed.length - 1] : null;
     const mostPending = [...report.zones].sort((a, b) => b.pending.count - a.pending.count)[0];
     const scope = zone === 'All Zones' ? 'All zones' : `${zone} (hub lists)`;
@@ -374,16 +374,16 @@ export function hubReportPng({ report, zone, league, layerScoped = [], rescScope
     let y = pageHeader(ctx, 28, { icon: 'hub', tone: 'blue', title: 'Hub report', rangeText, scopeText: scope, generatedAt });
 
     const segs = report.total === 0 ? [{ t: 'No issues in this range.' }] : [
-      { t: 'Hubs answered ' }, { t: fmtPct(o.responded.pct), b: true }, { t: ` of ${fmtN(report.total)} issues at some layer, with a median first reply of ` }, { t: hrs(o.medianResponseHours), b: true }, { t: '. Hub in-charges answered ' }, { t: fmtPct(o.layer1.pct), b: true }, { t: ' at Layer 1.' },
-      ...(slowest ? [{ t: ' ' }, { t: `${slowest.zone} is slowest`, b: true, color: C.warn }, { t: ` at ${hrs(slowest.medianResponseHours)}.` }] : []),
+      { t: 'Hubs answered ' }, { t: fmtPct(o.responded.pct), b: true }, { t: ` of ${fmtN(report.total)} issues at some layer, with an avg first reply of ` }, { t: hrs(o.avgResponseHours), b: true }, { t: '. Hub in-charges answered ' }, { t: fmtPct(o.layer1.pct), b: true }, { t: ' at Layer 1.' },
+      ...(slowest ? [{ t: ' ' }, { t: `${slowest.zone} is slowest`, b: true, color: C.warn }, { t: ` at ${hrs(slowest.avgResponseHours)}.` }] : []),
       ...(o.pending.count > 0 ? [{ t: ' ' }, { t: `${fmtN(o.pending.count)} issues are still pending`, b: true, color: C.bad }, { t: `${mostPending?.pending.count ? `, ${fmtN(mostPending.pending.count)} of them in ${mostPending.zone}` : ''}.` }] : []),
     ];
     y = summaryCard(ctx, y, segs);
 
     y = kpiRow(ctx, y, [
       { icon: 'escalation', tone: 'blue', label: 'Issues in range', value: fmtN(report.total), pct: 100, note: report.zones.map((z) => `${z.zone} ${fmtN(z.total)}`).join(' · ') },
-      { icon: 'resolved', tone: 'green', label: 'Answered', value: fmtPct(o.responded.pct), pct: o.responded.pct, note: `any layer · median ${hrs(o.medianResponseHours)}` },
-      { icon: 'hub', tone: 'blue', label: 'Layer 1', value: fmtPct(o.layer1.pct), pct: o.layer1.pct, note: `in-charge · median ${hrs(o.medianLayer1Hours)}` },
+      { icon: 'resolved', tone: 'green', label: 'Answered', value: fmtPct(o.responded.pct), pct: o.responded.pct, note: `any layer · avg ${hrs(o.avgResponseHours)}` },
+      { icon: 'hub', tone: 'blue', label: 'Layer 1', value: fmtPct(o.layer1.pct), pct: o.layer1.pct, note: `in-charge · avg ${hrs(o.avgLayer1Hours)}` },
       { icon: 'target', tone: 'green', label: 'Completed', value: fmtN(o.completed.count), pct: o.completed.pct, note: `${fmtPct(o.completed.pct)} · Ops Completed` },
       { icon: 'sla', tone: 'violet', label: 'Open', value: fmtN(o.open.count), pct: o.open.pct, note: `${fmtPct(o.open.pct)} · not Closed` },
       { icon: 'breach', tone: 'red', label: 'Pending', value: fmtN(o.pending.count), pct: o.pending.pct, note: `${fmtPct(o.pending.pct)} · Pending + Critical`, alert: o.pending.count > 0 },
@@ -407,7 +407,7 @@ export function hubReportPng({ report, zone, league, layerScoped = [], rescScope
         txt(ctx, 'Answered (any layer)', x + 16, y + 66, { size: 12, weight: 650, color: C.mut, max: w - 32 - 70 });
         txt(ctx, fmtPct(z.responded.pct), x + w - 16, y + 70, { size: 24, weight: 800, align: 'right' });
         bar(ctx, x + 16, y + 80, w - 32, 7, z.responded.pct, ZONE_LOOK[z.zone]?.color || TONE.slate);
-        const cols = [['Median', hrs(z.medianResponseHours)], ['Average', hrs(z.avgResponseHours)], ['Layer 1', fmtPct(z.layer1.pct)], ['Open', fmtN(z.open.count)]];
+        const cols = [['Avg reply', hrs(z.avgResponseHours)], ['Layer 1 avg', hrs(z.avgLayer1Hours)], ['Layer 1', fmtPct(z.layer1.pct)], ['Open', fmtN(z.open.count)]];
         const cw = (w - 32) / cols.length;
         cols.forEach(([label, value], j) => {
           const cx = x + 16 + j * cw;
@@ -427,19 +427,19 @@ export function hubReportPng({ report, zone, league, layerScoped = [], rescScope
     // Fastest / slowest hubs
     const top = league.top.slice(0, LIST_MAX);
     const bottom = league.bottom.slice(0, LIST_MAX);
-    const max = Math.max(...top.map((h) => h.medianResponseHours || 0), ...bottom.map((h) => h.medianResponseHours || 0), 0.1);
+    const max = Math.max(...top.map((h) => h.avgResponseHours || 0), ...bottom.map((h) => h.avgResponseHours || 0), 0.1);
     const zoneSub = zone === 'All Zones' ? '' : ` · ${zone}`;
     const rankSide = (title, icon, tone, list, good) => ({
-      head: { icon, tone, title, sub: `Median first reply · ${league.minVolume}+ issues${zoneSub}` },
+      head: { icon, tone, title, sub: `Avg first reply · ${league.minVolume}+ issues${zoneSub}` },
       height: () => 68 + Math.max(1, list.length) * 42 + 14,
       draw: (x, yy, w) => {
         if (!list.length) { emptyNote(ctx, `No hub has ${league.minVolume}+ issues with an answer here.`, x, yy, w); return; }
         rankRows(ctx, list.map((h, i) => ({
           name: h.hub,
           sub: `${h.zone || '—'} · ${fmtN(h.total)} · ${fmtPct(h.responded.pct)} answered · L1 ${fmtPct(h.layer1.pct)}`,
-          value: hrs(h.medianResponseHours),
+          value: hrs(h.avgResponseHours),
           valueColor: good ? C.ink : C.bad,
-          pct: ((h.medianResponseHours || 0) / max) * 100,
+          pct: ((h.avgResponseHours || 0) / max) * 100,
           barColor: good ? C.goodBar : C.badBar,
           posBg: good ? (i < 3 ? '#FFF1B8' : '#E3F6EC') : '#FDE6E1',
           posColor: good ? (i < 3 ? '#8A6400' : C.good) : C.bad,
@@ -505,7 +505,7 @@ export function hubReportPng({ report, zone, league, layerScoped = [], rescScope
       });
     });
 
-    return footer(ctx, y, 'CarryBee Issue Escalation Tracker · Hub report', 'First reply = raised → first layer answer · median = middle value · archived issues left out');
+    return footer(ctx, y, 'CarryBee Issue Escalation Tracker · Hub report', 'First reply = raised → first layer answer · Avg = average of timed issues · archived issues left out');
   });
 }
 
@@ -518,23 +518,23 @@ export function opsKamReportPng({ report, league, sourceLabel, rangeText, genera
     const counts = (s) => ({ ...s.detail, resolved: s.resolved ?? 0, notResolved: s.notResolved ?? 0 });
     const st = counts(o);
     const zoneCards = [...report.zones, { zone: 'All', ...report.overall }];
-    const slowZone = [...report.zones].filter((z) => z.medianPickMins != null).sort((a, b) => b.medianPickMins - a.medianPickMins)[0];
+    const slowZone = [...report.zones].filter((z) => z.avgPickMins != null).sort((a, b) => b.avgPickMins - a.avgPickMins)[0];
     const allSources = sourceLabel === 'All sources';
 
     let y = pageHeader(ctx, 28, { icon: 'kam', tone: 'amber', title: 'Ops-KAM report', rangeText, scopeText: allSources ? 'All sources (HUB, IR, Central Sort, TNL)' : `Source: ${sourceLabel}`, generatedAt });
 
     const segs = report.total === 0 ? [{ t: `No ops issues in this range${allSources ? '' : ` for ${sourceLabel}`}.` }] : [
-      { t: 'KAMs picked ' }, { t: fmtPct(o.picked.pct), b: true }, { t: ` of ${fmtN(o.due)} ${allSources ? '' : `${sourceLabel} `}issues due, with a median pick of ` }, { t: mins(o.medianPickMins), b: true },
-      ...(o.medianPickMins == null ? [] : o.medianPickMins <= PICK_WINDOW_MIN ? [{ t: ` (inside the ${PICK_WINDOW_MIN}-minute target)` }] : [{ t: ' (' }, { t: `over the ${PICK_WINDOW_MIN}-minute target`, b: true, color: C.bad }, { t: ')' }]),
+      { t: 'KAMs picked ' }, { t: fmtPct(o.picked.pct), b: true }, { t: ` of ${fmtN(o.due)} ${allSources ? '' : `${sourceLabel} `}issues due, with an avg pick of ` }, { t: mins(o.avgPickMins), b: true },
+      ...(o.avgPickMins == null ? [] : o.avgPickMins <= PICK_WINDOW_MIN ? [{ t: ` (inside the ${PICK_WINDOW_MIN}-minute target)` }] : [{ t: ' (' }, { t: `over the ${PICK_WINDOW_MIN}-minute target`, b: true, color: C.bad }, { t: ')' }]),
       { t: '. ' }, { t: fmtPct(o.closed.pct), b: true }, { t: ' are closed.' },
-      ...(st.raised > 0 ? [{ t: ' ' }, { t: `${fmtN(st.raised)} still wait to be picked`, b: true, color: C.bad }, { t: `${slowZone && report.zones.length > 1 ? `; ${slowZone.zone} picks slowest at ${mins(slowZone.medianPickMins)}` : ''}.` }] : []),
+      ...(st.raised > 0 ? [{ t: ' ' }, { t: `${fmtN(st.raised)} still wait to be picked`, b: true, color: C.bad }, { t: `${slowZone && report.zones.length > 1 ? `; ${slowZone.zone} picks slowest at ${mins(slowZone.avgPickMins)}` : ''}.` }] : []),
     ];
     if (report.noKam > 0) segs.push({ t: ` ${fmtN(report.noKam)} ${report.noKam === 1 ? 'issue' : 'issues'} with no KAM ${report.noKam === 1 ? 'is' : 'are'} left out.` });
     y = summaryCard(ctx, y, segs);
 
     y = kpiRow(ctx, y, [
       { icon: 'escalation', tone: 'amber', label: 'Issues raised', value: fmtN(report.total), pct: 100, note: report.zones.map((z) => `${z.zone} ${fmtN(z.total)}`).join(' · ') },
-      { icon: 'pick', tone: 'blue', label: 'Picked', value: fmtPct(o.picked.pct), pct: o.picked.pct, note: `${fmtN(o.picked.count)} · median ${mins(o.medianPickMins)}` },
+      { icon: 'pick', tone: 'blue', label: 'Picked', value: fmtPct(o.picked.pct), pct: o.picked.pct, note: `${fmtN(o.picked.count)} · avg ${mins(o.avgPickMins)}` },
       { icon: 'resolved', tone: 'green', label: 'Closed', value: fmtPct(o.closed.pct), pct: o.closed.pct, note: `${fmtN(st.resolved)} resolved · ${fmtN(st.notResolved)} not` },
       { icon: 'feedback', tone: 'violet', label: 'Feedback given', value: fmtPct(o.coverage.feedback.pct), pct: o.coverage.feedback.pct, note: `${fmtN(o.coverage.feedback.given)} of ${fmtN(o.coverage.eligible)} picked` },
       { icon: 'breach', tone: 'red', label: 'Waiting to pick', value: fmtN(st.raised), pct: report.total ? (st.raised / report.total) * 100 : 0, note: 'Raised, not picked yet', alert: st.raised > 0 },
@@ -566,8 +566,8 @@ export function opsKamReportPng({ report, league, sourceLabel, rangeText, genera
         const pw = zonePill(ctx, z.zone, x + 16, y + 16);
         const kw = txt(ctx, `${fmtPct(z.picked.pct)} picked`, x + w - 16, y + 32, { size: 12, weight: 700, color: C.ink2, align: 'right' });
         txt(ctx, `${fmtN(z.total)} issues`, x + 16 + pw + 8, y + 32, { size: 12, color: C.mut, max: w - 32 - pw - 16 - kw });
-        target(x, y + 50, w, { label: 'Median pick', sub: `target ${PICK_WINDOW_MIN} min`, value: mins(z.medianPickMins), ok: z.medianPickMins == null ? null : z.medianPickMins <= PICK_WINDOW_MIN, pct: z.pickOnTime?.pct, note: `${fmtPct(z.pickOnTime?.pct)} inside ${PICK_WINDOW_MIN} min · avg ${mins(z.avgPickMins)}` });
-        target(x, y + 126, w, { label: 'Median close', sub: `target ${RESOLVE_WINDOW_H} h`, value: hrs(z.medianCloseHours), ok: z.medianCloseHours == null ? null : z.medianCloseHours <= RESOLVE_WINDOW_H, pct: z.closeOnTime?.pct, note: `${fmtPct(z.closeOnTime?.pct)} inside ${RESOLVE_WINDOW_H} h · avg ${hrs(z.avgCloseHours)}` });
+        target(x, y + 50, w, { label: 'Avg pick', sub: `target ${PICK_WINDOW_MIN} min`, value: mins(z.avgPickMins), ok: z.avgPickMins == null ? null : z.avgPickMins <= PICK_WINDOW_MIN, pct: z.pickOnTime?.pct, note: `${fmtPct(z.pickOnTime?.pct)} inside ${PICK_WINDOW_MIN} min` });
+        target(x, y + 126, w, { label: 'Avg close', sub: `target ${RESOLVE_WINDOW_H} h`, value: hrs(z.avgCloseHours), ok: z.avgCloseHours == null ? null : z.avgCloseHours <= RESOLVE_WINDOW_H, pct: z.closeOnTime?.pct, note: `${fmtPct(z.closeOnTime?.pct)} inside ${RESOLVE_WINDOW_H} h` });
         rich(ctx, [
           { t: 'Open ' }, { t: fmtN(z.open.count), b: true }, { t: ': ' },
           { t: fmtN(zs.raised), b: true, color: C.warn }, { t: ' to pick · ' },
@@ -620,24 +620,24 @@ export function opsKamReportPng({ report, league, sourceLabel, rangeText, genera
     // Fastest / slowest KAMs
     const top = league.top.slice(0, LIST_MAX);
     const bottom = league.bottom.slice(0, LIST_MAX);
-    const max = Math.max(PICK_WINDOW_MIN * 1.25, ...top.map((k) => k.medianPickMins || 0), ...bottom.map((k) => k.medianPickMins || 0));
+    const max = Math.max(PICK_WINDOW_MIN * 1.25, ...top.map((k) => k.avgPickMins || 0), ...bottom.map((k) => k.avgPickMins || 0));
     const kamSide = (title, icon, tone, list) => ({
-      head: { icon, tone, title, sub: `Median time to pick · ${league.minVolume}+ issues · line = ${PICK_WINDOW_MIN} min` },
+      head: { icon, tone, title, sub: `Avg time to pick · ${league.minVolume}+ issues · line = ${PICK_WINDOW_MIN} min` },
       height: () => 68 + Math.max(1, list.length) * 42 + 14,
       draw: (x, yy, w) => {
         if (!list.length) { emptyNote(ctx, `No KAM has ${league.minVolume}+ picked issues here.`, x, yy, w); return; }
         rankRows(ctx, list.map((k) => {
-          const ok = k.medianPickMins != null && k.medianPickMins <= PICK_WINDOW_MIN;
+          const ok = k.avgPickMins != null && k.avgPickMins <= PICK_WINDOW_MIN;
           return {
             avatar: initials(k.kam), name: k.kam, sub: `${fmtN(k.total)} issues · ${fmtPct(k.picked.pct)} picked`,
-            value: mins(k.medianPickMins), valueColor: ok ? C.good : C.bad,
-            pct: ((k.medianPickMins || 0) / max) * 100, barColor: ok ? C.goodBar : C.badBar, mark: (PICK_WINDOW_MIN / max) * 100,
+            value: mins(k.avgPickMins), valueColor: ok ? C.good : C.bad,
+            pct: ((k.avgPickMins || 0) / max) * 100, barColor: ok ? C.goodBar : C.badBar, mark: (PICK_WINDOW_MIN / max) * 100,
           };
         }), x, yy, w);
       },
     });
     y = twoCards(ctx, y, kamSide(`Fastest KAMs · top ${LIST_MAX}`, 'resolved', 'green', top), kamSide(`Slowest KAMs · top ${LIST_MAX}`, 'sla', 'red', bottom));
 
-    return footer(ctx, y, 'CarryBee Issue Escalation Tracker · Ops-KAM report', `Pick target ${PICK_WINDOW_MIN} min · close target ${RESOLVE_WINDOW_H} h · median = middle value`);
+    return footer(ctx, y, 'CarryBee Issue Escalation Tracker · Ops-KAM report', `Pick target ${PICK_WINDOW_MIN} min · close target ${RESOLVE_WINDOW_H} h · Avg = average of timed issues`);
   });
 }

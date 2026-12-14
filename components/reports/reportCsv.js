@@ -11,8 +11,8 @@ export function csvCell(v) {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
-// One plain-language definition of "median", reused by both reports' methodology blocks.
-export const MEDIAN_DEF = 'the middle value when the times are sorted — half the issues were faster, half slower. Unlike the average (mean), a single extreme value barely moves it.';
+// One plain-language definition of "Avg", reused by both reports' methodology blocks.
+export const AVG_DEF = 'the average: all the times added up and divided by the number of issues timed.';
 
 // CSV export mirrors the on-screen .hr report section-for-section, in the same order:
 // meta → KPI summary → zone summary → chart data → top/bottom hubs → KAM feedback →
@@ -32,19 +32,19 @@ export function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped 
   push('Metric', 'Value', 'Detail');
   push('Issues in range', report.total, report.range ? `${report.range.from} → ${report.range.to}` : 'all time');
   push('Answered (any layer)', npCsv(report.overall.responded),
-    `avg ${report.overall.avgResponseHours ?? ''}h · median ${report.overall.medianResponseHours ?? ''}h`);
+    `avg ${report.overall.avgResponseHours ?? ''}h`);
   push('Hub in-charge (Layer 1)', npCsv(report.overall.layer1),
-    `avg ${report.overall.avgLayer1Hours ?? ''}h · median ${report.overall.medianLayer1Hours ?? ''}h`);
+    `avg ${report.overall.avgLayer1Hours ?? ''}h`);
   push('Open', npCsv(report.overall.open), 'issue not Closed');
   push('Completed', npCsv(report.overall.completed), 'ops_status Completed');
   push('Pending', npCsv(report.overall.pending), 'Pending + Critical');
   push('');
   push('Zone-wise summary (zone cards on screen)');
-  push('Zone', 'Issues', 'Answered, any layer (%)', 'Answered (any layer)', 'Avg response (h)', 'Median response (h)',
-    'Layer 1 answered', 'Avg Layer 1 response (h)', 'Median Layer 1 response (h)', 'Open', 'Closed', 'Completed', 'In progress', 'Pending');
+  push('Zone', 'Issues', 'Answered, any layer (%)', 'Answered (any layer)', 'Avg response (h)',
+    'Layer 1 answered', 'Avg Layer 1 response (h)', 'Open', 'Closed', 'Completed', 'In progress', 'Pending');
   for (const z of zoneCards) {
-    push(z.zone, z.total, z.responded.pct ?? '', npCsv(z.responded), z.avgResponseHours ?? '', z.medianResponseHours ?? '',
-      npCsv(z.layer1), z.avgLayer1Hours ?? '', z.medianLayer1Hours ?? '',
+    push(z.zone, z.total, z.responded.pct ?? '', npCsv(z.responded), z.avgResponseHours ?? '',
+      npCsv(z.layer1), z.avgLayer1Hours ?? '',
       npCsv(z.open), npCsv(z.closed), npCsv(z.completed), npCsv(z.inProgress), npCsv(z.pending));
   }
   push('');
@@ -58,16 +58,16 @@ export function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped 
   push('In progress', report.overall.inProgress.count, report.overall.inProgress.pct ?? '');
   push('Pending', report.overall.pending.count, report.overall.pending.pct ?? '');
   push('');
-  push('Top / bottom hubs by median first response');
-  push(`Top 10 best performing hubs (median first response, ${league.minVolume}+ issues)`);
-  push('Rank', 'Hub', 'Zone', 'Issues', 'Answered (any layer)', 'Layer 1 answered', 'Avg response (h)', 'Median response (h)', 'Completed');
+  push('Top / bottom hubs by avg first response');
+  push(`Top 10 best performing hubs (avg first response, ${league.minVolume}+ issues)`);
+  push('Rank', 'Hub', 'Zone', 'Issues', 'Answered (any layer)', 'Layer 1 answered', 'Avg response (h)', 'Completed');
   league.top.forEach((h, i) => push(i + 1, h.hub, h.zone || '', h.total, npCsv(h.responded), npCsv(h.layer1),
-    h.avgResponseHours ?? '', h.medianResponseHours ?? '', npCsv(h.completed)));
+    h.avgResponseHours ?? '', npCsv(h.completed)));
   push('');
-  push(`Top 10 worst performing hubs (median first response, ${league.minVolume}+ issues)`);
-  push('Rank', 'Hub', 'Zone', 'Issues', 'Answered (any layer)', 'Layer 1 answered', 'Avg response (h)', 'Median response (h)', 'Completed');
+  push(`Top 10 worst performing hubs (avg first response, ${league.minVolume}+ issues)`);
+  push('Rank', 'Hub', 'Zone', 'Issues', 'Answered (any layer)', 'Layer 1 answered', 'Avg response (h)', 'Completed');
   league.bottom.forEach((h, i) => push(i + 1, h.hub, h.zone || '', h.total, npCsv(h.responded), npCsv(h.layer1),
-    h.avgResponseHours ?? '', h.medianResponseHours ?? '', npCsv(h.completed)));
+    h.avgResponseHours ?? '', npCsv(h.completed)));
   push('');
   push('KAM feedback-wise data');
   push('Feedback status', 'ISD', 'CTG', 'OSD', 'All');
@@ -85,18 +85,18 @@ export function buildHubReportCsv(report, zone, hubsScoped, league, layerScoped 
   for (const h of rescScoped) push(h.hub, h.zone || '', h.total, npCsv(h.reescalated));
   push('');
   push('Hub scorecard');
-  push('Hub', 'Zone', 'Division', 'Issues', 'Answered (any layer)', 'Avg response (h)', 'Median response (h)',
-    'Layer 1 answered', 'Median Layer 1 response (h)', 'Open', 'Completed', 'In progress', 'Pending');
+  push('Hub', 'Zone', 'Division', 'Issues', 'Answered (any layer)', 'Avg response (h)',
+    'Layer 1 answered', 'Avg Layer 1 response (h)', 'Open', 'Completed', 'In progress', 'Pending');
   for (const h of hubsScoped) {
     push(h.hub, h.zone || '', h.division || '', h.total, npCsv(h.responded),
-      h.avgResponseHours ?? '', h.medianResponseHours ?? '', npCsv(h.layer1), h.medianLayer1Hours ?? '',
+      h.avgResponseHours ?? '', npCsv(h.layer1), h.avgLayer1Hours ?? '',
       npCsv(h.open), npCsv(h.completed), npCsv(h.inProgress), npCsv(h.pending));
   }
   push('');
   push('How this report is computed');
   push('Term', 'Definition');
   push('Response time', 'submitted → first answer at any layer (issue_response_datetime)');
-  push('Median', MEDIAN_DEF);
+  push('Avg', AVG_DEF);
   push('Answered (any layer)', 'has a parseable first-response timestamp and a saved answer in Layer 1, 2 or 3; a reply typed and then deleted does not count');
   push('Layer 1 answered', 'the hub in-charge answered: layer1_response holds text; Layer 1 response time = submitted → layer1_response_time');
   push('Open', 'issue_status ≠ Closed — Reopened counts as open');
@@ -121,12 +121,12 @@ export function buildOpsKamReportCsv(report, kams, league, sourceLabel = 'HUB ·
   push('Left out', `${report.noKam || 0} issues with no KAM (no KAM can see them to pick)`);
   push('');
   push('Zone-wise summary');
-  push('Zone', 'Issues', 'Picked', 'Avg pick (min)', 'Median pick (min)', 'Closed', 'Open',
-    'Raised (open)', 'Picked (open)', 'In progress (open)', 'Avg close (h)', 'Median close (h)');
+  push('Zone', 'Issues', 'Picked', 'Avg pick (min)', 'Closed', 'Open',
+    'Raised (open)', 'Picked (open)', 'In progress (open)', 'Avg close (h)');
   for (const z of [...report.zones, { zone: 'All', ...report.overall }]) {
-    push(z.zone, z.total, npCsv(z.picked), z.avgPickMins ?? '', z.medianPickMins ?? '',
+    push(z.zone, z.total, npCsv(z.picked), z.avgPickMins ?? '',
       npCsv(z.closed), npCsv(z.open), z.detail.raised, z.detail.picked, z.detail.inProgress,
-      z.avgCloseHours ?? '', z.medianCloseHours ?? '');
+      z.avgCloseHours ?? '');
   }
   push('');
   push('Validation (count · percentage of issues in scope)');
@@ -142,26 +142,26 @@ export function buildOpsKamReportCsv(report, kams, league, sourceLabel = 'HUB ·
     push(z.zone, z.coverage.eligible, covCsv(z.coverage.feedback), covCsv(z.coverage.validation));
   }
   push('');
-  push(`Top 10 best KAMs (median time-to-pick, ${league.minVolume}+ issues)`);
-  push('Rank', 'KAM', 'Issues', 'Picked', 'Avg pick (min)', 'Median pick (min)', 'Closed', 'Feedback coverage', 'Validation coverage');
-  league.top.forEach((k, i) => push(i + 1, k.kam, k.total, npCsv(k.picked), k.avgPickMins ?? '', k.medianPickMins ?? '',
+  push(`Top 10 best KAMs (avg time-to-pick, ${league.minVolume}+ issues)`);
+  push('Rank', 'KAM', 'Issues', 'Picked', 'Avg pick (min)', 'Closed', 'Feedback coverage', 'Validation coverage');
+  league.top.forEach((k, i) => push(i + 1, k.kam, k.total, npCsv(k.picked), k.avgPickMins ?? '',
     npCsv(k.closed), covCsv(k.coverage.feedback), covCsv(k.coverage.validation)));
   push('');
-  push(`Top 10 worst KAMs (median time-to-pick, ${league.minVolume}+ issues)`);
-  push('Rank', 'KAM', 'Issues', 'Picked', 'Avg pick (min)', 'Median pick (min)', 'Closed', 'Feedback coverage', 'Validation coverage');
-  league.bottom.forEach((k, i) => push(i + 1, k.kam, k.total, npCsv(k.picked), k.avgPickMins ?? '', k.medianPickMins ?? '',
+  push(`Top 10 worst KAMs (avg time-to-pick, ${league.minVolume}+ issues)`);
+  push('Rank', 'KAM', 'Issues', 'Picked', 'Avg pick (min)', 'Closed', 'Feedback coverage', 'Validation coverage');
+  league.bottom.forEach((k, i) => push(i + 1, k.kam, k.total, npCsv(k.picked), k.avgPickMins ?? '',
     npCsv(k.closed), covCsv(k.coverage.feedback), covCsv(k.coverage.validation)));
   push('');
   push('KAM scorecard');
-  push('KAM', 'Issues', 'Picked', 'Avg pick (min)', 'Median pick (min)', 'Closed', 'Avg close (h)', 'Median close (h)', 'Open', 'Feedback coverage', 'Validation coverage');
+  push('KAM', 'Issues', 'Picked', 'Avg pick (min)', 'Closed', 'Avg close (h)', 'Open', 'Feedback coverage', 'Validation coverage');
   for (const k of kams) {
-    push(k.kam, k.total, npCsv(k.picked), k.avgPickMins ?? '', k.medianPickMins ?? '',
-      npCsv(k.closed), k.avgCloseHours ?? '', k.medianCloseHours ?? '', npCsv(k.open),
+    push(k.kam, k.total, npCsv(k.picked), k.avgPickMins ?? '',
+      npCsv(k.closed), k.avgCloseHours ?? '', npCsv(k.open),
       covCsv(k.coverage.feedback), covCsv(k.coverage.validation));
   }
   push('');
   push('How this report is computed');
   push('Term', 'Definition');
-  push('Median', MEDIAN_DEF);
+  push('Avg', AVG_DEF);
   return L.map((row) => row.map(csvCell).join(',')).join('\n');
 }

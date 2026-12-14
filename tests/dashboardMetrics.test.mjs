@@ -59,13 +59,13 @@ test('metrics 3 and 4: hub avg response and avg completion hours', () => {
   assert.equal(h.completed, 1);
 });
 
-test('metrics 5 and 6: hub league ranks by median response with a volume floor', () => {
+test('metrics 5 and 6: hub league ranks by avg response with a volume floor', () => {
   const mk = (hub, n, respH) => Array.from({ length: n }, (_, i) => ({
     ...base,
     issue_id: `${hub}-${i}`,
     concern_hub: hub,
     email: `e${i}@x`,
-    issue_response_datetime: iso(T0 + respH * 3600e3 + i * 60000), // 1-minute jitter keeps medians distinct
+    issue_response_datetime: iso(T0 + respH * 3600e3 + i * 60000), // 1-minute jitter keeps times distinct
   }));
   const rows = [
     ...mk('Fast', 5, 1),
@@ -78,7 +78,7 @@ test('metrics 5 and 6: hub league ranks by median response with a volume floor',
   assert.equal(r.hubLeague.qualified, 3);
   assert.deepEqual(r.hubLeague.top.map((h) => h.hub), ['Fast', 'Mid', 'Slow']);
   assert.deepEqual(r.hubLeague.bottom.map((h) => h.hub), ['Slow', 'Mid', 'Fast']);
-  assert.equal(r.hubLeague.top[0].medianResponseHours, 1); // Fast ~1h (jitter rounds away)
+  assert.equal(r.hubLeague.top[0].avgResponseHours, 1); // Fast ~1h (jitter rounds away)
   for (const side of ['top', 'bottom']) {
     assert.ok(!r.hubLeague[side].some((h) => h.hub === 'Tiny'), 'under-volume hub is excluded');
     assert.ok(r.hubLeague[side].every((h) => h.total >= HUB_LEAGUE_MIN));
@@ -127,7 +127,7 @@ test('cohort response/completion averages and the CM leaderboard are safe', () =
   assert.equal(cm.total, 3);
   assert.equal(cm.open, 1);
   assert.equal(cm.resolved, 2);
-  assert.equal(cm.medianResponseHours, 4);
+  assert.equal(cm.avgResponseHours, 4);
   assert.equal(cm.avgCompletionHours, 18);
   assert.equal(r.cms.every((c) => c.email === 'cm@x'), true);
 });
@@ -149,7 +149,7 @@ test('missing or inverted timestamps stay out of the averages', () => {
   assert.equal(h.completed, 1);
   assert.equal(h.avgCompletionHours, 5);
   const kam = r.kams.find((k) => k.email === 'a@x');
-  assert.equal(kam.medianResponseHours, null); // only an inverted pair -> no median
+  assert.equal(kam.avgResponseHours, null); // only an inverted pair -> no average
 });
 
 test('dashboard page is wired to the segment switcher and the revamp panels', () => {

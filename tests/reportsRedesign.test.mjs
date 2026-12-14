@@ -51,6 +51,40 @@ test('Hub report: every hub name and each "Where answers stop" cell opens the hu
   }
 });
 
+test('Hub report: hub-wise issues CSV for Operations, from the report and from one hub', () => {
+  const hub = read('components/reports/HubReportPanel.js');
+  assert.match(hub, /Hub-wise issues CSV/);
+  assert.match(hub, /new URLSearchParams\(\{ zone \}\)/);
+  assert.match(hub, /downloadFrom\(`\/api\/admin\/hub-report\/issues\?\$\{qs\}`/);
+  const drawer = read('components/reports/HubDetailDrawer.js');
+  assert.match(drawer, /downloadFrom\(`\/api\/admin\/hub-report\/issues\?\$\{qs\}`/);
+  assert.match(drawer, /new URLSearchParams\(\{ hub: drill\.hub \}\)/);
+  // The CSV builder is server-only: built in the route, never shipped to the browser.
+  assert.doesNotMatch(hub + drawer, /buildHubIssuesCsv|hubDetail/);
+  const route = read('app/api/admin/hub-report/issues/route.js');
+  assert.match(route, /requireRole\(auth\.user, \['admin'\]\)/);
+  assert.match(route, /\.eq\('is_archived', false\)/);
+  assert.match(route, /hub === UNSPECIFIED_HUB \? q\.is\('concern_hub', null\) : q\.eq\('concern_hub', hub\)/);
+  assert.match(route, /'Content-Type': 'text\/csv; charset=utf-8'/);
+  assert.match(route, /'Content-Disposition': `attachment; filename="\$\{name\}"`/);
+  assert.match(route, /buildHubIssuesCsv\(/);
+  for (const c of ['issue_id', 'issue_details', 'consignment_id', 'layer1_response', 'layer3_response_time', 'final_response']) {
+    assert.match(route, new RegExp(`COLS = '[^']*\\b${c}\\b`), c);
+  }
+});
+
+test('tracker screens, exports and the email say Avg, never median', () => {
+  const files = [
+    'components/reports/HubReportPanel.js', 'components/reports/HubDetailDrawer.js', 'components/reports/OpsKamReportPanel.js',
+    'components/reports/reportCsv.js', 'components/reports/reportPng.js', 'lib/autoReportEmail.mjs',
+    'app/analytics/page.js', 'app/hubs/page.js', 'components/analytics/DashboardRevamp.js', 'components/analytics/AnalyticsKit.js',
+    'components/IrAnalytics.js', 'components/KamInsights.js', 'components/OpsKamSourceAnalytics.js',
+    'lib/hubReport.mjs', 'lib/opsKamReport.mjs', 'lib/analytics.js', 'lib/analyticsRules.js',
+    'lib/irAnalytics.mjs', 'lib/opsKamAnalytics.mjs', 'lib/opsSourceAnalytics.mjs',
+  ];
+  for (const f of files) assert.doesNotMatch(read(f), /median/i, f);
+});
+
 test('Ops-KAM report sends the source filter and keeps ranking and CSV', () => {
   const ops = read('components/reports/OpsKamReportPanel.js');
   assert.match(ops, /\/api\/admin\/ops-kam-report/);
