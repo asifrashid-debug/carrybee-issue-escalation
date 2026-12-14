@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildHubReport, feedbackBreakdown, filterHubsByZone, hubRows, layerNoResponseRows,
-  rankHubs, reescalatedRows, scopeStats,
+  rankHubs, reescalatedRows, scopeStats, UNSPECIFIED_HUB,
 } from '../lib/hubReport.mjs';
+import { buildHubDetail } from '../lib/hubDetail.mjs';
 
 const H = 3600e3;
 const T0 = Date.parse('2026-11-20T06:00:00.000Z'); // 12:00 Dhaka
@@ -281,4 +282,67 @@ test('rankHubs caps both lists at 10 and filterHubsByZone scopes hub tables', ()
   assert.ok(isd.length > 0 && isd.every((h) => h.zone === 'ISD'));
   assert.equal(filterHubsByZone(hubs, 'All Zones').length, 14);
   assert.equal(filterHubsByZone(hubs, null).length, 14);
+});
+
+// ---- Hub drill-down (buildHubDetail) ----
+test('hub detail: per-layer answered / no-answer counts match the "Where answers stop" row', () => {
+  const rows = [
+    row({ issue_id: 'ESC-1', layer1_response: 'on it', layer1_response_time: at(1), issue_response_datetime: at(1) }),
+    row({ issue_id: 'ESC-2', layer1_response: 'x', layer2_response: 'y', layer2_response_time: at(3), issue_response_datetime: at(2) }),
+    row({ issue_id: 'ESC-3', layer3_response: '  done ', layer3_response_time: at(5), issue_response_datetime: at(5) }),
+    row({ issue_id: 'ESC-4', layer1_response: '   ' }),
+  ];
+  const d = buildHubDetail({ rows, hub: 'Hub A' });
+  const stop = layerNoResponseRows(rows)[0];
+  for (const k of ['layer1', 'layer2', 'layer3']) {
+    assert.deepEqual(d.answers[k].noAnswer, stop[k]);
+    assert.equal(d.answers[k].answered.count + d.answers[k].noAnswer.count, 4);
+  }
+  assert.equal(d.answers.layer1.answered.count, 2);
+  assert.equal(d.answers.layer2.answered.count, 1);
+  assert.equal(d.answers.layer3.answered.count, 1);
+  assert.deepEqual(d.depth.map((x) => x.count), [1, 2, 1, 0]);
+  assert.equal(d.stats.responded.count, 3);
+  assert.equal(d.total, 4);
+});
+
+test('hub detail: issues newest first with trimmed layer answers, times and first reply', () => {
+  const rows = [
+    row({ issue_id: 'ESC-1', submitted_at: at(0), layer1_response: ' ok ', layer1_response_time: at(2), issue_response_datetime: at(2) }),
+    row({ issue_id: 'ESC-2', submitted_at: at(10), merchant_name: 'Shop', consignment_id: 'CB1', issue_details: 'parcel late', times_issue_escalated: 1 }),
+    row({ issue_id: 'ESC-3', submitted_at: at(5), layer2_response: 'typed', layer2_response_time: 'garbage', issue_response_datetime: null }),
+  ];
+  const d = buildHubDetail({ rows, hub: 'Hub A' });
+  assert.deepEqual(d.issues.map((i) => i.id), ['ESC-2', 'ESC-3', 'ESC-1']);
+  const [i2, i3, i1] = d.issues;
+  assert.equal(i2.merchant, 'Shop');
+  assert.equal(i2.consignment, 'CB1');
+  assert.equal(i2.details, 'parcel late');
+  assert.equal(i2.reescalated, true);
+  assert.equal(i2.answeredLayers, 0);
+  assert.equal(i2.firstReplyHours, null);
+  assert.deepEqual(i1.layers[0], { n: 1, text: 'ok', at: at(2), hours: 2 });
+  assert.equal(i1.firstReplyHours, 2);
+  assert.equal(i3.layers[1].text, 'typed');
+  assert.equal(i3.layers[1].at, null); // a bad time is not shown
+  assert.equal(i3.firstReplyHours, null);
+  assert.equal(d.reescalated.count, 1);
+});
+
+test('hub detail: hub_master meta wins, rows fill the gaps, empty hub is safe', () => {
+  const d = buildHubDetail({ rows: [row()], hub: 'Hub A', hubInfo: [{ hub_name: 'Hub A', zone: 'OSD', division: 'Khulna', regional_lead: null }], range: { from: '2026-11-01', to: '2026-11-30' } });
+  assert.equal(d.zone, 'OSD');
+  assert.equal(d.division, 'Khulna');
+  assert.equal(d.regionalLead, 'Lead A');
+  assert.deepEqual(d.range, { from: '2026-11-01', to: '2026-11-30' });
+  const e = buildHubDetail({ rows: [], hub: 'Nowhere' });
+  assert.equal(e.total, 0);
+  assert.equal(e.answers.layer1.noAnswer.count, 0);
+  assert.equal(e.answers.layer1.noAnswer.pct, null);
+  assert.deepEqual(e.issues, []);
+});
+
+test('hub detail: issues with no hub group under the Unspecified name', () => {
+  assert.equal(UNSPECIFIED_HUB, 'Unspecified');
+  assert.equal(hubRows([row({ concern_hub: null })])[0].hub, UNSPECIFIED_HUB);
 });

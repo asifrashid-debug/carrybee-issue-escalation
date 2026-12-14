@@ -4,8 +4,9 @@ import { gzipSync } from 'node:zlib';
 
 const ROOT = path.resolve('.next/static/chunks');
 const KiB = 1024;
-// Raised from 1600 to 1620 KiB for the Ops-KAM table, date filter and office-hour SLAs (PR #125).
-const TOTAL_RAW_LIMIT = Number(process.env.BUNDLE_RAW_LIMIT_KIB || 1620) * KiB;
+// Raised from 1600 to 1620 KiB for the Ops-KAM table, date filter and office-hour SLAs (PR #125),
+// then to 1640 KiB for the Hub report drill-down (main was 1613.1 KiB; the drill-down adds about 8 KiB).
+const TOTAL_RAW_LIMIT = Number(process.env.BUNDLE_RAW_LIMIT_KIB || 1640) * KiB;
 const TOTAL_GZIP_LIMIT = Number(process.env.BUNDLE_GZIP_LIMIT_KIB || 500) * KiB;
 const CHUNK_RAW_LIMIT = Number(process.env.BUNDLE_CHUNK_LIMIT_KIB || 300) * KiB;
 

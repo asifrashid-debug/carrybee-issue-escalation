@@ -26,6 +26,31 @@ test('Hub report keeps its endpoint, zone scoping, ranking and CSV', () => {
   assert.match(hub, /buildHubReportCsv\(report, zone, hubsScoped, league, layerScoped, rescScoped\)/);
 });
 
+test('Hub report: every hub name and each "Where answers stop" cell opens the hub drill-down', () => {
+  const hub = read('components/reports/HubReportPanel.js');
+  // Hub names in the fastest/slowest lists, re-escalated list, "Where answers stop" and the scorecard.
+  assert.equal((hub.match(/<HubLink hub=\{h\.hub\} onOpen=\{setDrill\} \/>/g) || []).length, 4);
+  assert.doesNotMatch(hub, /<b>\{h\.hub\}<\/b>/);
+  // A layer cell opens the drawer filtered to issues with no answer at that layer.
+  assert.match(hub, /onClick=\{\(\) => setDrill\(\{ hub: h\.hub, filter: `l\$\{n \+ 1\}` \}\)\}/);
+  assert.match(hub, /<HubDetailDrawer[\s\S]*range=\{range\}/);
+  const drawer = read('components/reports/HubDetailDrawer.js');
+  assert.match(drawer, /\/api\/admin\/hub-report\/hub\?/);
+  assert.match(drawer, /qs\.set\('from', range\.from\); qs\.set\('to', range\.to\)/);
+  for (const f of ["'l1'", "'l2'", "'l3'", "'none'", "'answered'"]) assert.ok(drawer.includes(`[${f}, `), f);
+  // The drill-down builder is server-only: the panel and drawer never import it.
+  assert.doesNotMatch(read('lib/hubReport.mjs'), /buildHubDetail/);
+  assert.doesNotMatch(drawer, /hubDetail/);
+  const route = read('app/api/admin/hub-report/hub/route.js');
+  assert.match(route, /requireRole\(auth\.user, \['admin'\]\)/);
+  assert.match(route, /\.eq\('is_archived', false\)/);
+  assert.match(route, /hub === UNSPECIFIED_HUB \? q\.is\('concern_hub', null\) : q\.eq\('concern_hub', hub\)/);
+  assert.match(route, /buildHubDetail\(/);
+  for (const c of ['layer1_response_time', 'layer2_response_time', 'layer3_response_time', 'issue_details', 'merchant_name']) {
+    assert.match(route, new RegExp(`COLS = '[^']*\\b${c}\\b`), c);
+  }
+});
+
 test('Ops-KAM report sends the source filter and keeps ranking and CSV', () => {
   const ops = read('components/reports/OpsKamReportPanel.js');
   assert.match(ops, /\/api\/admin\/ops-kam-report/);
