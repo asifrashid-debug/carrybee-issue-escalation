@@ -4,7 +4,7 @@ import {
   buildHubReport, feedbackBreakdown, filterHubsByZone, hubRows, layerNoResponseRows,
   rankHubs, reescalatedRows, scopeStats, UNSPECIFIED_HUB,
 } from '../lib/hubReport.mjs';
-import { buildHubDetail } from '../lib/hubDetail.mjs';
+import { buildHubDetail, buildHubIssuesCsv, dhakaStamp, HUB_ISSUES_CSV_HEAD } from '../lib/hubDetail.mjs';
 
 const H = 3600e3;
 const T0 = Date.parse('2026-11-20T06:00:00.000Z'); // 12:00 Dhaka
@@ -58,7 +58,7 @@ test('issue_status gives the open/closed indicators: Reopened counts as open', (
   assert.equal(s.open.count + s.closed.count, s.total);
 });
 
-test('response metrics: responded count/pct, avg and median hours', () => {
+test('response metrics: responded count/pct and avg hours (no median)', () => {
   const rows = [
     row({ issue_response_datetime: at(2), layer1_response: 'on it' }), // 2h
     row({ issue_response_datetime: at(4), layer2_response: 'cluster lead' }), // 4h
@@ -71,7 +71,7 @@ test('response metrics: responded count/pct, avg and median hours', () => {
   assert.equal(s.responded.count, 3);
   assert.equal(s.responded.pct, 60);
   assert.equal(s.avgResponseHours, 4);
-  assert.equal(s.medianResponseHours, 4);
+  assert.equal('medianResponseHours' in s, false);
 });
 
 test('a reply typed and then deleted does not count as answered', () => {
@@ -83,7 +83,7 @@ test('a reply typed and then deleted does not count as answered', () => {
   const s = scopeStats(rows);
   assert.equal(s.responded.count, 1);
   assert.equal(s.responded.pct, 50);
-  assert.equal(s.medianResponseHours, 3); // the deleted reply's 1h is not timed
+  assert.equal(s.avgResponseHours, 3); // the deleted reply's 1h is not timed
 });
 
 test('layer 1 metrics: hub in-charge answers and their reply time', () => {
@@ -97,7 +97,6 @@ test('layer 1 metrics: hub in-charge answers and their reply time', () => {
   const s = scopeStats(rows);
   assert.equal(s.layer1.count, 3);
   assert.equal(s.layer1.pct, 60);
-  assert.equal(s.medianLayer1Hours, 3);
   assert.equal(s.avgLayer1Hours, 3);
   assert.equal(s.responded.count, 3); // the legacy row has no response stamp
 });
@@ -119,10 +118,9 @@ test('an empty scope returns zeros and nulls, never NaN', () => {
   assert.equal(s.responded.count, 0);
   assert.equal(s.responded.pct, null);
   assert.equal(s.avgResponseHours, null);
-  assert.equal(s.medianResponseHours, null);
   assert.equal(s.layer1.count, 0);
   assert.equal(s.layer1.pct, null);
-  assert.equal(s.medianLayer1Hours, null);
+  assert.equal(s.avgLayer1Hours, null);
   assert.equal(s.completed.pct, null);
 });
 
@@ -246,7 +244,7 @@ test('buildHubReport includes both hub-wise sections', () => {
 });
 
 test('rankHubs: min volume qualification, fastest on top, slowest at the bottom', () => {
-  const mk = (hub, total, medianH) => ({ hub, zone: 'ISD', total, medianResponseHours: medianH, responded: { count: total, pct: 100 }, completed: { count: 0, pct: 0 }, avgResponseHours: medianH });
+  const mk = (hub, total, avgH) => ({ hub, zone: 'ISD', total, responded: { count: total, pct: 100 }, completed: { count: 0, pct: 0 }, avgResponseHours: avgH });
   const hubs = [
     mk('Fast', 10, 1),
     mk('Mid', 8, 3),
@@ -268,7 +266,6 @@ test('rankHubs caps both lists at 10 and filterHubsByZone scopes hub tables', ()
     hub: `Hub ${String(i).padStart(2, '0')}`,
     zone: i % 2 ? 'ISD' : 'CTG',
     total: 6,
-    medianResponseHours: 14 - i,
     responded: { count: 6, pct: 100 },
     completed: { count: 0, pct: 0 },
     avgResponseHours: 14 - i,
@@ -276,8 +273,8 @@ test('rankHubs caps both lists at 10 and filterHubsByZone scopes hub tables', ()
   const league = rankHubs(hubs, { minVolume: 5 });
   assert.equal(league.top.length, 10);
   assert.equal(league.bottom.length, 10);
-  assert.equal(league.top[0].hub, 'Hub 13'); // median 1h is the fastest
-  assert.equal(league.bottom[0].hub, 'Hub 00'); // median 14h is the slowest
+  assert.equal(league.top[0].hub, 'Hub 13'); // avg 1h is the fastest
+  assert.equal(league.bottom[0].hub, 'Hub 00'); // avg 14h is the slowest
   const isd = filterHubsByZone(hubs, 'ISD');
   assert.ok(isd.length > 0 && isd.every((h) => h.zone === 'ISD'));
   assert.equal(filterHubsByZone(hubs, 'All Zones').length, 14);
@@ -345,4 +342,74 @@ test('hub detail: hub_master meta wins, rows fill the gaps, empty hub is safe', 
 test('hub detail: issues with no hub group under the Unspecified name', () => {
   assert.equal(UNSPECIFIED_HUB, 'Unspecified');
   assert.equal(hubRows([row({ concern_hub: null })])[0].hub, UNSPECIFIED_HUB);
+});
+// ---- Hub-wise issues CSV (buildHubIssuesCsv) ----
+// Minimal RFC 4180 reader for the assertions below (quotes, doubled quotes, CRLF inside cells).
+function parseCsv(text) {
+  const out = []; let rowCells = []; let cell = ''; let q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; } else if (c === '"') q = false; else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { rowCells.push(cell); cell = ''; }
+    else if (c === '\r' && text[i + 1] === '\n') { rowCells.push(cell); out.push(rowCells); rowCells = []; cell = ''; i++; }
+    else cell += c;
+  }
+  if (cell || rowCells.length) { rowCells.push(cell); out.push(rowCells); }
+  return out;
+}
+
+test('hub issues CSV: one row per issue, zones then hubs A-Z, newest first, hub_master zone wins', () => {
+  const rows = [
+    row({ issue_id: 'ESC-B1', concern_hub: 'Hub B', zone: 'ISD' }),
+    row({ issue_id: 'ESC-A-old', submitted_at: at(-5), layer1_response: 'ok', layer1_response_time: at(-3), issue_response_datetime: at(-3) }),
+    row({ issue_id: 'ESC-A-new', submitted_at: at(0), issue_details: 'Parcel "damaged", box torn\r\nsecond line', merchant_name: 'Luxe Choco BD' }),
+    row({ issue_id: 'ESC-C1', concern_hub: 'Hub C', zone: 'OSD', times_issue_escalated: 2 }),
+    row({ issue_id: 'ESC-U1', concern_hub: null }),
+  ];
+  const hubInfo = [{ hub_name: 'Hub B', zone: 'CTG', division: 'Chattogram', regional_lead: 'Lead B' }];
+  const { csv, hubs, issues } = buildHubIssuesCsv({ rows, hubInfo });
+  assert.equal(csv.charCodeAt(0), 0xfeff); // BOM so Excel reads Bangla text
+  const table = parseCsv(csv.slice(1));
+  assert.deepEqual(table[0], HUB_ISSUES_CSV_HEAD);
+  assert.equal(hubs, 4);
+  assert.equal(issues, 5);
+  const col = (name) => HUB_ISSUES_CSV_HEAD.indexOf(name);
+  assert.deepEqual(table.slice(1).map((r) => r[col('Issue ID')]), ['ESC-A-new', 'ESC-A-old', 'ESC-U1', 'ESC-B1', 'ESC-C1']);
+  assert.deepEqual(table.slice(1).map((r) => r[col('Hub')]), ['Hub A', 'Hub A', 'Unspecified', 'Hub B', 'Hub C']);
+  const b = table.find((r) => r[col('Issue ID')] === 'ESC-B1');
+  assert.equal(b[col('Zone')], 'CTG');
+  assert.equal(b[col('Regional lead')], 'Lead B');
+  const n = table.find((r) => r[col('Issue ID')] === 'ESC-A-new');
+  assert.equal(n[col('Issue details')], 'Parcel "damaged", box torn\r\nsecond line');
+  assert.equal(n[col('Merchant')], 'Luxe Choco BD');
+  assert.equal(n[col('Raised (Dhaka)')], '2026-11-20 12:00');
+  assert.equal(n[col('No answer at')], 'Layer 1, Layer 2, Layer 3');
+  const o = table.find((r) => r[col('Issue ID')] === 'ESC-A-old');
+  assert.equal(o[col('Layers answered (of 3)')], '1');
+  assert.equal(o[col('No answer at')], 'Layer 2, Layer 3');
+  assert.equal(o[col('First reply (h)')], '2');
+  assert.equal(o[col('Layer 1 answer (hub in-charge)')], 'ok');
+  assert.equal(o[col('Layer 1 answered at (Dhaka)')], '2026-11-20 09:00');
+  assert.equal(o[col('KAM feedback')], 'Pending');
+  assert.equal(table.find((r) => r[col('Issue ID')] === 'ESC-C1')[col('Re-escalated')], 'Yes');
+});
+
+test('hub issues CSV: zone chip and single hub scope the rows', () => {
+  const rows = [
+    row({ issue_id: 'B1', concern_hub: 'Hub B', zone: 'ISD' }),
+    row({ issue_id: 'A1' }),
+    row({ issue_id: 'A2' }),
+  ];
+  const hubInfo = [{ hub_name: 'Hub B', zone: 'CTG' }];
+  const ctg = parseCsv(buildHubIssuesCsv({ rows, hubInfo, zone: 'CTG' }).csv.slice(1));
+  assert.deepEqual(ctg.slice(1).map((r) => r[4]), ['B1']);
+  const one = buildHubIssuesCsv({ rows, hubInfo, hub: 'Hub A' });
+  assert.equal(one.issues, 2);
+  assert.equal(one.hubs, 1);
+  const none = buildHubIssuesCsv({ rows: [], hubInfo });
+  assert.equal(parseCsv(none.csv.slice(1)).length, 1); // header only
+  assert.equal(dhakaStamp('bad'), '');
+  assert.equal(dhakaStamp(null), '');
 });

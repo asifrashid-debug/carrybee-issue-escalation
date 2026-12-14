@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fmtN, fmtPct } from '../cw/format';
 import { formatDhaka } from '../../lib/time';
-import { ChipGroup, useReport, ZONE_LOOK, barW } from './ReportKit';
+import { ChipGroup, useReport, downloadFrom, ZONE_LOOK, barW } from './ReportKit';
 
 const hrs = (v) => (v == null ? '—' : `${v} h`);
 const WHO = ['Hub in-charge', 'Cluster lead', 'Regional lead'];
@@ -96,6 +96,21 @@ export default function HubDetailDrawer({ drill, range, rangeLabel, onClose }) {
   }, [d, filter, query]);
   const pick = (v) => { setFilter(v); setShown(PAGE); };
 
+  // This hub's issue list as CSV (same server builder as the report's hub-wise issues CSV).
+  const [csvBusy, setCsvBusy] = useState(false);
+  const [csvError, setCsvError] = useState('');
+  async function exportCsv() {
+    setCsvBusy(true);
+    setCsvError('');
+    try {
+      await downloadFrom(`/api/admin/hub-report/issues?${qs}`, 'hub-issues.csv');
+    } catch (e) {
+      setCsvError(String(e.message || e));
+    } finally {
+      setCsvBusy(false);
+    }
+  }
+
   return (
     <>
       <div className="td-scrim on" onClick={onClose} aria-hidden="true" />
@@ -111,12 +126,19 @@ export default function HubDetailDrawer({ drill, range, rangeLabel, onClose }) {
                   {[d?.division && `${d.division} division`, d?.regionalLead, rangeLabel].filter(Boolean).join(' · ')}
                 </p>
               </div>
-              <button type="button" className="td-close" onClick={onClose} aria-label="Close hub view" title="Close (Esc)">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>Close <kbd>Esc</kbd>
-              </button>
+              <span className="hd-actions">
+                <button type="button" className="btn sm" onClick={exportCsv} disabled={csvBusy} title="This hub's issues, one row each: ID, details and each layer's answer. For the Operations team.">
+                  <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14" /></svg>
+                  {csvBusy ? 'Preparing…' : 'Issues CSV'}
+                </button>
+                <button type="button" className="td-close" onClick={onClose} aria-label="Close hub view" title="Close (Esc)">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>Close <kbd>Esc</kbd>
+                </button>
+              </span>
             </header>
 
             {error && <div className="box box-bad" role="alert">{error}</div>}
+            {csvError && <div className="box box-bad" role="alert">{csvError}</div>}
             {!d && busy && <div className="rp-empty" aria-busy="true">Loading this hub's issues…</div>}
 
             {d && (
@@ -126,7 +148,7 @@ export default function HubDetailDrawer({ drill, range, rangeLabel, onClose }) {
                     ['Issues', fmtN(d.total)],
                     ['Answered (any layer)', fmtN(d.stats.responded.count), fmtPct(d.stats.responded.pct)],
                     ['No answer at any layer', fmtN(d.depth[0].count), fmtPct(d.depth[0].pct), d.depth[0].count ? 'c-bad' : ''],
-                    ['Median first reply', hrs(d.stats.medianResponseHours), `avg ${hrs(d.stats.avgResponseHours)}`],
+                    ['Avg first reply', hrs(d.stats.avgResponseHours), `Layer 1 avg ${hrs(d.stats.avgLayer1Hours)}`],
                     ['Open', fmtN(d.stats.open.count), fmtPct(d.stats.open.pct)],
                     ['Re-escalated', fmtN(d.reescalated.count), fmtPct(d.reescalated.pct)],
                   ].map(([label, value, note, cls]) => <div key={label}><span>{label}</span><b className={cls}>{value}</b>{note && <small>{note}</small>}</div>)}

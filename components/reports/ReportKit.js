@@ -211,6 +211,23 @@ export function downloadCsv(name, csv) {
   URL.revokeObjectURL(url);
 }
 
+// Fetch a file the server builds (e.g. the hub-wise issues CSV) and save it under the
+// server's filename. Throws the server's error message, so callers can show it.
+export async function downloadFrom(url, fallbackName) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) {
+    const j = await r.json().catch(() => ({}));
+    throw new Error(j.error || 'Download failed.');
+  }
+  const name = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition') || '')?.[1] || fallbackName;
+  const href = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
 // Loads a report from url whenever it changes. Returns { report, busy, error }.
 // url null means "not ready" (a custom range with a date missing): the last report stays on screen.
 // A slower earlier response never replaces a newer one. reload() fetches the same URL again.

@@ -69,7 +69,7 @@ export default function IrAnalytics() {
 
         <div className="grid g2 mt">
           <Panel title="Categories" subtitle="Share of IR issues">{data.categories.length === 0 ? <div className="empty">No categories yet</div> : <Html html={hbars(data.categories.map((c) => ({ label: c.label, value: c.value, color: '#2F6FDB' })), '#2F6FDB')} />}</Panel>
-          <Panel title="Timing summary" subtitle="Completed actions only"><div className="an-stat-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}><div className="an-stat"><span>Median pick</span><b>{fmtH(data.median_pick_hours)}</b></div><div className="an-stat"><span>Median resolve</span><b>{fmtH(data.median_resolve_hours)}</b></div><div className="an-stat"><span>Average pick</span><b>{fmtH(data.avg_pick_hours)}</b></div><div className="an-stat"><span>Average resolve</span><b>{fmtH(data.avg_resolve_hours)}</b></div></div></Panel>
+          <Panel title="Timing summary" subtitle="Completed actions only"><div className="an-stat-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}><div className="an-stat"><span>Avg pick</span><b>{fmtH(data.avg_pick_hours)}</b></div><div className="an-stat"><span>Avg resolve</span><b>{fmtH(data.avg_resolve_hours)}</b></div></div></Panel>
         </div>
 
         <div className="mt"><AttentionPanel rows={data.attention.map((a) => ({ ...a, kind: a.reasons.join(' · '), nextAction: 'Open the IR issue and update the due SLA action' }))} total={data.current_late} title="IR issues needing attention" /></div>

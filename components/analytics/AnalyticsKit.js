@@ -82,7 +82,7 @@ export function RuleBreakdown({ rule, title, subtitle, icon = 'sla', tone = 'amb
   return (
     <Panel title={title || rule.label} subtitle={subtitle || rule.target} icon={icon} tone={tone}>
       {rows.length ? <Html html={hbars(rows, '#111216')} /> : <div className="empty">No issues in this period</div>}
-      <div className="an-rule-foot"><span>Median completed time</span><b>{rule.medianHours == null ? '—' : `${rule.medianHours}h`}</b></div>
+      <div className="an-rule-foot"><span>Avg completed time</span><b>{rule.avgHours == null ? '—' : `${rule.avgHours}h`}</b></div>
     </Panel>
   );
 }

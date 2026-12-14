@@ -30,7 +30,7 @@ test('empty input gives zeros and nulls, not NaN', () => {
   assert.equal(r.total, 0);
   assert.equal(r.pickOnTimePct, null);
   assert.equal(r.closeOnTimePct, null);
-  assert.equal(r.medianPickMinutes, null);
+  assert.equal(r.avgPickMinutes, null);
   assert.equal(r.validatedPct, null);
   assert.equal(r.trend.length, 3);
 });
@@ -62,7 +62,7 @@ test('pick on time: picked within 1 office hour of Raised counts as met; late do
   ];
   const r = run(rows);
   assert.equal(r.pickOnTimePct, 50);
-  assert.equal(r.medianPickMinutes, 45);   // median of 10 and 79 is 44.5, rounded to 45
+  assert.equal(r.avgPickMinutes, 45);   // avg of 10 and 79 is 44.5, rounded to 45
 });
 
 test('close on time: closed within 24 h of Raised counts as met', () => {
@@ -72,7 +72,7 @@ test('close on time: closed within 24 h of Raised counts as met', () => {
   ];
   const r = run(rows);
   assert.equal(r.closeOnTimePct, 50);
-  assert.equal(r.medianCloseHours, 16.5);
+  assert.equal(r.avgCloseHours, 16.5);
 });
 
 test('validation: the four values, unknown and blank values count as Not validated', () => {

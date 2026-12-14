@@ -60,9 +60,9 @@ export default function KamInsights({ source }) {
 
   return (
     <div className="kam-insights">
-      <Panel title="KAM response time" subtitle={`Median, last 30 days · ${fmtN(data.total)} issues`} icon="pick" tone="green">
-        <Meter label="Time to pick" value={data.median_pick_minutes} unit="min" target={data.pick_window_min} sub={outcome(pick, 'picked')} />
-        <Meter label="Time to close" value={data.median_close_hours} unit="h" target={data.resolve_window_h} sub={outcome(close, 'closed')} />
+      <Panel title="KAM response time" subtitle={`Avg, last 30 days · ${fmtN(data.total)} issues`} icon="pick" tone="green">
+        <Meter label="Time to pick" value={data.avg_pick_minutes} unit="min" target={data.pick_window_min} sub={outcome(pick, 'picked')} />
+        <Meter label="Time to close" value={data.avg_close_hours} unit="h" target={data.resolve_window_h} sub={outcome(close, 'closed')} />
       </Panel>
       <Panel title="What Ops raises" subtitle="Top categories, last 30 days" icon="category" tone="violet">
         {cats.length === 0 ? <div className="empty">No issues in this period</div> : (

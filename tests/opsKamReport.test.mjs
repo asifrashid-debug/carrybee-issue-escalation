@@ -61,9 +61,8 @@ test('pick and close times: minutes for pick, hours for close, bad pairs exclude
   assert.equal(s.picked.count, 2);
   assert.equal(s.picked.pct, 33.3);
   assert.equal(s.avgPickMins, 30);
-  assert.equal(s.medianPickMins, 30);
   assert.equal(s.avgCloseHours, 4);
-  assert.equal(s.medianCloseHours, 4);
+  assert.equal('medianPickMins' in s || 'medianCloseHours' in s, false);
 });
 
 test('an empty scope returns zeros and nulls, never NaN', () => {
@@ -72,7 +71,6 @@ test('an empty scope returns zeros and nulls, never NaN', () => {
   assert.equal(s.picked.count, 0);
   assert.equal(s.picked.pct, null);
   assert.equal(s.avgPickMins, null);
-  assert.equal(s.medianPickMins, null);
   assert.equal(s.closed.pct, null);
   assert.equal(s.avgCloseHours, null);
   assert.deepEqual(s.detail, { raised: 0, picked: 0, inProgress: 0, notDue: 0 });
@@ -155,9 +153,9 @@ test('buildOpsKamReport reports noKam = 0 when every issue has a KAM', () => {
 });
 
 test('rankKams: min volume + pick-time qualification, fastest on top, slowest at bottom', () => {
-  const mk = (kam, total, medianMins) => ({
-    kam, total, medianPickMins: medianMins, picked: { count: total, pct: 100 },
-    closed: { count: 0, pct: 0 }, avgPickMins: medianMins, open: { count: 0, pct: 0 },
+  const mk = (kam, total, avgMins) => ({
+    kam, total, picked: { count: total, pct: 100 },
+    closed: { count: 0, pct: 0 }, avgPickMins: avgMins, open: { count: 0, pct: 0 },
     coverage: { eligible: 0, feedback: { given: 0, pct: null }, validation: { given: 0, pct: null } },
   });
   const kams = [
@@ -179,7 +177,6 @@ test('rankKams caps both lists at 10', () => {
   const kams = Array.from({ length: 14 }, (_, i) => ({
     kam: `KAM ${String(i).padStart(2, '0')}`,
     total: 6,
-    medianPickMins: 14 - i,
     picked: { count: 6, pct: 100 },
     closed: { count: 0, pct: 0 },
     avgPickMins: 14 - i,
@@ -207,7 +204,7 @@ test('buildOpsKamReport splits by zone with per-zone validation and coverage', (
   assert.equal(report.zones[0].total, 2);
   assert.equal(report.zones[0].closed.count, 1);
   assert.equal(report.zones[0].picked.count, 1);
-  assert.equal(report.zones[0].medianPickMins, 10);
+  assert.equal(report.zones[0].avgPickMins, 10);
   assert.equal(report.zones[1].open.count, 1);
   assert.equal(report.zones[1].detail.inProgress, 1);
   assert.equal(report.zones[2].closed.count, 1);
@@ -254,7 +251,6 @@ test('pick time counts office hours only: raised after 20:00 starts at 12:00 nex
   ];
   const s = scopeStats(rows, new Date('2026-12-05T00:00:00Z'));
   assert.equal(s.picked.count, 3);
-  assert.equal(s.medianPickMins, 20);
   assert.equal(s.avgPickMins, 35);
   assert.deepEqual(s.pickOnTime, { count: 2, pct: 66.7 });
 });
@@ -267,7 +263,7 @@ test('close time counts office hours only', () => {
     picked_at: at('2026-12-02T04:05:00Z'),
     closed_at: at('2026-12-02T05:00:00Z'),
   })], new Date('2026-12-05T00:00:00Z'));
-  assert.equal(s.medianCloseHours, 1);
+  assert.equal(s.avgCloseHours, 1);
   assert.deepEqual(s.closeOnTime, { count: 1, pct: 100 });
 });
 

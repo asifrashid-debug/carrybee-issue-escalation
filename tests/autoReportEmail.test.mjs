@@ -82,19 +82,20 @@ test('email shows the key numbers, top lists and the admin link', () => {
   });
   // hub KPIs + zones + top list
   assert.match(email.html, />Issues in range</);
-  assert.match(email.html, /Top 5 hubs by median first response/);
+  assert.match(email.html, /Top 5 hubs by avg first response/);
   assert.match(email.html, /Hub A/);
   // ops KPIs + top KAMs
-  assert.match(email.html, /Top 5 KAMs by median time-to-pick/);
+  assert.match(email.html, /Top 5 KAMs by avg time-to-pick/);
   assert.match(email.html, /KAM One/);
-  // link + median explanation
+  // link + avg explanation
   assert.match(email.html, /https:\/\/tracker\.example\.com\/admin/);
-  assert.match(email.html, /Median = middle value/);
+  assert.match(email.html, /Avg = average of the timed issues/);
+  assert.doesNotMatch(email.html + email.text, /median/i);
   // text fallback has the numbers too
   assert.match(email.text, /Answered \(any layer\) 5 \(100%\)/);
   assert.match(email.text, /Layer 1 5 \(100%\)/);
   assert.match(email.html, /Hub in-charge \(Layer 1\)/);
-  assert.match(email.text, /median pick 20m/);
+  assert.match(email.text, /avg pick 20m/);
   assert.match(email.text, /Full reports: https:\/\/tracker\.example\.com\/admin/);
 });
 
