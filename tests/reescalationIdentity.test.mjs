@@ -71,7 +71,7 @@ test('both new-escalation entry points reject the hub name as Consignment ID', (
   const form = read('components/EscalationForm.js');
   assert.match(form, /consignmentHubError\(form\.consignment_id, form\.concern_hub\)/);
 
-  const post = read('app/api/escalations/route.js');
+  const post = read('lib/escalationCreate.js'); // POST /api/escalations and the KAM bulk upload share it
   assert.match(post, /consignmentHubError\(body\.consignment_id, body\.concern_hub\)/);
 
   const mx = read('lib/mxApi.mjs');

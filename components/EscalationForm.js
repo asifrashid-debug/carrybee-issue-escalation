@@ -5,6 +5,8 @@ import Link from 'next/link';
 import SearchSelect from './SearchSelect';
 import Tile, { PageTitle } from './cw/Tile';
 import { canOpenTab } from '../lib/access';
+import KamBulkUpload from './KamBulkUpload';
+import { canBulkUpload } from '../lib/kamBulkUpload.mjs';
 import {
   isValidParcelId, matchActiveHub, requestHubLookup, serverHubLookupClient, isMobileAgent,
   COOLDOWN_MS, TIMEOUT_MESSAGE, NO_UNIQUE_MATCH_MESSAGE, NO_HUB_SUGGESTION_MESSAGE,
@@ -48,6 +50,7 @@ export default function EscalationForm({ channel }) {
   const [routes, setRoutes] = useState(() => startRoutes(isKam)); // where the issue goes (HUB / IR / Central Sort / TNL), KAM and MX
   const [mailSubject, setMailSubject] = useState(''); // KAM IR: optional mail subject line
   const [msg, setMsg] = useState(null);
+  const [mode, setMode] = useState('single'); // KAM form, team leads and CM leads: 'single' issue or 'bulk' upload
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   const [categorySearch, setCategorySearch] = useState('');
@@ -296,6 +299,8 @@ export default function EscalationForm({ channel }) {
   const current = steps.findIndex((s) => !s.done);
   const missing = [!hub && 'hub', !anyRoute && 'where it goes', !subRow && 'sub-category', detLen < 20 && 'details'].filter(Boolean);
   const canBoth = !!me?.role && canOpenTab(me.role, 'kam_form') && canOpenTab(me.role, 'mx_form');
+  // Bulk upload: KAM form, team leads and CM leads only (the server checks the role again).
+  const bulkOn = isKam && canBulkUpload(me?.role);
   const summary = [
     { k: 'Hub', v: form.concern_hub || '—', icon: 'hub', tone: 'blue' },
     { k: 'Zone · Division', v: hub ? `${hub.zone || '—'} · ${hub.division || '—'}` : '—', icon: 'zone', tone: 'violet' },
@@ -317,8 +322,17 @@ export default function EscalationForm({ channel }) {
           <Link href="/mx/new" className={!isKam ? 'on' : ''} aria-current={!isKam ? 'page' : undefined}><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-mx" /></svg>MX form</Link>
         </nav>
       )}
+      {bulkOn && (
+        <nav className="seg rf-switch" aria-label="How to raise">
+          <button type="button" className={mode === 'single' ? 'on' : ''} aria-pressed={mode === 'single'} onClick={() => setMode('single')}>Single issue</button>
+          <button type="button" className={mode === 'bulk' ? 'on' : ''} aria-pressed={mode === 'bulk'} onClick={() => setMode('bulk')}>Bulk upload</button>
+        </nav>
+      )}
     </div>
 
+    {bulkOn && mode === 'bulk' ? (
+      <KamBulkUpload masters={masters} onRaised={(zones) => zones.forEach((z) => drainSheets(z))} />
+    ) : (<>
     <ol className="rf-steps" aria-label="Steps">
       {steps.map((s, i) => (
         <li key={s.title} className={s.done ? 'done' : i === current ? 'now' : ''} aria-current={i === current ? 'step' : undefined}>
@@ -497,6 +511,7 @@ export default function EscalationForm({ channel }) {
       <small>{missing.length ? `Still needed: ${missing.join(', ')}` : 'Ready to raise'}</small>
       <button type="submit" form="escalation-form" className="submit rf-submit" disabled={busy}>{busy ? 'Submitting…' : `Raise ${isKam ? 'KAM' : 'MX'} issue`}</button>
     </div>
+    </>)}
     </div>
   );
 }
