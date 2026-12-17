@@ -50,7 +50,7 @@ export default function EscalationForm({ channel }) {
   const [routes, setRoutes] = useState(() => startRoutes(isKam)); // where the issue goes (HUB / IR / Central Sort / TNL), KAM and MX
   const [mailSubject, setMailSubject] = useState(''); // KAM IR: optional mail subject line
   const [msg, setMsg] = useState(null);
-  const [mode, setMode] = useState('single'); // KAM form, team leads: 'single' issue or 'bulk' upload
+  const [mode, setMode] = useState('single'); // KAM form, team leads and CM leads: 'single' issue or 'bulk' upload
   const [err, setErr] = useState(null);
   const [busy, setBusy] = useState(false);
   const [categorySearch, setCategorySearch] = useState('');
@@ -299,7 +299,7 @@ export default function EscalationForm({ channel }) {
   const current = steps.findIndex((s) => !s.done);
   const missing = [!hub && 'hub', !anyRoute && 'where it goes', !subRow && 'sub-category', detLen < 20 && 'details'].filter(Boolean);
   const canBoth = !!me?.role && canOpenTab(me.role, 'kam_form') && canOpenTab(me.role, 'mx_form');
-  // Bulk upload: KAM form, team leads only (the server checks the role again).
+  // Bulk upload: KAM form, team leads and CM leads only (the server checks the role again).
   const bulkOn = isKam && canBulkUpload(me?.role);
   const summary = [
     { k: 'Hub', v: form.concern_hub || '—', icon: 'hub', tone: 'blue' },

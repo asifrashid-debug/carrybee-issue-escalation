@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { readUpload, checkRow, sampleCsv, referenceCsv, resultCsv, KAM_BULK_BATCH, KAM_BULK_MAX_ROWS, KAM_BULK_HEADERS } from '../lib/kamBulkUpload.mjs';
 
-// KAM form → Bulk upload (team leads only; the form shows the switch from lib/kamBulkUpload.mjs canBulkUpload).
+// KAM form → Bulk upload (team leads and CM leads only; the form shows the switch from lib/kamBulkUpload.mjs canBulkUpload).
 // 1. Download the sample CSV (and the list of valid hubs and categories). 2. Choose the filled file: every row
 // is checked here against the live lists. 3. Raise the rows that are ready: sent in batches to
 // POST /api/escalations/bulk-upload, which raises each one with the form's own rules. The results can be downloaded.

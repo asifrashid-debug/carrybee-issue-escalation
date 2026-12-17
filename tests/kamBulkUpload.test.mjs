@@ -26,10 +26,11 @@ const row = (o = {}) => {
   return KAM_BULK_HEADERS.map((h) => r[h] ?? '');
 };
 
-test('only team leads (and admin) get the bulk upload; limits are set', () => {
+test('only team leads, CM leads and admin get the bulk upload; limits are set', () => {
   assert.equal(canBulkUpload('team_lead'), true);
+  assert.equal(canBulkUpload('cm_lead'), true);
   assert.equal(canBulkUpload('admin'), true);
-  for (const r of ['requester', 'cm_lead', 'cm_member', 'mx', undefined]) assert.equal(canBulkUpload(r), false, String(r));
+  for (const r of ['requester', 'cm_member', 'mx', undefined]) assert.equal(canBulkUpload(r), false, String(r));
   assert.equal(KAM_BULK_BATCH, 25);
   assert.equal(KAM_BULK_MAX_ROWS, 500);
 });
@@ -112,7 +113,7 @@ test('the results file lists each row with its Issue ID or reason', () => {
 test('the bulk route is team-lead only and raises each row with the form\'s own function', () => {
   const route = read('app/api/escalations/bulk-upload/route.js');
   assert.match(route, /canBulkUpload\(session\.role\)/);
-  assert.match(route, /Only team leads can bulk upload KAM issues/);
+  assert.match(route, /Only team leads and CM leads can bulk upload KAM issues/);
   assert.match(route, /rows\.length > KAM_BULK_BATCH/);
   assert.match(route, /channel: 'KAM'/);
   assert.match(route, /createEscalation\(sb, session, body, cache\)/);
@@ -125,7 +126,7 @@ test('the bulk route is team-lead only and raises each row with the form\'s own 
   }
 });
 
-test('the KAM form shows the switch only to team leads, and the panel offers the sample', () => {
+test('the KAM form shows the switch only to team leads and CM leads, and the panel offers the sample', () => {
   const form = read('components/EscalationForm.js');
   assert.match(form, /const bulkOn = isKam && canBulkUpload\(me\?\.role\)/);
   assert.match(form, /\{bulkOn && \(/);

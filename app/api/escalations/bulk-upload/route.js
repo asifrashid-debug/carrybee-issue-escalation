@@ -7,7 +7,7 @@ import { canBulkUpload, KAM_BULK_BATCH } from '../../../../lib/kamBulkUpload.mjs
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-// POST { rows: [{ line, body }] } — KAM form bulk upload, team leads only (lib/kamBulkUpload.mjs canBulkUpload).
+// POST { rows: [{ line, body }] } — KAM form bulk upload, team leads and CM leads only (lib/kamBulkUpload.mjs canBulkUpload).
 // The browser reads the CSV and sends it in batches of KAM_BULK_BATCH rows. Each row is raised as a KAM issue by
 // the same function as the form (lib/escalationCreate.js): same checks, same row, same sheet queue, KAM = the
 // signed-in lead. One row failing never stops the others. Answers { results: [{ line, issue_id, zone,
@@ -16,7 +16,7 @@ export async function POST(req) {
   const auth = await requireUser(); if (auth.response) return auth.response;
   const session = auth.user;
   if (!canBulkUpload(session.role) || !canOpenTab(session.role, 'kam_form')) {
-    return NextResponse.json({ error: 'Only team leads can bulk upload KAM issues.' }, { status: 403 });
+    return NextResponse.json({ error: 'Only team leads and CM leads can bulk upload KAM issues.' }, { status: 403 });
   }
   const payload = await req.json().catch(() => null);
   const rows = Array.isArray(payload?.rows) ? payload.rows : null;
