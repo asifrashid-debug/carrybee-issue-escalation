@@ -1,26 +1,16 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabase';
-import { sheetIdForZone } from '../../../lib/sheets';
-import { irSheetId } from '../../../lib/irSheet';
-import { sortTnlSheetId } from '../../../lib/sortTnlRoutes.mjs';
-import { enqueueHubWrite, enqueueIrWrite, enqueueRouteWrite } from '../../../lib/sheetQueue.mjs';
-import { isoWeek } from '../../../lib/time';
 import { loadScope, scopeFilter } from '../../../lib/visibility';
 import { requireUser } from '../../../lib/session';
 import { resolveRange, rangeBounds } from '../../../lib/dateRange';
-import { lookupBusiness } from '../../../lib/business';
-import { priorityForIssueType } from '../../../lib/priority';
-import { feedbackPhase, windowEndFrom, FEEDBACK_PENDING } from '../../../lib/feedback';
-import { pickDeadline, pickJustifyDueFrom, pickPhase } from '../../../lib/pickSla';
+import { feedbackPhase, FEEDBACK_PENDING } from '../../../lib/feedback';
+import { pickPhase } from '../../../lib/pickSla';
 import { indexCategories, resolutionCheck } from '../../../lib/categorySla';
-import { notifyNewCmIssue } from '../../../lib/notify';
-import { nextCmOwner } from '../../../lib/cmAssign';
-import { routesFromBody, routeError, cleanMailSubject, irSlaCells, applyRouteListFilter } from '../../../lib/irEscalation.mjs';
-import { routesForCategory, zoneSlaDays, kamTakesMerchant, kamParcelError } from '../../../lib/categoryRouting.mjs';
+import { irSlaCells, applyRouteListFilter } from '../../../lib/irEscalation.mjs';
 import { ESCALATED_VIEW } from '../../../lib/escalateTo.mjs';
 import { trackerUpdate } from '../../../lib/trackerUpdates.mjs';
 import { evaluateTrackerRules, hasCurrentBreach, isKamFeedbackBreach } from '../../../lib/analyticsRules.js';
-import { consignmentHubError } from '../../../lib/reescalationIdentity.mjs';
+import { createEscalation } from '../../../lib/escalationCreate';
 
 export const dynamic = 'force-dynamic';
 
@@ -60,10 +50,6 @@ async function stampEscalations(sb, rows, now) {
   const at = now.toISOString();
   await sb.from('escalations').update({ feedback_escalated_at: at }).in('issue_id', todo.map((r) => r.issue_id)).is('feedback_escalated_at', null);
   await sb.from('audit_log').insert(todo.map((r) => ({ issue_id: r.issue_id, field_name: 'feedback_escalated', old_value: null, new_value: 'Raised to Team Lead', actor_email: 'system', source: 'system' })));
-}
-
-async function audit(sb, issue_id, field, oldV, newV, actor, source) {
-  await sb.from('audit_log').insert({ issue_id, field_name: field, old_value: oldV ? String(oldV) : null, new_value: newV ? String(newV) : null, actor_email: actor, source });
 }
 
 export async function GET(req) {
@@ -254,117 +240,8 @@ export async function POST(req) {
   } else {
     body = await req.json();
   }
-  if (body.channel !== 'KAM' && body.channel !== 'MX') {
-    return NextResponse.json({ error: 'Channel must be KAM or MX.' }, { status: 400 });
-  }
-  const isKam = body.channel === 'KAM';
-  // Validation AC-03. KAM form: the Consignment ID is required, except for the Pickup Request
-  // category, which has a merchant box and needs a Consignment ID or a merchant (as the MX form).
-  const kamMerchant = isKam && kamTakesMerchant(body.issue_category);
-  if (isKam) {
-    const kamErr = kamParcelError(body.issue_category, body.consignment_id, body.merchant_name);
-    if (kamErr) return NextResponse.json({ error: kamMerchant ? kamErr : 'Consignment ID is required for KAM issues.' }, { status: 400 });
-  }
-  if (!isKam && !body.consignment_id?.trim() && !body.merchant_name?.trim()) {
-    return NextResponse.json({ error: 'Consignment ID and Merchant Name cannot both be empty. Provide at least one.' }, { status: 400 });
-  }
-  if (!body.issue_details || body.issue_details.trim().length < 20) {
-    return NextResponse.json({ error: 'Issue Details must be at least 20 characters.' }, { status: 400 });
-  }
-  // Routing boxes as sent by the form. The sub category decides the final routes below.
-  const requested = routesFromBody(body);
-  // Consignment regex (configurable)
-  const { data: cfg } = await sb.from('app_config').select('value').eq('key','validation').single();
-  const re = cfg?.value?.consignment_id_regex;
-  if (body.consignment_id?.trim() && re) {
-    try { if (!new RegExp(re).test(body.consignment_id.trim().toUpperCase())) return NextResponse.json({ error: `Consignment ID format invalid. Expected pattern ${re}` }, { status: 400 }); } catch {}
-  }
-  // Hub must exist (no free text)
-  const { data: hub } = await sb.from('hub_master').select('*').eq('hub_name', body.concern_hub).single();
-  if (!hub) return NextResponse.json({ error: 'Concern Hub must be selected from Hub Master (no free text).' }, { status: 400 });
-  const identityError = consignmentHubError(body.consignment_id, body.concern_hub);
-  if (identityError) return NextResponse.json({ error: identityError }, { status: 400 });
-  // Category and sub category must be an exact active pair from the requester list (category_master).
-  const { data: pair } = await sb.from('category_master').select('issue_type, routing_sheet, sla_isd, sla_osd, sla_ctg').eq('side', 'requester').eq('is_active', true)
-    .eq('category', body.issue_category || '').eq('sub_category', body.issue_sub_category || '').maybeSingle();
-  if (!pair) return NextResponse.json({ error: 'Choose a category and sub category from the list.' }, { status: 400 });
-  // Routing: HUB, IR, Central Sort or TNL sub categories are locked to that box. Tech, Accounts and KAM: the responder ticks (at least one).
-  const { routes, locked } = routesForCategory(pair.routing_sheet, requested);
-  if (!locked) {
-    const routeErr = routeError(routes);
-    if (routeErr) return NextResponse.json({ error: routeErr }, { status: 400 });
-  }
-  // IR resolve target: this sub category's SLA days for the hub's zone (blank = the default, set by the IR sheet).
-  const ir_resolve_sla_days = zoneSlaDays(pair, hub.zone);
-  // Priority is set by the sub category's issue type (Critical P1, Urgent P2, Regular P3). Client value is ignored.
-  const priority_scale = priorityForIssueType(pair.issue_type);
-  if (!priority_scale) return NextResponse.json({ error: 'This sub category has no priority set. Contact admin.' }, { status: 400 });
-  // Business: a business ID or name is resolved to the business name. MX: the business also sets the KAM (no match -> 'CM').
-  let merchant_name = body.merchant_name?.trim() || null;
-  let kam_name = null; // KAM form: set from the signed-in account below. MX form: from the business.
-  if (isKam) {
-    kam_name = (session.display_name || '').trim() || session.email; // stored account name (users_roles.display_name)
-    // KAM form captures a merchant only for Pickup Request. A business ID or name becomes the
-    // business name when it matches; otherwise it is kept as typed. The KAM stays the signed-in account.
-    if (!kamMerchant || !merchant_name) merchant_name = null;
-    else {
-      try {
-        const biz = await lookupBusiness(sb, merchant_name);
-        if (biz.found) merchant_name = biz.business_name;
-      } catch (e) {
-        return NextResponse.json({ error: 'Business lookup failed. Try again.' }, { status: 500 });
-      }
-    }
-  } else {
-    try {
-      const biz = await lookupBusiness(sb, body.merchant_name);
-      if (biz.found) merchant_name = biz.business_name;
-      kam_name = biz.kam_name;
-    } catch (e) {
-      return NextResponse.json({ error: 'Business lookup failed. Try again.' }, { status: 500 });
-    }
-  }
-  // Duplicate guard: open issue same consignment + category
-  let duplicate_of = null, duplicate_warning = null;
-  if (body.consignment_id?.trim()) {
-    const { data: dup } = await sb.from('escalations').select('issue_id').eq('consignment_id', body.consignment_id.trim()).eq('issue_category', body.issue_category).neq('issue_status','Closed').limit(1);
-    if (dup?.length) { duplicate_of = dup[0].issue_id; duplicate_warning = `Potential duplicate: open issue ${duplicate_of} with same Consignment ID + Category.`; }
-  }
-  const { data: idRow, error: idErr } = await sb.rpc('next_issue_id');
-  if (idErr) return NextResponse.json({ error: idErr.message }, { status: 500 });
-  const now = new Date().toISOString();
-  const row = {
-    issue_id: idRow, submitted_at: now, email: session.email, consignment_id: body.consignment_id?.trim()||null, merchant_name,
-    channel: body.channel, zone: hub.zone, concern_hub: body.concern_hub, issue_status: body.issue_status||'Open',
-    issue_category: body.issue_category, issue_sub_category: body.issue_sub_category, issue_details: body.issue_details,
-    kam_name, week: isoWeek(new Date(now)), priority_scale,
-    kam_feedback_status: FEEDBACK_PENDING, feedback_due_at: windowEndFrom(now), feedback_justifications: 0, ops_issue_status: 'New', ops_status: 'Pending',
-    cm_assigned: body.channel === 'MX' && String(kam_name || '').trim().toUpperCase() === 'CM',
-    pick_due_at: null, pick_missed: false, pick_justifications: 0, pick_justify_due_at: null,
-    regional_lead: hub.regional_lead, division: hub.division, duplicate_of, row_version: 1,
-    route_hub: routes.hub, route_ir: routes.ir, route_central_sort: routes.central_sort, route_tnl: routes.tnl,
-    mail_subject: routes.ir ? cleanMailSubject(body.mail_subject) : null,
-    drive_link: null, attachment_name: null, // attachments removed; older rows keep their zip link
-    ir_resolve_sla_days,
-  };
-  // Business Pick timing: a normal issue is picked automatically at raise. A CM-assigned issue waits for "CM picked".
-  row.business_pick_time = row.cm_assigned ? null : now;
-  if (row.cm_assigned) {
-    row.pick_due_at = pickDeadline(now, priority_scale);
-    row.pick_justify_due_at = pickJustifyDueFrom(row.pick_due_at);
-    // Round-robin owner among active CM members (lib/cmAssign.js). Two raises at the same moment can get the same owner.
-    const { data: cmMembers } = await sb.from('users_roles').select('email').eq('role', 'cm_member').eq('is_active', true);
-    const { data: lastCm } = await sb.from('escalations').select('cm_owner_email').eq('cm_assigned', true).not('cm_owner_email', 'is', null).order('submitted_at', { ascending: false }).limit(1);
-    row.cm_owner_email = nextCmOwner((cmMembers || []).map((m) => m.email), lastCm?.[0]?.cm_owner_email || null);
-  }
-  const { data, error } = await sb.from('escalations').insert(row).select().single();
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-  await audit(sb, data.issue_id, 'create', null, data.issue_id, session.email, 'form');
-  if (data.route_hub) await enqueueHubWrite(sb, data, sheetIdForZone(data.zone));
-  if (data.route_ir) await enqueueIrWrite(sb, data, irSheetId());
-  if (data.route_central_sort) await enqueueRouteWrite(sb, data, 'central_sort', sortTnlSheetId('central_sort'));
-  if (data.route_tnl) await enqueueRouteWrite(sb, data, 'tnl', sortTnlSheetId('tnl'));
-  // Bell + sound for CM members and CM leads when the issue is CM-assigned. Never blocks the response.
-  await notifyNewCmIssue(sb, data);
-  return NextResponse.json({ data, duplicate_warning }, { status: 201 });
+  // The checks and the row are shared with the KAM bulk upload (lib/escalationCreate.js), so both raise issues the same way.
+  const result = await createEscalation(sb, session, body);
+  if (result.error) return NextResponse.json({ error: result.error }, { status: result.status });
+  return NextResponse.json({ data: result.data, duplicate_warning: result.duplicate_warning }, { status: 201 });
 }

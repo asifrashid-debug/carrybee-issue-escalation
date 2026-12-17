@@ -210,6 +210,26 @@ html[data-theme=dark] .hh-letters i.miss{color:#FF8DA0}
 .rf-switch a:hover{color:var(--text);text-decoration:none}
 .rf-switch a.on{background:var(--seg-on);color:var(--text);box-shadow:0 1px 2px rgba(16,24,40,.12)}
 .rf-switch a:focus-visible{outline:2px solid #C99700;outline-offset:1px}
+.rf-switch button{border:0;background:transparent;cursor:pointer;font:600 13px var(--font);padding:8px 14px;border-radius:9px;color:var(--mut);white-space:nowrap}
+.rf-switch button:hover{color:var(--text)}
+.rf-switch button.on{background:var(--seg-on);color:var(--text);box-shadow:0 1px 2px rgba(16,24,40,.12)}
+.rf-head .rf-switch+.rf-switch{margin-left:8px}
+/* KAM form bulk upload (components/KamBulkUpload.js) */
+.kbu{display:flex;flex-direction:column;gap:12px}
+.kbu-h{margin:0;font:700 17px var(--font)}
+.kbu-steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:12px;font-size:13.5px}
+.kbu-do{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.kbu-do.end{justify-content:flex-end}
+.kbu-cols{margin-top:8px;font-size:12.5px}
+.kbu-cols ul{margin:6px 0;padding-left:18px;display:flex;flex-direction:column;gap:3px}
+.kbu-wrap{max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.kbu-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.kbu-table th{position:sticky;top:0;background:var(--card);text-align:left;font-weight:700;color:var(--mut);padding:8px 10px;border-bottom:1px solid var(--line)}
+.kbu-table td{padding:7px 10px;border-top:1px solid var(--line);vertical-align:top}
+.kbu-table tr.bad td{background:#FFF1EE}
+.kbu-table tr.bad td:last-child{color:#B3300F}
+html[data-theme=dark] .kbu-table tr.bad td{background:rgba(255,141,160,.08)}
+html[data-theme=dark] .kbu-table tr.bad td:last-child{color:#FF8DA0}
 .rf-steps{list-style:none;margin:4px 0 18px;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .rf-steps li{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--card-line);background:color-mix(in srgb,var(--card) 55%,transparent);min-width:0}
 .rf-steps li.now{background:var(--card);border-color:#F3D27A}
