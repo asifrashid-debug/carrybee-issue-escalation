@@ -1820,6 +1820,16 @@
   "inbound_poc": null
  },
  {
+  "hub_name": "Comilla-Gazaria",
+  "zone": "CTG",
+  "division": "Chattogram",
+  "regional_lead": "Rifat Khan",
+  "cluster_lead": "Abdullaha Al Zobair",
+  "outbound_poc": null,
+  "pickup_poc": null,
+  "inbound_poc": null
+ },
+ {
   "hub_name": "Chandpur-Sadar",
   "zone": "CTG",
   "division": "Chattogram",
